@@ -122,11 +122,9 @@ def load_json(path: Path) -> Any:
             object_pairs_hook=_unique_keys,
             parse_constant=_reject_constant,
         )
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"{path}: invalid JSON: {exc}") from exc
     except UnicodeDecodeError as exc:
         raise ValueError(f"{path}: not UTF-8: {exc}") from exc
-    except ValueError as exc:
+    except ValueError as exc:  # includes json.JSONDecodeError
         raise ValueError(f"{path}: invalid JSON: {exc}") from exc
 
 
@@ -215,11 +213,12 @@ def validate_check(check: object, n_expectations: int) -> list[str]:
     """Return problems with one scripted check from expected/checks.json."""
     if not isinstance(check, dict):
         return ["check must be an object"]
-    problems: list[str] = []
     check_type = check.get("type")
     if not isinstance(check_type, str) or check_type not in CHECK_PARAMS:
         known = ", ".join(sorted(CHECK_PARAMS))
         return [f"unknown check type {check_type!r} (known: {known})"]
+
+    problems: list[str] = []
     index = check.get("expectation")
     if not is_int(index) or not 0 <= index < n_expectations:
         problems.append(
@@ -240,10 +239,7 @@ def validate_check(check: object, n_expectations: int) -> list[str]:
     for name in ("count", "bullets", "subheadings"):
         if name in check and (not is_int(check[name]) or check[name] < 0):
             problems.append(f"{check_type}: {name} must be an integer >= 0")
-    if check_type == "section_items" and not (
-        "bullets" in check or "subheadings" in check
-    ):
-        problems.append("section_items: give bullets, subheadings or both")
+
     if check_type == "front_matter":
         if "equals" not in check and "matches" not in check:
             problems.append("front_matter: give equals, matches or both")
@@ -262,17 +258,19 @@ def validate_check(check: object, n_expectations: int) -> list[str]:
                     problem = _regex_problem(pattern)
                     if problem:
                         problems.append(f"front_matter: matches[{key!r}] {problem}")
-    if check_type == "headings":
+    elif check_type == "headings":
         required_headings = check.get("required")
         if not isinstance(required_headings, list) or not required_headings or not all(
             isinstance(h, str) and h.strip() for h in required_headings
         ):
             problems.append("headings: required must be a non-empty list of strings")
-    if check_type == "section_items":
+    elif check_type == "section_items":
+        if "bullets" not in check and "subheadings" not in check:
+            problems.append("section_items: give bullets, subheadings or both")
         section = check.get("section")
         if not isinstance(section, str) or not section.strip():
             problems.append("section_items: section must be a non-empty string")
-    if check_type == "regex":
+    elif check_type == "regex":
         target = check.get("target")
         if not isinstance(target, str) or target not in REGEX_TARGETS:
             targets = ", ".join(sorted(REGEX_TARGETS))

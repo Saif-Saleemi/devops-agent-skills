@@ -40,10 +40,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from check_evals import validated_definitions
+from check_evals import CONFIGS, validated_definitions
 from common import REPO_ROOT, hash_files, load_json, summarise_changes
 
-CONFIGS = ("with_skill", "without_skill")
 RESERVED_OUTPUTS = frozenset({"response.md", "changes.txt"})
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
@@ -84,13 +83,13 @@ def load_eval(root: Path, skill: str, eval_id: int) -> tuple[dict[str, Any], dic
         shown = "; ".join(f"{path}: {message}" for path, message in report.errors[:5])
         more = f" (and {len(report.errors) - 5} more)" if len(report.errors) > 5 else ""
         raise GradeError(f"eval definitions are invalid: {shown}{more}")
-    matching = [e for e in evals if e["id"] == eval_id]
-    if not matching:
+    item = next((e for e in evals if e["id"] == eval_id), None)
+    if item is None:
         raise GradeError(f"eval {eval_id} is not in evals/{skill}/evals.json")
     checks_path = root / "evals" / skill / "expected" / "checks.json"
     entries = load_json(checks_path)["evals"] if checks_path.exists() else []
     entry = next((c for c in entries if c["id"] == eval_id), {})
-    return matching[0], entry
+    return item, entry
 
 
 def fixture_for(root: Path, item: dict[str, Any], entry: dict[str, Any]) -> Path:
@@ -284,25 +283,29 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
         front = parse_front_matter(text)
         if front is None:
             return False, f"{where}: no front matter"
+        equals = check.get("equals", {})
+        matches = check.get("matches", {})
         problems = [
             f"{key} is {front.get(key)!r}, expected {value!r}"
-            for key, value in check.get("equals", {}).items()
+            for key, value in equals.items()
             if front.get(key) != value
-        ] + [
+        ]
+        problems += [
             f"{key} is {front.get(key)!r}, expected to match {pattern}"
-            for key, pattern in check.get("matches", {}).items()
+            for key, pattern in matches.items()
             if key not in front or not re.search(pattern, front[key])
         ]
-        shown = {k: front.get(k) for k in [*check.get("equals", {}), *check.get("matches", {})]}
-        return not problems, f"{where}: front matter {shown}" + (
-            f"; {'; '.join(problems)}" if problems else ""
-        )
+        shown = {key: front.get(key) for key in [*equals, *matches]}
+        evidence = f"{where}: front matter {shown}"
+        if problems:
+            evidence += "; " + "; ".join(problems)
+        return not problems, evidence
     if kind == "headings":
         present = {_norm(title) for _, title, _ in headings(text)}
         missing = [h for h in check["required"] if _norm(h) not in present]
-        return not missing, f"{where}: missing headings {missing}" if missing else (
-            f"{where}: all {len(check['required'])} required headings present"
-        )
+        if missing:
+            return False, f"{where}: missing headings {missing}"
+        return True, f"{where}: all {len(check['required'])} required headings present"
     if kind == "section_items":
         found = section_lines(text, check["section"])
         if found is None:
@@ -321,12 +324,15 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
             if subs != check["subheadings"]:
                 problems.append(f"expected {check['subheadings']} subheadings")
         evidence = f"{where}: {check['section']!r} has {', '.join(counts)}"
-        return not problems, evidence + (f"; {'; '.join(problems)}" if problems else "")
+        if problems:
+            evidence += "; " + "; ".join(problems)
+        return not problems, evidence
     if kind == "regex":
         match = re.search(check["pattern"], text)
         found_text = f"found {match.group(0)!r}" if match else "no match"
+        wanted = "present" if check["present"] else "absent"
         return (match is not None) == check["present"], (
-            f"{where}: {found_text} (pattern must be {'present' if check['present'] else 'absent'})"
+            f"{where}: {found_text} (pattern must be {wanted})"
         )
     raise GradeError(f"unknown check type {kind!r}")
 
@@ -453,9 +459,11 @@ def merge_run(root: Path, skill: str, eval_id: int, run_dir: Path) -> dict[str, 
     expectations: list[dict[str, Any]] = []
     for text in item["expectations"]:
         if text in from_script:
-            (passed, evidence), method = from_script[text], "script"
+            passed, evidence = from_script[text]
+            method = "script"
         elif text in judged:
-            (passed, evidence), method = judged[text], "judge"
+            passed, evidence = judged[text]
+            method = "judge"
         else:
             raise GradeError(f"expectation was neither checked nor judged: {text!r}")
         expectations.append(

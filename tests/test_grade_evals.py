@@ -131,6 +131,9 @@ class RunFixture(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    def add_adr(self, text: str = ADR, name: str = "0002-use-a-thing.md") -> None:
+        support.write(self.run_dir / "repo" / "docs" / "adr" / name, text)
+
     def check(self) -> dict[str, Any]:
         return grade_evals.check_run(self.root, "demo", 7, self.run_dir)
 
@@ -140,7 +143,7 @@ class RunFixture(unittest.TestCase):
 
 class CheckRunTest(RunFixture):
     def test_good_run_passes_every_scripted_check(self) -> None:
-        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md", ADR)
+        self.add_adr()
         data = self.check()
         self.assertTrue(all(item["passed"] for item in data["scripted"]), data["scripted"])
         self.assertEqual([j["text"] for j in data["judge"]], ["The reply is helpful"])
@@ -150,7 +153,7 @@ class CheckRunTest(RunFixture):
         self.assertTrue((self.run_dir / "scripted.json").is_file())
 
     def test_editing_an_existing_adr_fails_unchanged(self) -> None:
-        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md", ADR)
+        self.add_adr()
         support.write(self.run_dir / "repo" / "docs" / "adr" / "0001-old.md", "---\nstatus: superseded\n---\n")
         results = self.results()
         self.assertFalse(results["Nothing else changes"])
@@ -165,13 +168,13 @@ class CheckRunTest(RunFixture):
 
     def test_wrong_counts_and_values(self) -> None:
         text = ADR.replace("status: accepted", "status: proposed").replace("1. Third\n", "")
-        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md", text)
+        self.add_adr(text)
         results = self.results()
         self.assertFalse(results["Front matter is right"])
         self.assertFalse(results["Options are listed"])
 
     def test_bad_filename_and_draft_in_reply(self) -> None:
-        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002_Use_A_Thing.md", ADR)
+        self.add_adr(name="0002_Use_A_Thing.md")
         support.write(self.run_dir / "outputs" / "response.md", "Draft:\n\n## Considered Options\n")
         results = self.results()
         self.assertFalse(results["One ADR is added"])
@@ -179,7 +182,7 @@ class CheckRunTest(RunFixture):
 
     def test_missing_response(self) -> None:
         (self.run_dir / "outputs" / "response.md").unlink()
-        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md", ADR)
+        self.add_adr()
         data = self.check()
         draft = next(i for i in data["scripted"] if i["text"] == "The reply has no draft")
         self.assertFalse(draft["passed"])
@@ -188,10 +191,6 @@ class CheckRunTest(RunFixture):
     def test_unknown_eval(self) -> None:
         with self.assertRaisesRegex(grade_evals.GradeError, "eval 99 is not in"):
             grade_evals.check_run(self.root, "demo", 99, self.run_dir)
-
-
-    def add_adr(self, text: str = ADR, name: str = "0002-use-a-thing.md") -> None:
-        support.write(self.run_dir / "repo" / "docs" / "adr" / name, text)
 
     def test_deleted_file_fails_unchanged(self) -> None:
         self.add_adr()
@@ -223,10 +222,9 @@ class CheckRunTest(RunFixture):
         item = next(i for i in self.check()["scripted"] if i["text"] == "Sections are present")
         self.assertFalse(item["passed"])
         self.assertIn("found 2", item["evidence"])
-        ctx = grade_evals.RunContext(
-            self.run_dir, grade_evals.diff_trees(self.root / "evals" / "demo" / "fixtures" / "repo",
-                                                 self.run_dir / "repo"), None
-        )
+        fixture = self.root / "evals" / "demo" / "fixtures" / "repo"
+        changes = grade_evals.diff_trees(fixture, self.run_dir / "repo")
+        ctx = grade_evals.RunContext(self.run_dir, changes, None)
         ok, _ = grade_evals.run_check(
             ctx, {"expectation": 3, "type": "headings", "required": ["Considered Options"], "file": "0002-"}
         )
@@ -271,9 +269,12 @@ class MergeTest(RunFixture):
             {"expectations": [{"text": "The reply is helpful", "passed": passed, "evidence": "it explains the file"}]},
         )
 
-    def test_merge_writes_grading_in_order(self) -> None:
-        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md", ADR)
+    def add_adr_and_check(self) -> None:
+        self.add_adr()
         self.check()
+
+    def test_merge_writes_grading_in_order(self) -> None:
+        self.add_adr_and_check()
         self.judge(False)
         grading = grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
         self.assertEqual([e["text"] for e in grading["expectations"]], self.expectations)
@@ -298,7 +299,6 @@ class MergeTest(RunFixture):
         )
         with self.assertRaisesRegex(grade_evals.GradeError, "needs text, passed"):
             grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
-
 
     def test_judge_input_is_validated(self) -> None:
         self.add_adr_and_check()
@@ -327,10 +327,6 @@ class MergeTest(RunFixture):
         support.write_json(path, data)
         with self.assertRaisesRegex(grade_evals.GradeError, "needs text, passed"):
             grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
-
-    def add_adr_and_check(self) -> None:
-        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md", ADR)
-        self.check()
 
 
 @unittest.skipIf(shutil.which("git") is None, "git is not installed")

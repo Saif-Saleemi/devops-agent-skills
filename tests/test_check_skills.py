@@ -7,9 +7,9 @@ import io
 import json
 import tempfile
 import unittest
-from unittest import mock
 from collections.abc import Mapping
 from pathlib import Path
+from unittest import mock
 
 from . import support  # sets up the import path for the scripts
 import check_skills
@@ -143,7 +143,6 @@ class SkillCheckTest(unittest.TestCase):
         self.assert_one_error("must start with '---'")
         self.set_skill_md("---\nname: demo\n")
         self.assert_one_error("no closing '---'")
-
 
     def test_required_fields(self) -> None:
         self.set_skill_md(front(description="Demo.", license="MIT"))

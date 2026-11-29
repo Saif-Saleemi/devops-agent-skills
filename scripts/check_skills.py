@@ -188,15 +188,19 @@ def relative_links(body: list[str]) -> list[str]:
     fence: str | None = None
     for line in body:
         match = FENCE_RE.match(line)
-        if fence is None:
-            if match:
-                fence = match.group(1)
-                continue
-        else:
+        marker = match.group(1) if match else None
+        if fence is not None:
             # A fence closes only with the same character, at least as long.
-            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) \
-                    and line.strip() == match.group(1):
+            if (
+                marker is not None
+                and marker[0] == fence[0]
+                and len(marker) >= len(fence)
+                and line.strip() == marker
+            ):
                 fence = None
+            continue
+        if marker is not None:
+            fence = marker
             continue
         line = INLINE_CODE_RE.sub("", line)
         found = LINK_RE.findall(line)

@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +15,7 @@ from unittest import mock
 
 from . import support  # sets up the import path for the scripts
 import check_evals
+import check_skills
 import common
 
 
@@ -93,9 +95,7 @@ class StalenessTest(RepoTestCase):
 
 class SnapshotContentTest(RepoTestCase):
     def test_missing_snapshot(self) -> None:
-        for path in sorted(self.results.rglob("*"), reverse=True):
-            path.unlink() if path.is_file() else path.rmdir()
-        self.results.rmdir()
+        shutil.rmtree(self.results)
         self.assert_error("no committed eval snapshot")
 
     def test_pass_rate_threshold(self) -> None:
@@ -267,7 +267,6 @@ class MainTest(RepoTestCase):
         self.assertIn("::error file=evals/results/demo/meta.json::stale snapshot", out.getvalue())
 
 
-
 class StrictLoadingTest(RepoTestCase):
     """Shapes and values that used to skip a check or pass a threshold."""
 
@@ -384,7 +383,10 @@ class StrictLoadingTest(RepoTestCase):
         self.assertTrue(any("eval 3 has no usable with_skill runs" in e for e in errors), errors)
 
     def test_changed_expectation_fails_on_tags(self) -> None:
-        self.edit_json(self.evals_json, lambda d: d["evals"][0]["expectations"].__setitem__(1, "Changed"))
+        def change(data: dict[str, Any]) -> None:
+            data["evals"][0]["expectations"][1] = "Changed"
+
+        self.edit_json(self.evals_json, change)
         errors, _ = self.run_checks(fail_on_stale=True)
         self.assertTrue(any("graded expectations differ" in e for e in errors), errors)
 
@@ -430,8 +432,6 @@ class HashingTest(RepoTestCase):
 
 class NoSkillsTest(unittest.TestCase):
     def test_both_gates_fail_without_skills(self) -> None:
-        import check_skills
-
         with tempfile.TemporaryDirectory() as tmp:
             support.make_plugin(Path(tmp))
             out = io.StringIO()
@@ -455,6 +455,7 @@ class ValidateCheckEdgeTest(unittest.TestCase):
             with self.subTest(check=check):
                 problems = common.validate_check(check, 2)
                 self.assertTrue(any(expected in p for p in problems), problems)
+
 
 if __name__ == "__main__":
     unittest.main()
