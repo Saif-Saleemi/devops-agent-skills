@@ -4,6 +4,7 @@
   "model": "claude-opus-5-5",
   "runs_per_configuration": 3,
   "hash_algorithm": "sha256",
+  "hashes_recorded_at": "snapshot",
   "files": {
     "evals/adr-writer/evals.json": "fa9905068f3c2b077b2d4546c5ebf39e7e71e73ceab18e65640c997dc36d53d9",
     "evals/adr-writer/expected/checks.json": "edc6d1eefe9ce3432bf058844aa21020ddbc2dca9da383d52f6b47cafd3b4062",

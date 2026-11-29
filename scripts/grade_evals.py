@@ -5,7 +5,11 @@ The eval loop (see evals/README.md) uses four subcommands:
 
 prepare   Create iteration-N/eval-<id>-<name>/<config>/run-<n>/ folders. Each
           run gets a fresh copy of the eval's fixture repository in repo/
-          (as its own git repository) and an empty outputs/ folder.
+          (as its own git repository) and an empty outputs/ folder. Each
+          eval folder gets the eval_metadata.json that skill-creator's tools
+          read (<name> comes from checks.json, or is just the id), and the
+          iteration gets hashes.json: the sha256 of the skill and eval files
+          the runs are about to use.
 check     After a run: compare repo/ with the fixture, copy new and changed
           files into outputs/, run the scripted checks from
           evals/<skill>/expected/checks.json and write scripted.json. It
@@ -13,15 +17,20 @@ check     After a run: compare repo/ with the fixture, copy new and changed
 merge     Combine scripted.json with the grader agent's judge.json into
           grading.json, in the format skill-creator's viewer and
           aggregate_benchmark.py read.
-snapshot  Copy an aggregated iteration (benchmark.json plus every run's
-          grading.json) into evals/results/<skill>/ and write meta.json
-          with the hashes check_evals.py compares against.
+snapshot  Replace evals/results/<skill>/ benchmark.json, meta.json and
+          grading/ with the aggregated iteration. meta.json takes the hashes
+          recorded by prepare; snapshot refuses if the files have changed
+          since, because the results would then describe other files.
+
+check and merge validate evals.json and checks.json the same way CI does,
+and refuse a run folder whose eval_metadata.json names a different eval.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -31,9 +40,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from common import REPO_ROOT, hash_files, load_json
+from check_evals import validated_definitions
+from common import REPO_ROOT, hash_files, load_json, summarise_changes
 
 CONFIGS = ("with_skill", "without_skill")
+RESERVED_OUTPUTS = frozenset({"response.md", "changes.txt"})
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
 BULLET_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+\S")
@@ -46,6 +57,8 @@ class GradeError(Exception):
 
 @dataclass(frozen=True)
 class Changes:
+    """Repo-relative POSIX paths, each list sorted; built by diff_trees()."""
+
     added: list[str]
     modified: list[str]
     deleted: list[str]
@@ -55,21 +68,28 @@ class Changes:
 class RunContext:
     run_dir: Path
     changes: Changes
-    response: str | None
+    response: str | None  # None when outputs/response.md is missing
 
 
 # ---------------------------------------------------------------- loading
 
 
 def load_eval(root: Path, skill: str, eval_id: int) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Return (eval from evals.json, entry from expected/checks.json)."""
-    evals = load_json(root / "evals" / skill / "evals.json")["evals"]
-    matching = [e for e in evals if e.get("id") == eval_id]
+    """Return (eval from evals.json, entry from expected/checks.json).
+
+    Both files are validated first, so later code can index them freely.
+    """
+    evals, report = validated_definitions(root, skill)
+    if report.errors:
+        shown = "; ".join(f"{path}: {message}" for path, message in report.errors[:5])
+        more = f" (and {len(report.errors) - 5} more)" if len(report.errors) > 5 else ""
+        raise GradeError(f"eval definitions are invalid: {shown}{more}")
+    matching = [e for e in evals if e["id"] == eval_id]
     if not matching:
         raise GradeError(f"eval {eval_id} is not in evals/{skill}/evals.json")
     checks_path = root / "evals" / skill / "expected" / "checks.json"
     entries = load_json(checks_path)["evals"] if checks_path.exists() else []
-    entry = next((c for c in entries if c.get("id") == eval_id), {})
+    entry = next((c for c in entries if c["id"] == eval_id), {})
     return matching[0], entry
 
 
@@ -80,16 +100,37 @@ def fixture_for(root: Path, item: dict[str, Any], entry: dict[str, Any]) -> Path
         if len(dirs) != 1:
             raise GradeError(f"eval {item['id']}: set a fixture in checks.json")
         name = dirs[0]
-    return root / name
+    path = root / name
+    if not path.is_dir():
+        raise GradeError(f"fixture {name} is not a directory")
+    return path
+
+
+def _check_run_dir(run_dir: Path, eval_id: int) -> None:
+    """Refuse a run folder that prepare made for a different eval."""
+    metadata = run_dir.parent.parent / "eval_metadata.json"
+    if metadata.is_file():
+        recorded = load_json(metadata).get("eval_id")
+        if recorded != eval_id:
+            raise GradeError(f"{run_dir} belongs to eval {recorded}, not eval {eval_id}")
 
 
 # ---------------------------------------------------------------- prepare
 
 
 def prepare(root: Path, skill: str, iteration: Path, runs: int, configs: list[str]) -> list[Path]:
+    if not configs or runs < 1:
+        raise GradeError("need at least one configuration and one run")
     if iteration.exists() and any(iteration.iterdir()):
         raise GradeError(f"{iteration} already exists and is not empty")
-    evals = load_json(root / "evals" / skill / "evals.json")["evals"]
+    evals, report = validated_definitions(root, skill)
+    if report.errors:
+        raise GradeError(f"eval definitions are invalid: {report.errors[0][0]}: {report.errors[0][1]}")
+    iteration.mkdir(parents=True, exist_ok=True)
+    (iteration / "hashes.json").write_text(
+        json.dumps({"skill_name": skill, "files": hash_files(root, skill)}, indent=2) + "\n",
+        encoding="utf-8",
+    )
     created: list[Path] = []
     for item in evals:
         _, entry = load_eval(root, skill, item["id"])
@@ -148,7 +189,8 @@ def parse_front_matter(text: str) -> dict[str, str] | None:
     """Top-level `key: value` pairs of YAML front matter, or None if absent.
 
     Deliberately small: enough for flat ADR front matter, with surrounding
-    quotes removed. Nested values are skipped.
+    quotes removed. Indented lines are skipped, so a key with a nested
+    mapping or block scalar comes back with its same-line text ('' or '>').
     """
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
@@ -204,7 +246,8 @@ def section_lines(text: str, section: str) -> tuple[int, list[str]] | None:
 
 
 def _target_file(ctx: RunContext, check: dict[str, Any]) -> tuple[str | None, str]:
-    """(text, evidence) of the added file a document check applies to."""
+    """(text, path) of the one added file a document check applies to, or
+    (None, reason) when there is not exactly one."""
     pattern = check.get("file")
     candidates = [p for p in ctx.changes.added if pattern is None or re.search(pattern, p)]
     if len(candidates) != 1:
@@ -214,7 +257,7 @@ def _target_file(ctx: RunContext, check: dict[str, Any]) -> tuple[str | None, st
 
 
 def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
-    """Run one scripted check. Returns (passed, evidence)."""
+    """Run one validated scripted check. Returns (passed, evidence)."""
     kind = check["type"]
     changes = ctx.changes
     if kind == "added_files":
@@ -248,7 +291,7 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
         ] + [
             f"{key} is {front.get(key)!r}, expected to match {pattern}"
             for key, pattern in check.get("matches", {}).items()
-            if not re.search(pattern, front.get(key, ""))
+            if key not in front or not re.search(pattern, front[key])
         ]
         shown = {k: front.get(k) for k in [*check.get("equals", {}), *check.get("matches", {})]}
         return not problems, f"{where}: front matter {shown}" + (
@@ -288,16 +331,24 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
     raise GradeError(f"unknown check type {kind!r}")
 
 
+def _output_name(rel: str, used: set[str]) -> str:
+    """A flat name in outputs/ for a repo file that clashes with nothing."""
+    name = Path(rel).name
+    if name in used:
+        base = "repo__" + rel.replace("/", "__")
+        name, n = base, 2
+        while name in used:
+            name, n = f"{n}__{base}", n + 1
+    used.add(name)
+    return name
+
+
 def _copy_outputs(run_dir: Path, changes: Changes) -> None:
     outputs = run_dir / "outputs"
     outputs.mkdir(exist_ok=True)
-    used: set[str] = {"response.md", "changes.txt"}
+    used = set(RESERVED_OUTPUTS)
     for rel in changes.added + changes.modified:
-        name = Path(rel).name
-        if name in used:
-            name = rel.replace("/", "__")
-        used.add(name)
-        shutil.copyfile(run_dir / "repo" / rel, outputs / name)
+        shutil.copyfile(run_dir / "repo" / rel, outputs / _output_name(rel, used))
     lines = (
         [f"A {p}" for p in changes.added]
         + [f"M {p}" for p in changes.modified]
@@ -310,13 +361,15 @@ def _copy_outputs(run_dir: Path, changes: Changes) -> None:
 
 def check_run(root: Path, skill: str, eval_id: int, run_dir: Path) -> dict[str, Any]:
     item, entry = load_eval(root, skill, eval_id)
+    _check_run_dir(run_dir, eval_id)
     repo = run_dir / "repo"
     if not repo.is_dir():
         raise GradeError(f"{repo} does not exist")
     changes = diff_trees(fixture_for(root, item, entry), repo)
-    _copy_outputs(run_dir, changes)
     response_path = run_dir / "outputs" / "response.md"
+    # Read the reply before copying anything into outputs/.
     response = response_path.read_text(encoding="utf-8") if response_path.is_file() else None
+    _copy_outputs(run_dir, changes)
     ctx = RunContext(run_dir, changes, response)
 
     by_expectation: dict[int, list[tuple[bool, str]]] = {}
@@ -345,52 +398,77 @@ def check_run(root: Path, skill: str, eval_id: int, run_dir: Path) -> dict[str, 
 # ---------------------------------------------------------------- merge
 
 
+def _verdict(entry: object, where: str) -> tuple[str, bool, str]:
+    """(text, passed, evidence) from one verdict, or GradeError."""
+    if (
+        not isinstance(entry, dict)
+        or not isinstance(entry.get("text"), str)
+        or not isinstance(entry.get("passed"), bool)
+        or not isinstance(entry.get("evidence"), str)
+        or not entry["evidence"].strip()
+    ):
+        raise GradeError(
+            f"{where}: each expectation needs text, passed (true or false) and evidence"
+        )
+    return entry["text"], entry["passed"], entry["evidence"]
+
+
 def merge_run(root: Path, skill: str, eval_id: int, run_dir: Path) -> dict[str, Any]:
     item, _ = load_eval(root, skill, eval_id)
+    _check_run_dir(run_dir, eval_id)
     scripted_path = run_dir / "scripted.json"
     if not scripted_path.is_file():
         raise GradeError(f"{scripted_path} is missing; run `check` first")
     scripted = load_json(scripted_path)
-    if scripted.get("eval_id") != eval_id:
-        raise GradeError(f"{scripted_path} is for eval {scripted.get('eval_id')}, not {eval_id}")
-    judged: dict[str, dict[str, Any]] = {}
-    if scripted["judge"]:
+    if not isinstance(scripted, dict) or scripted.get("eval_id") != eval_id:
+        raise GradeError(f"{scripted_path} is not the scripted result for eval {eval_id}")
+    from_script: dict[str, tuple[bool, str]] = {}
+    for entry in scripted.get("scripted", []):
+        text, passed, evidence = _verdict(entry, str(scripted_path))
+        from_script[text] = (passed, evidence)
+    wanted = {j["text"] for j in scripted.get("judge", []) if isinstance(j, dict)}
+
+    judged: dict[str, tuple[bool, str]] = {}
+    if wanted:
         judge_path = run_dir / "judge.json"
         if not judge_path.is_file():
             raise GradeError(f"{judge_path} is missing; the grader agent writes it")
-        for entry in load_json(judge_path).get("expectations", []):
-            if not isinstance(entry.get("passed"), bool) or not entry.get("evidence"):
-                raise GradeError(f"{judge_path}: each expectation needs passed and evidence")
-            judged[entry["text"]] = entry
-    missing = [j["text"] for j in scripted["judge"] if j["text"] not in judged]
+        judge = load_json(judge_path)
+        entries = judge.get("expectations") if isinstance(judge, dict) else None
+        if not isinstance(entries, list):
+            raise GradeError(f"{judge_path}: needs an expectations list")
+        for entry in entries:
+            text, passed, evidence = _verdict(entry, str(judge_path))
+            if text in judged:
+                raise GradeError(f"{judge_path}: two verdicts for {text!r}")
+            if text not in wanted:
+                raise GradeError(
+                    f"{judge_path}: {text!r} is not an expectation this run's judge grades"
+                )
+            judged[text] = (passed, evidence)
+    missing = sorted(wanted - judged.keys())
     if missing:
         raise GradeError(f"judge.json has no verdict for: {missing}")
-    from_script = {s["text"]: s for s in scripted["scripted"]}
 
     expectations: list[dict[str, Any]] = []
     for text in item["expectations"]:
         if text in from_script:
-            source, method = from_script[text], "script"
+            (passed, evidence), method = from_script[text], "script"
         elif text in judged:
-            source, method = judged[text], "judge"
+            (passed, evidence), method = judged[text], "judge"
         else:
             raise GradeError(f"expectation was neither checked nor judged: {text!r}")
         expectations.append(
-            {
-                "text": text,
-                "passed": bool(source["passed"]),
-                "evidence": str(source["evidence"]),
-                "method": method,
-            }
+            {"text": text, "passed": passed, "evidence": evidence, "method": method}
         )
-    passed = sum(1 for e in expectations if e["passed"])
+    n_passed = sum(1 for e in expectations if e["passed"])
     grading = {
         "expectations": expectations,
         "summary": {
-            "passed": passed,
-            "failed": len(expectations) - passed,
+            "passed": n_passed,
+            "failed": len(expectations) - n_passed,
             "total": len(expectations),
-            "pass_rate": round(passed / len(expectations), 4),
+            "pass_rate": round(n_passed / len(expectations), 4),
         },
     }
     (run_dir / "grading.json").write_text(json.dumps(grading, indent=2) + "\n", encoding="utf-8")
@@ -405,22 +483,52 @@ def _eval_dirs(iteration: Path) -> dict[int, Path]:
     for eval_dir in sorted(iteration.glob("eval-*")):
         metadata = eval_dir / "eval_metadata.json"
         if metadata.is_file():
-            found[int(load_json(metadata)["eval_id"])] = eval_dir
+            eval_id = int(load_json(metadata)["eval_id"])
+            if eval_id in found:
+                raise GradeError(f"{found[eval_id].name} and {eval_dir.name} are both eval {eval_id}")
+            found[eval_id] = eval_dir
     return found
 
 
-def snapshot(root: Path, skill: str, iteration: Path, model: str, date: str | None) -> Path:
+def _run_hashes(root: Path, skill: str, iteration: Path, allow_missing: bool) -> tuple[dict[str, str], str]:
+    """The hashes to commit, and where they came from."""
+    current = hash_files(root, skill)
+    recorded_path = iteration / "hashes.json"
+    if not recorded_path.is_file():
+        if allow_missing:
+            return current, "snapshot"
+        raise GradeError(
+            f"{recorded_path} is missing (prepare writes it); pass "
+            "--allow-missing-run-hashes only if you know the files are unchanged"
+        )
+    recorded = load_json(recorded_path).get("files")
+    if recorded != current:
+        changes = summarise_changes(recorded, current) if isinstance(recorded, dict) else "unreadable"
+        raise GradeError(
+            f"skill or eval files changed since prepare ({changes}); "
+            "re-run the evals, or snapshot from the files they ran with"
+        )
+    return current, "prepare"
+
+
+def snapshot(
+    root: Path,
+    skill: str,
+    iteration: Path,
+    model: str,
+    date: str | None,
+    grader_model: str | None = None,
+    allow_missing_run_hashes: bool = False,
+) -> Path:
     bench_path = iteration / "benchmark.json"
     if not bench_path.is_file():
         raise GradeError(f"{bench_path} is missing; run aggregate_benchmark.py first")
     bench = load_json(bench_path)
+    files, hashes_from = _run_hashes(root, skill, iteration, allow_missing_run_hashes)
     eval_dirs = _eval_dirs(iteration)
-    dest = root / "evals" / "results" / skill
-    grading_dest = dest / "grading"
-    if grading_dest.exists():
-        shutil.rmtree(grading_dest)
-    grading_dest.mkdir(parents=True)
 
+    # Check every source before touching the committed results.
+    copies: list[tuple[Path, str]] = []
     runs_per_config: dict[tuple[int, str], int] = {}
     for run in bench["runs"]:
         eval_id, config, number = run["eval_id"], run["configuration"], run["run_number"]
@@ -429,24 +537,44 @@ def snapshot(root: Path, skill: str, iteration: Path, model: str, date: str | No
         source = eval_dirs[eval_id] / config / f"run-{number}" / "grading.json"
         if not source.is_file():
             raise GradeError(f"{source} is missing")
-        shutil.copyfile(source, grading_dest / f"eval-{eval_id}-{config}-run-{number}.json")
+        copies.append((source, f"eval-{eval_id}-{config}-run-{number}.json"))
         runs_per_config[(eval_id, config)] = runs_per_config.get((eval_id, config), 0) + 1
 
-    bench["metadata"]["skill_path"] = f"skills/{skill}"
-    bench["metadata"]["executor_model"] = model
-    bench["metadata"]["analyzer_model"] = model
-    bench["metadata"]["runs_per_configuration"] = min(runs_per_config.values(), default=0)
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "benchmark.json").write_text(json.dumps(bench, indent=2) + "\n", encoding="utf-8")
+    runs = min(runs_per_config.values(), default=0)
+    bench["metadata"].update(
+        skill_path=f"skills/{skill}",
+        executor_model=model,
+        analyzer_model=grader_model or model,
+        runs_per_configuration=runs,
+    )
     meta = {
         "skill_name": skill,
         "date": date or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         "model": model,
-        "runs_per_configuration": bench["metadata"]["runs_per_configuration"],
+        "runs_per_configuration": runs,
         "hash_algorithm": "sha256",
-        "files": hash_files(root, skill),
+        "hashes_recorded_at": hashes_from,
+        "files": files,
     }
-    (dest / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+    # Build the new results next to the old ones, then swap them in.
+    dest = root / "evals" / "results" / skill
+    staging = dest / ".staging"
+    if staging.exists():
+        shutil.rmtree(staging)
+    (staging / "grading").mkdir(parents=True)
+    for source, name in copies:
+        shutil.copyfile(source, staging / "grading" / name)
+    (staging / "benchmark.json").write_text(json.dumps(bench, indent=2) + "\n", encoding="utf-8")
+    (staging / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    old = dest / ".grading-old"
+    if (dest / "grading").exists():
+        os.replace(dest / "grading", old)
+    os.replace(staging / "grading", dest / "grading")
+    os.replace(staging / "benchmark.json", dest / "benchmark.json")
+    os.replace(staging / "meta.json", dest / "meta.json")
+    shutil.rmtree(old, ignore_errors=True)
+    staging.rmdir()
     return dest
 
 
@@ -475,7 +603,13 @@ def main(argv: list[str] | None = None) -> int:
     p_snap = sub.add_parser("snapshot", help="commit-ready copy of an iteration")
     p_snap.add_argument("--skill", required=True)
     p_snap.add_argument("--model", required=True, help="model id the runs used")
+    p_snap.add_argument("--grader-model", help="model id of the grader agents (default: --model)")
     p_snap.add_argument("--date", help="YYYY-MM-DD (default: today, UTC)")
+    p_snap.add_argument(
+        "--allow-missing-run-hashes",
+        action="store_true",
+        help="for an iteration prepared before hashes.json existed: hash the files now",
+    )
     p_snap.add_argument("iteration", type=Path)
 
     args = parser.parse_args(argv)
@@ -484,8 +618,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "prepare":
             configs = [c for c in args.configs.split(",") if c]
             unknown = sorted(set(configs) - set(CONFIGS))
-            if unknown or args.runs < 1:
-                raise GradeError(f"bad --configs {unknown} or --runs {args.runs}")
+            if unknown:
+                raise GradeError(f"unknown configurations {unknown}")
             for run_dir in prepare(root, args.skill, args.iteration, args.runs, configs):
                 print(run_dir)
         elif args.command == "check":
@@ -499,9 +633,21 @@ def main(argv: list[str] | None = None) -> int:
             summary = merge_run(root, args.skill, args.eval_id, args.run_dir)["summary"]
             print(f"{summary['passed']}/{summary['total']} passed ({summary['pass_rate']:.2f})")
         else:
-            print(snapshot(root, args.skill, args.iteration, args.model, args.date))
-    except (GradeError, ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
+            dest = snapshot(
+                root,
+                args.skill,
+                args.iteration,
+                args.model,
+                args.date,
+                args.grader_model,
+                args.allow_missing_run_hashes,
+            )
+            print(dest)
+    except (GradeError, ValueError, OSError, subprocess.CalledProcessError) as exc:
         print(f"grade_evals: {exc}", file=sys.stderr)
+        return 1
+    except KeyError as exc:
+        print(f"grade_evals: missing key {exc} in an input file", file=sys.stderr)
         return 1
     return 0
 
