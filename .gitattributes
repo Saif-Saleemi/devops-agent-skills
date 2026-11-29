@@ -1,0 +1,3 @@
+# Keep line endings LF in the repository and in checkouts, so the sha256
+# hashes in evals/results/*/meta.json match on every machine.
+* text=auto eol=lf

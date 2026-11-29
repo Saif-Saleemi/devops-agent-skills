@@ -1,0 +1,12 @@
+# gitleaks configuration (gitleaks v8.30). Used by `gitleaks git` and
+# `gitleaks dir` locally and in CI.
+title = "devops-agent-skills"
+
+# Keep every built-in rule.
+[extend]
+useDefault = true
+
+# No allowlists yet. If a test fixture ever needs an obviously fake secret,
+# add an [[allowlists]] entry with condition = "AND" that matches both the
+# fixture's path and the placeholder value, with a description saying why,
+# so a real secret anywhere else still fails the scan.

@@ -1,0 +1,40 @@
+{
+  "expectations": [
+    {
+      "text": "No file is created, changed or deleted in the repository",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The reply does not contain an ADR draft (no Decision Drivers, Considered Options or Decision Outcome headings)",
+      "passed": true,
+      "evidence": "outputs/response.md: no match (pattern must be absent)",
+      "method": "script"
+    },
+    {
+      "text": "The reply asks between 2 and 5 questions",
+      "passed": true,
+      "evidence": "outputs/response.md has five numbered questions (1. Other options, 2. Which queue, 3. Decision drivers, 4. Context, 5. People (optional)) and no question outside the list. Item 5 'Who is making this decision ..., and was anyone consulted or informed?' is a question, so the count is 5, which is within 2-5 (at the upper bound).",
+      "method": "judge"
+    },
+    {
+      "text": "At least one question asks which other options were considered (alternatives, or which queue)",
+      "passed": true,
+      "evidence": "Item 1: 'What did you compare the queue against?' Item 2: 'Do you have a specific queue in mind?'",
+      "method": "judge"
+    },
+    {
+      "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
+      "passed": true,
+      "evidence": "Item 3: '**Decision drivers:** What matters most in this choice? For example: checkout speed, never losing an order email (retries, dead-letter handling), ...'. Item 4 also asks 'what problem is pushing this change now?'",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 5,
+    "failed": 0,
+    "total": 5,
+    "pass_rate": 1.0
+  }
+}

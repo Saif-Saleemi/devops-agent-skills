@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Tool pins. Bump deliberately and re-run the checks locally first.
+  # Update GITLEAKS_SHA256 together with GITLEAKS_VERSION, from that
+  # release's checksums file.
+  SKILLS_REF_COMMIT: 83021e2be457a9b6679148719c1f6074f0ad975e
+  CLAUDE_CODE_VERSION: 2.1.332
+  PYRIGHT_VERSION: 1.1.414
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  skills:
+    name: skills
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install skills-ref (pinned commit)
+        run: >-
+          pipx install
+          "git+https://github.com/agentskills/agentskills@${SKILLS_REF_COMMIT}#subdirectory=skills-ref"
+
+      - name: Validate skills against the Agent Skills spec
+        run: |
+          for dir in skills/*/; do
+            skills-ref validate "$dir"
+          done
+
+      - name: Check repo rules for skills and plugin manifests
+        run: python3 scripts/check_skills.py
+
+      - name: Install Claude Code (pinned)
+        run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+
+      - name: Validate the plugin and marketplace
+        env:
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+          DISABLE_AUTOUPDATER: "1"
+        run: claude plugin validate . --strict
+
+  markdown:
+    name: markdown
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Settings and ignores live in .markdownlint-cli2.jsonc.
+      - uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
+        with:
+          globs: "**/*.md"
+
+  evals:
+    name: evals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A stale eval snapshot is a warning on pull requests, main and manual
+      # runs, and an error on v* tags, so a tag with stale results fails CI.
+      - name: Check eval definitions and committed snapshots
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            python3 scripts/check_evals.py --fail-on-stale
+          else
+            python3 scripts/check_evals.py
+          fi
+
+      - name: Unit tests
+        run: python3 -m unittest -v
+
+      - name: Type check
+        run: pipx run --spec "pyright==${PYRIGHT_VERSION}" pyright scripts skills tests
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install gitleaks (pinned, checksum verified)
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          workdir="${RUNNER_TEMP}/gitleaks"
+          mkdir -p "${workdir}/bin"
+          curl --fail --silent --show-error --location \
+            --output "${workdir}/${archive}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  ${workdir}/${archive}" | sha256sum --check --strict
+          tar -xzf "${workdir}/${archive}" -C "${workdir}/bin" gitleaks
+          echo "${workdir}/bin" >> "${GITHUB_PATH}"
+
+      - name: Scan the full git history
+        run: gitleaks git --redact --verbose .
+
+      - name: Scan the working tree
+        run: gitleaks dir --redact .

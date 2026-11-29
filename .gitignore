@@ -1,5 +1,9 @@
+# The local-clutter entries below are mirrored by JUNK_* in scripts/common.py,
+# which leaves them out of eval snapshot hashes; keep the two in step.
+
 # skill-creator eval workspaces: <skill-name>-workspace/ next to each skill.
-# Anchored to skills/ so fixture folders such as multi-workspace/ stay tracked.
+# Anchored to skills/ so a folder elsewhere whose name ends in -workspace (an
+# eval fixture, say) stays tracked.
 /skills/*-workspace/
 
 # Terraform (state, binary plan files, crash logs)
@@ -30,3 +34,9 @@ desktop.ini
 
 # Claude Code local settings (personal per-project overrides, not shared)
 .claude/settings.local.json
+
+# skill-creator leftovers. run_eval.py writes a temporary command file named
+# <skill>-skill-<8 hex chars>.md and deletes it when the query ends; a killed
+# run leaves it behind. package_skill.py writes <skill>.skill archives.
+/.claude/commands/*-skill-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].md
+*.skill

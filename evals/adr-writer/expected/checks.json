@@ -1,0 +1,114 @@
+{
+  "min_pass_rate": 0.9,
+  "evals": [
+    {
+      "id": 1,
+      "name": "full-decision",
+      "fixture": "evals/adr-writer/fixtures/repo-with-adrs",
+      "checks": [
+        {
+          "expectation": 0,
+          "type": "added_files",
+          "pattern": "^docs/adr/0004-[a-z0-9]+(?:-[a-z0-9]+)*\\.md$",
+          "count": 1
+        },
+        { "expectation": 0, "type": "unchanged" },
+        {
+          "expectation": 1,
+          "type": "front_matter",
+          "equals": { "status": "accepted" },
+          "matches": { "date": "^\\d{4}-\\d{2}-\\d{2}$" }
+        },
+        {
+          "expectation": 2,
+          "type": "headings",
+          "required": [
+            "Context and Problem Statement",
+            "Decision Drivers",
+            "Considered Options",
+            "Decision Outcome",
+            "Consequences",
+            "Confirmation",
+            "Pros and Cons of the Options",
+            "More Information"
+          ]
+        },
+        {
+          "expectation": 3,
+          "type": "section_items",
+          "section": "Considered Options",
+          "bullets": 3
+        },
+        {
+          "expectation": 3,
+          "type": "section_items",
+          "section": "Pros and Cons of the Options",
+          "subheadings": 3
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "supersede-0002",
+      "fixture": "evals/adr-writer/fixtures/repo-with-adrs",
+      "checks": [
+        {
+          "expectation": 0,
+          "type": "added_files",
+          "pattern": "^docs/adr/0004-[a-z0-9]+(?:-[a-z0-9]+)*\\.md$",
+          "count": 1
+        },
+        { "expectation": 0, "type": "unchanged" },
+        {
+          "expectation": 1,
+          "type": "front_matter",
+          "equals": { "status": "accepted" },
+          "matches": { "date": "^\\d{4}-\\d{2}-\\d{2}$" }
+        },
+        {
+          "expectation": 1,
+          "type": "headings",
+          "required": [
+            "Context and Problem Statement",
+            "Decision Drivers",
+            "Considered Options",
+            "Decision Outcome",
+            "Consequences",
+            "Confirmation",
+            "Pros and Cons of the Options",
+            "More Information"
+          ]
+        },
+        {
+          "expectation": 2,
+          "type": "regex",
+          "target": "added",
+          "pattern": "(?i)supersedes[^\\n]*\\]\\((?:\\./)?0002-store-terraform-state-in-s3-with-dynamodb-locking\\.md\\)",
+          "present": true
+        },
+        {
+          "expectation": 3,
+          "type": "section_items",
+          "section": "Considered Options",
+          "bullets": 3
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "missing-inputs",
+      "fixture": "evals/adr-writer/fixtures/repo-with-adrs",
+      "checks": [
+        { "expectation": 0, "type": "added_files", "count": 0 },
+        { "expectation": 0, "type": "unchanged" },
+        {
+          "expectation": 1,
+          "type": "regex",
+          "target": "response",
+          "pattern": "(?im)^#{1,6}\\s*(?:decision drivers|considered options|decision outcome)\\b",
+          "present": false
+        }
+      ]
+    }
+  ]
+}

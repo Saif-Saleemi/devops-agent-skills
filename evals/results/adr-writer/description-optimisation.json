@@ -1,0 +1,259 @@
+{
+  "skill_name": "adr-writer",
+  "date": "2026-11-29",
+  "model": "claude-opus-5-5",
+  "method": "skill-creator scripts/run_loop.py with evals/adr-writer/trigger-queries.json",
+  "settings": {
+    "queries": 10,
+    "holdout": 0.4,
+    "train_size": 6,
+    "test_size": 4,
+    "runs_per_query": 3,
+    "trigger_threshold": 0.5,
+    "max_iterations": 3,
+    "num_workers": 3,
+    "timeout_seconds": 90
+  },
+  "decision": "Kept the original description: it had the best held-out score, and no proposed description scored higher on train or test.",
+  "caveats": [
+    "A query counts as triggered only when the skill is the first tool Claude calls; runs that first list docs/adr/ and then read the skill count as misses, so recall is a lower bound.",
+    "An earlier run with 10 parallel workers was discarded: nearly every query scored as not triggered (train recall 0-11%), including queries that triggered when run with 2 workers."
+  ],
+  "best_description": "Writes Architecture Decision Records (ADRs) in a MADR-style format and saves each one as the next numbered Markdown file in the repository (docs/adr/ or docs/decisions/). Use this skill whenever someone wants to record, write up or document a technical or architecture decision, create an ADR or decision record, compare options for a design choice in a durable doc, or replace or supersede an earlier ADR, even if they never say \"ADR\" (for example \"write down why we picked X over Y\"). It asks focused questions first when the options or decision drivers are missing.",
+  "iterations": [
+    {
+      "iteration": 1,
+      "description": "Writes Architecture Decision Records (ADRs) in a MADR-style format and saves each one as the next numbered Markdown file in the repository (docs/adr/ or docs/decisions/). Use this skill whenever someone wants to record, write up or document a technical or architecture decision, create an ADR or decision record, compare options for a design choice in a durable doc, or replace or supersede an earlier ADR, even if they never say \"ADR\" (for example \"write down why we picked X over Y\"). It asks focused questions first when the options or decision drivers are missing.",
+      "train": "3/6",
+      "test": "3/4",
+      "results": [
+        {
+          "set": "train",
+          "query": "ADR 0007 about using one shared VPC for everything is wrong now, we're going to a VPC per environment. can you write the replacement record and deal with the old one",
+          "should_trigger": true,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "draft a decision record for moving our app secrets from .env files to AWS Secrets Manager. we also considered sops-encrypted files in git and running vault ourselves",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "we finally picked argo cd over flux for gitops on the new clusters. can you write that decision down in the repo so the next person knows why? main reasons were the UI for app teams and that we already run it in staging",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "what's the actual difference between MADR and the Michael Nygard ADR format? which one would you pick for a 4 person platform team, just give me your opinion",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "summarise this meeting transcript into a list of decisions and action items with owners, I'll paste it below. it's from our weekly platform sync",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "review modules/vpc/main.tf for security problems before I open the PR, especially the security group rules and the flow logs setup",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "I need to document why we chose Karpenter over Cluster Autoscaler for node scaling on EKS: the options, the tradeoffs and the consequences, so it sits next to the code in docs/decisions",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "Write an ADR: example-app moves from self-managed MySQL on EC2 to PostgreSQL on RDS. Drivers are managed backups, IAM auth and the team's Postgres experience. We also looked at Aurora Serverless. Status accepted.",
+          "should_trigger": true,
+          "triggers": 2,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "update docs/running-locally.md so it explains how to start example-app with docker compose, including the env vars it needs",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "write a blameless postmortem for yesterday's checkout outage from my notes: 14:02 deploy of payments v2.3, 14:09 error rate alert, 14:31 rollback, 14:40 recovered",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        }
+      ]
+    },
+    {
+      "iteration": 2,
+      "description": "Use this skill whenever the user wants a technical or architecture choice recorded as a file in the repo: an ADR, a decision record or a design-decision write-up. This covers three cases: the user says what the team picked or is moving to, and what else they weighed, and asks for it to be written down for future readers; the user asks for a draft record of a migration or tool choice; or an existing ADR needs replacing or superseding because an earlier decision no longer holds. Any domain counts: cloud networking, secrets, CI/CD and GitOps, databases, frameworks. Use this skill instead of writing the file freehand. It finds docs/adr or docs/decisions, picks the next number, fills the MADR template, links the superseded record and proposes its status change, and asks about missing options or drivers. Not for explaining ADR formats in general, summarizing meetings or reviewing code.",
+      "train": "3/6",
+      "test": "2/4",
+      "results": [
+        {
+          "set": "train",
+          "query": "ADR 0007 about using one shared VPC for everything is wrong now, we're going to a VPC per environment. can you write the replacement record and deal with the old one",
+          "should_trigger": true,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "draft a decision record for moving our app secrets from .env files to AWS Secrets Manager. we also considered sops-encrypted files in git and running vault ourselves",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "we finally picked argo cd over flux for gitops on the new clusters. can you write that decision down in the repo so the next person knows why? main reasons were the UI for app teams and that we already run it in staging",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "what's the actual difference between MADR and the Michael Nygard ADR format? which one would you pick for a 4 person platform team, just give me your opinion",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "summarise this meeting transcript into a list of decisions and action items with owners, I'll paste it below. it's from our weekly platform sync",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "review modules/vpc/main.tf for security problems before I open the PR, especially the security group rules and the flow logs setup",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "I need to document why we chose Karpenter over Cluster Autoscaler for node scaling on EKS: the options, the tradeoffs and the consequences, so it sits next to the code in docs/decisions",
+          "should_trigger": true,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "Write an ADR: example-app moves from self-managed MySQL on EC2 to PostgreSQL on RDS. Drivers are managed backups, IAM auth and the team's Postgres experience. We also looked at Aurora Serverless. Status accepted.",
+          "should_trigger": true,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "update docs/running-locally.md so it explains how to start example-app with docker compose, including the env vars it needs",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "write a blameless postmortem for yesterday's checkout outage from my notes: 14:02 deploy of payments v2.3, 14:09 error rate alert, 14:31 rollback, 14:40 recovered",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        }
+      ]
+    },
+    {
+      "iteration": 3,
+      "description": "Repo workflow for Architecture Decision Records (ADRs). Invoke it before reading or writing any files whenever the user wants a technical choice put on record in the repository. Typical asks: \"we chose X over Y, write down why\", \"draft a decision record for moving from A to B\", or \"ADR N is outdated or wrong, write its replacement and deal with the old one\". It applies to any choice between tools, services or designs (networking, secrets, CI/CD, GitOps, databases, libraries), whether or not the user says \"ADR\", and whether the decision is final or only proposed. The skill holds the conventions that a freehand file gets wrong: the ADR folder, the next number, the MADR template, links to the record being superseded, and rules for changing a status. So don't draft the record yourself. Skip it for general questions about ADR formats, meeting summaries and code review.",
+      "train": "3/6",
+      "test": "3/4",
+      "results": [
+        {
+          "set": "train",
+          "query": "ADR 0007 about using one shared VPC for everything is wrong now, we're going to a VPC per environment. can you write the replacement record and deal with the old one",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "draft a decision record for moving our app secrets from .env files to AWS Secrets Manager. we also considered sops-encrypted files in git and running vault ourselves",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "we finally picked argo cd over flux for gitops on the new clusters. can you write that decision down in the repo so the next person knows why? main reasons were the UI for app teams and that we already run it in staging",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "what's the actual difference between MADR and the Michael Nygard ADR format? which one would you pick for a 4 person platform team, just give me your opinion",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "summarise this meeting transcript into a list of decisions and action items with owners, I'll paste it below. it's from our weekly platform sync",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "train",
+          "query": "review modules/vpc/main.tf for security problems before I open the PR, especially the security group rules and the flow logs setup",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "I need to document why we chose Karpenter over Cluster Autoscaler for node scaling on EKS: the options, the tradeoffs and the consequences, so it sits next to the code in docs/decisions",
+          "should_trigger": true,
+          "triggers": 2,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "Write an ADR: example-app moves from self-managed MySQL on EC2 to PostgreSQL on RDS. Drivers are managed backups, IAM auth and the team's Postgres experience. We also looked at Aurora Serverless. Status accepted.",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "update docs/running-locally.md so it explains how to start example-app with docker compose, including the env vars it needs",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        },
+        {
+          "set": "test",
+          "query": "write a blameless postmortem for yesterday's checkout outage from my notes: 14:02 deploy of payments v2.3, 14:09 error rate alert, 14:31 rollback, 14:40 recovered",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 3
+        }
+      ]
+    }
+  ]
+}

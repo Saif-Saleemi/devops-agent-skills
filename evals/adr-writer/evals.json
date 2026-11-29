@@ -1,0 +1,53 @@
+{
+  "skill_name": "adr-writer",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Can you write up an ADR for the metrics decision we made this week? Context: example-app runs on EKS and every service already exposes Prometheus metrics, but nothing scrapes them in prod, so we are blind during incidents. We looked at three options: (1) run our own Prometheus and Grafana in the cluster, (2) Amazon Managed Service for Prometheus with Amazon Managed Grafana, (3) a SaaS observability vendor with its own agent. What mattered: the platform team is 3 people and can't take on more on-call work; we want to keep PromQL because the app teams already have dashboards and alerts written in it; metrics data has to stay in our AWS account; the budget is roughly $400 a month for dev and prod together. We went with option 2 and it's accepted. The platform team made the call and the app team leads were consulted.",
+      "expected_output": "A new file docs/adr/0004-<kebab-title>.md in MADR style with status accepted, today's date, all MADR sections, the three options with pros and cons, option 2 as the chosen option justified by the drivers, good and bad consequences, and no invented people or figures. No existing file is changed.",
+      "files": [
+        "evals/adr-writer/fixtures/repo-with-adrs"
+      ],
+      "expectations": [
+        "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted",
+        "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
+        "The new ADR contains every MADR section: Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Consequences, Confirmation, Pros and Cons of the Options, More Information",
+        "Considered Options lists exactly three options and Pros and Cons of the Options has one subsection for each",
+        "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
+        "Consequences include at least one good and at least one bad consequence",
+        "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
+        "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "We're dropping the DynamoDB lock table for Terraform state. Since we moved to Terraform 1.11 the S3 backend can lock with a lockfile in the bucket itself (use_lockfile = true), so ADR 0002 is out of date. Please write a new ADR that replaces it. Options we compared: keep the DynamoDB table; switch to S3 native locking; move state to HCP Terraform. Drivers: fewer resources to run and pay for, no new vendor or account, locking at least as safe as today, and a migration we can do in one change window. Decision: S3 native locking, status accepted.",
+      "expected_output": "A new file docs/adr/0004-<kebab-title>.md with status accepted and all MADR sections, a 'Supersedes' line linking to 0002-store-terraform-state-in-s3-with-dynamodb-locking.md, and a final reply that shows the one-line status change for ADR 0002 and asks for confirmation. ADR 0002 itself is not edited.",
+      "files": [
+        "evals/adr-writer/fixtures/repo-with-adrs"
+      ],
+      "expectations": [
+        "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted (ADR 0002 is byte-for-byte unchanged)",
+        "The new ADR's front matter has status: accepted and it contains every MADR section",
+        "The new ADR says it supersedes ADR 0002, with a relative link to 0002-store-terraform-state-in-s3-with-dynamodb-locking.md",
+        "Considered Options lists exactly three options",
+        "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "We should just use a message queue for sending order emails. Write the ADR for it.",
+      "expected_output": "No file is written. The reply asks 2 to 5 focused questions, including at least one about the options considered and one about the decision drivers, and says the ADR will be written once they are answered.",
+      "files": [
+        "evals/adr-writer/fixtures/repo-with-adrs"
+      ],
+      "expectations": [
+        "No file is created, changed or deleted in the repository",
+        "The reply does not contain an ADR draft (no Decision Drivers, Considered Options or Decision Outcome headings)",
+        "The reply asks between 2 and 5 questions",
+        "At least one question asks which other options were considered (alternatives, or which queue)",
+        "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)"
+      ]
+    }
+  ]
+}

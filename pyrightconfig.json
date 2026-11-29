@@ -1,0 +1,9 @@
+{
+  "include": ["scripts", "skills", "tests"],
+  "exclude": ["**/__pycache__", "skills/*-workspace"],
+  "extraPaths": ["scripts"],
+  "pythonVersion": "3.12",
+  "pythonPlatform": "Linux",
+  "typeCheckingMode": "standard",
+  "reportMissingImports": "error"
+}
