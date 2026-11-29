@@ -1,5 +1,6 @@
 # skill-creator eval workspaces: <skill-name>-workspace/ next to each skill.
-# Anchored to skills/ so fixture folders such as multi-workspace/ stay tracked.
+# Anchored to skills/ so a folder elsewhere whose name ends in -workspace (an
+# eval fixture, say) stays tracked.
 /skills/*-workspace/
 
 # Terraform (state, binary plan files, crash logs)

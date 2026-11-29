@@ -4,7 +4,8 @@
   // Skip what git ignores, such as skill-creator's eval workspaces.
   "gitignore": true,
   "ignores": [
-    // Generated eval snapshots, kept as evidence rather than prose.
+    // Generated eval snapshots. JSON today; this keeps a copied
+    // benchmark.md (aggregate_benchmark.py writes one) out of the lint.
     "evals/results/**"
   ],
   "config": {

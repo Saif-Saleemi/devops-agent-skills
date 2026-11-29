@@ -1,1 +1,4 @@
-"""Unit tests for the repo's check scripts. Run with `python3 -m unittest -v`."""
+"""Unit tests for the repo's scripts.
+
+Run from the repository root with `python3 -m unittest -v`.
+"""

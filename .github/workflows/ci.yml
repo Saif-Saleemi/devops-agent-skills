@@ -20,6 +20,8 @@ defaults:
 
 env:
   # Tool pins. Bump deliberately and re-run the checks locally first.
+  # Update GITLEAKS_SHA256 together with GITLEAKS_VERSION, from that
+  # release's checksums file.
   SKILLS_REF_COMMIT: 83021e2be457a9b6679148719c1f6074f0ad975e
   CLAUDE_CODE_VERSION: 2.1.332
   PYRIGHT_VERSION: 1.1.414
@@ -82,8 +84,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # A stale eval snapshot is a warning on branches and pull requests and
-      # an error on release tags, so a release always ships fresh results.
+      # A stale eval snapshot is a warning on pull requests, main and manual
+      # runs, and an error on v* tags, so a tag with stale results fails CI.
       - name: Check eval definitions and committed snapshots
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
