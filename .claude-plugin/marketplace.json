@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "devops-agent-skills",
+  "description": "Agent Skills for DevOps, SRE and platform work, packaged as one Claude Code plugin.",
+  "owner": {
+    "name": "Saif",
+    "url": "https://github.com/Saif-Saleemi"
+  },
+  "plugins": [
+    {
+      "name": "devops-skills",
+      "source": "./",
+      "description": "Agent Skills for DevOps, SRE and platform work, starting with adr-writer for MADR-style Architecture Decision Records.",
+      "category": "devops",
+      "tags": ["adr", "architecture", "devops", "sre"]
+    }
+  ]
+}

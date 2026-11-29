@@ -1,0 +1,20 @@
+{
+  "name": "devops-skills",
+  "version": "0.1.0",
+  "description": "Agent Skills for DevOps, SRE and platform work. Includes adr-writer, which writes MADR-style Architecture Decision Records into your repository.",
+  "author": {
+    "name": "Saif",
+    "url": "https://github.com/Saif-Saleemi"
+  },
+  "homepage": "https://github.com/Saif-Saleemi/devops-agent-skills",
+  "repository": "https://github.com/Saif-Saleemi/devops-agent-skills",
+  "license": "MIT",
+  "keywords": [
+    "devops",
+    "sre",
+    "platform-engineering",
+    "adr",
+    "architecture-decision-records",
+    "agent-skills"
+  ]
+}
