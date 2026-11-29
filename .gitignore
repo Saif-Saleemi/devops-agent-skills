@@ -30,3 +30,9 @@ desktop.ini
 
 # Claude Code local settings (personal per-project overrides, not shared)
 .claude/settings.local.json
+
+# skill-creator leftovers. run_eval.py writes a temporary command file named
+# <skill>-skill-<8 hex chars>.md and deletes it when the query ends; a killed
+# run leaves it behind. package_skill.py writes <skill>.skill archives.
+/.claude/commands/*-skill-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].md
+*.skill
