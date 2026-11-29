@@ -1,0 +1,18 @@
+// markdownlint-cli2 settings, used locally and by the CI markdown job.
+{
+  "globs": ["**/*.md"],
+  // Skip what git ignores, such as skill-creator's eval workspaces.
+  "gitignore": true,
+  "ignores": [
+    // Generated eval snapshots, kept as evidence rather than prose.
+    "evals/results/**"
+  ],
+  "config": {
+    "default": true,
+    // 80 columns for prose. Code blocks and tables may run longer.
+    "MD013": { "line_length": 80, "code_blocks": false, "tables": false },
+    // Repeated headings are fine under different parents, such as
+    // "### Added" under each release in CHANGELOG.md.
+    "MD024": { "siblings_only": true }
+  }
+}
