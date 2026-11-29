@@ -37,6 +37,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import findings_check
 from common import (
     REPO_ROOT,
     Report,
@@ -169,6 +170,7 @@ def check_checks_json(
         rate = DEFAULT_MIN_PASS_RATE
 
     by_id = {e["id"]: e for e in evals}
+    planted_files: dict[str, dict[str, Any] | None] = {}
     entries = data.get("evals")
     if not isinstance(entries, list):
         report.error(path, "evals must be a list")
@@ -203,9 +205,43 @@ def check_checks_json(
             continue
         n_expectations = len(by_id[eval_id]["expectations"])
         for number, check in enumerate(checks):
-            for problem in validate_check(check, n_expectations):
+            problems = validate_check(check, n_expectations)
+            if not problems and isinstance(check, dict) and check.get("type") == "findings":
+                problems = _findings_problems(root, skill, check, fixture, planted_files, report)
+            for problem in problems:
                 report.error(path, f"{where}.checks[{number}]: {problem}")
     return float(rate)
+
+
+def _findings_problems(
+    root: Path,
+    skill: str,
+    check: dict[str, Any],
+    fixture: object,
+    planted_files: dict[str, dict[str, Any] | None],
+    report: Report,
+) -> list[str]:
+    """Problems of a well-formed findings check that need the skill and the
+    planted file. Each planted file is validated (and reported) once."""
+    rel = Path(check["planted"])
+    if rel.is_absolute() or ".." in rel.parts or rel.parts[:3] != ("evals", skill, "expected"):
+        return [f"planted must be inside evals/{skill}/expected/"]
+    key = rel.as_posix()
+    if key not in planted_files:
+        planted_files[key] = None
+        data = _load(root / rel, report, dict)
+        if data is not None:
+            problems = findings_check.validate_planted(data, root)
+            for problem in problems:
+                report.error(root / rel, problem)
+            if not problems:
+                planted_files[key] = data
+    planted = planted_files[key]
+    if planted is None:
+        return []  # already reported against the planted file
+    if not isinstance(fixture, str):
+        return ["a findings check needs the eval's fixture set in checks.json"]
+    return findings_check.check_problems(check, planted, fixture)
 
 
 def validated_definitions(root: Path, skill: str) -> tuple[list[dict[str, Any]], Report]:

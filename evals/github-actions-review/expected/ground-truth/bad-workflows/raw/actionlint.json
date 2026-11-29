@@ -1,0 +1,47 @@
+[
+  {
+    "message": "property \"nodee\" is not defined in object type {node: number}",
+    "filepath": ".github/workflows/ci.yml",
+    "line": 40,
+    "column": 29,
+    "kind": "expression",
+    "snippet": "          node-version: ${{ matrix.nodee }}\n                            ^~~~~~~~~~~~",
+    "end_column": 40
+  },
+  {
+    "message": "workflow command \"set-output\" was deprecated. use `echo \"{name}={value}\" >> $GITHUB_OUTPUT` instead: https://docs.github.com/en/actions/using-workflows/workflow-commands-for-github-actions",
+    "filepath": ".github/workflows/ci.yml",
+    "line": 47,
+    "column": 14,
+    "kind": "deprecated-commands",
+    "snippet": "        run: echo \"::set-output name=path::dist/example-app.tgz\"\n             ^~~~",
+    "end_column": 17
+  },
+  {
+    "message": "job \"test\" needs job \"biuld\" which does not exist in this workflow",
+    "filepath": ".github/workflows/ci.yml",
+    "line": 49,
+    "column": 3,
+    "kind": "job-needs",
+    "snippet": "  test:\n  ^~~~~",
+    "end_column": 7
+  },
+  {
+    "message": "\"github.event.pull_request.title\" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details",
+    "filepath": ".github/workflows/pr-preview.yml",
+    "line": 25,
+    "column": 47,
+    "kind": "expression",
+    "snippet": "        run: echo \"Building a preview for ${{ github.event.pull_request.title }}\"\n                                              ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+    "end_column": 77
+  },
+  {
+    "message": "\"github.event.comment.body\" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details",
+    "filepath": ".github/workflows/triage.yml",
+    "line": 24,
+    "column": 42,
+    "kind": "expression",
+    "snippet": "        run: |",
+    "end_column": 42
+  }
+]

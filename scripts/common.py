@@ -17,6 +17,15 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # Trigger queries only drive description optimisation; editing them does not
 # change how the skill behaves on the graded evals.
 UNHASHED_EVAL_PATHS = frozenset({"trigger-queries.json"})
+# Raw scanner output kept as evidence for scripts/check_ground_truth.py.
+# Grading reads only the normalised file beside it, which stays hashed, so a
+# scanner upgrade that changes nothing that matters keeps the snapshot fresh.
+UNHASHED_EVAL_PATTERNS = (re.compile(r"^expected/ground-truth/[^/]+/raw/"),)
+
+# Markdown structure shared by the graders: fenced code blocks and HTML
+# comments, which readers do not see as headings, lists or tables.
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 
 # Local clutter that git ignores and a fresh checkout never has. Hashing it
 # would make a snapshot taken on one machine look stale on another. Keep
@@ -45,8 +54,23 @@ CHECK_PARAMS: Mapping[str, CheckParams] = {
         frozenset({"section"}), frozenset({"bullets", "subheadings", "file"})
     ),
     "regex": CheckParams(frozenset({"target", "pattern", "present"}), frozenset({"file"})),
+    "findings": CheckParams(
+        frozenset({"planted", "metric"}),
+        frozenset({"min", "max", "verdict", "scanners", "issues"}),
+    ),
 }
 REGEX_TARGETS = frozenset({"added", "response"})
+# Metrics of the findings check (scripts/findings_check.py) and the
+# parameters each one accepts beyond planted and metric.
+FINDINGS_METRICS: Mapping[str, frozenset[str]] = {
+    "format": frozenset(),
+    "recall": frozenset({"min"}),
+    "critical_recall": frozenset({"min"}),
+    "issues_found": frozenset({"issues"}),
+    "control_false_positives": frozenset({"max"}),
+    "verdict": frozenset({"verdict"}),
+    "labels": frozenset({"scanners", "min"}),
+}
 
 
 def _escape_data(text: str) -> str:
@@ -172,18 +196,43 @@ def snapshot_files(root: Path, skill: str) -> list[Path]:
 
     Every file on disk under skills/<skill>/ (SKILL.md, references/,
     assets/, scripts/) and under evals/<skill>/ (eval definitions, expected
-    results, fixtures), tracked by git or not. Left out: UNHASHED_EVAL_PATHS
-    and the local clutter is_junk() matches. Linked folders are not
+    results, fixtures), tracked by git or not. Left out: what is_unhashed()
+    matches and the local clutter is_junk() matches. Linked folders are not
     followed; check_evals.py reports any symlink as an error.
     """
     evals_dir = root / "evals" / skill
     files = _files_under(root / "skills" / skill)
-    files += [
-        p
-        for p in _files_under(evals_dir)
-        if p.relative_to(evals_dir).as_posix() not in UNHASHED_EVAL_PATHS
-    ]
+    files += [p for p in _files_under(evals_dir) if not is_unhashed(p.relative_to(evals_dir).as_posix())]
     return sorted(files)
+
+
+def is_unhashed(rel: str) -> bool:
+    """True for a path under evals/<skill>/ that snapshots do not hash."""
+    return rel in UNHASHED_EVAL_PATHS or any(p.match(rel) for p in UNHASHED_EVAL_PATTERNS)
+
+
+def prose_lines(text: str) -> list[str]:
+    """The document's lines with front matter, HTML comments and fenced code
+    replaced by blank lines, so headings, list items and tables are only
+    counted where a reader would see them. Line numbers are kept."""
+    text = COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    lines = text.splitlines()
+    if lines and lines[0].strip() == "---":
+        end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+        if end is not None:
+            lines[: end + 1] = [""] * (end + 1)
+    fence: str | None = None
+    for index, line in enumerate(lines):
+        match = FENCE_RE.match(line)
+        marker = match.group(1) if match else None
+        if fence is not None:
+            if marker and marker[0] == fence[0] and len(marker) >= len(fence) and line.strip() == marker:
+                fence = None
+            lines[index] = ""
+        elif marker:
+            fence = marker
+            lines[index] = ""
+    return lines
 
 
 def hash_files(root: Path, skill: str) -> dict[str, str]:
@@ -301,4 +350,37 @@ def validate_check(check: object, n_expectations: int) -> list[str]:
             problems.append("regex: file applies only to target 'added'")
         if not isinstance(check.get("present"), bool):
             problems.append("regex: present must be true or false")
+    elif check_type == "findings":
+        problems += _findings_problems(check)
+    return problems
+
+
+def _findings_problems(check: dict[str, Any]) -> list[str]:
+    """Shape rules of a findings check. The planted file itself is checked
+    by check_evals.py, which knows the skill."""
+    problems: list[str] = []
+    planted = check.get("planted")
+    if not isinstance(planted, str) or not planted.endswith(".json"):
+        problems.append("findings: planted must be the path of a .json file")
+    metric = check.get("metric")
+    if not isinstance(metric, str) or metric not in FINDINGS_METRICS:
+        known = ", ".join(sorted(FINDINGS_METRICS))
+        return problems + [f"findings: metric must be one of {known}"]
+    allowed = FINDINGS_METRICS[metric]
+    for name in sorted(set(check) - {"type", "expectation", "planted", "metric"} - allowed):
+        problems.append(f"findings: {name} does not apply to metric {metric!r}")
+    if "min" in check and (not is_number(check["min"]) or not 0 <= check["min"] <= 1):
+        problems.append("findings: min must be a number from 0 to 1")
+    if "max" in check and (not is_int(check["max"]) or check["max"] < 0):
+        problems.append("findings: max must be an integer >= 0")
+    if metric == "verdict" and (not isinstance(check.get("verdict"), str) or not check["verdict"].strip()):
+        problems.append("findings: metric verdict needs a verdict string")
+    if metric == "labels":
+        scanners = check.get("scanners")
+        if not isinstance(scanners, list) or not all(isinstance(s, str) and s for s in scanners):
+            problems.append("findings: metric labels needs scanners, a list of tool names (may be empty)")
+    if metric == "issues_found":
+        issues = check.get("issues")
+        if not isinstance(issues, list) or not issues or not all(isinstance(i, str) and i for i in issues):
+            problems.append("findings: metric issues_found needs issues, a non-empty list of planted issue ids")
     return problems

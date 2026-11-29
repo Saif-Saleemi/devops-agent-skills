@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint
+        run: |
+          npm ci
+          npm run lint
+      - name: Record the commit
+        run: echo "Linted ${{ github.sha }}"
+
+  build:
+    name: Build
+    needs: [lint]
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup-tools
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.nodee }}
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+      - name: Export the artifact name
+        id: artifact
+        run: echo "::set-output name=path::dist/example-app.tgz"
+
+  test:
+    name: Integration tests
+    needs: [biuld]
+    runs-on: ubuntu-24.04
+    services:
+      db:
+        image: postgres:latest
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.TEST_DB_PASSWORD }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test
+        run: |
+          npm ci
+          npm run test:integration

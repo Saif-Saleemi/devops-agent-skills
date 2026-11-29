@@ -1,0 +1,32 @@
+name: Triage commands
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions: write-all
+
+jobs:
+  command:
+    name: Run a triage command
+    if: startsWith(github.event.comment.body, '/triage')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Log the issue title
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: |
+          echo "Triage requested on: ${ISSUE_TITLE}"
+
+      - name: Parse the command
+        id: parse
+        run: |
+          echo "Command received: ${{ github.event.comment.body }}"
+          echo "command=${{ github.event.comment.body }}" >> "$GITHUB_OUTPUT"
+
+      - name: Reply on the issue
+        uses: example-org/comment-action@v2
+        with:
+          issue-number: ${{ github.event.issue.number }}
+          body: Triage command received.
