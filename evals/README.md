@@ -16,7 +16,7 @@ the eval definitions and the committed snapshot with
 
 | Path | What it is |
 | --- | --- |
-| `<skill>/evals.json` | Eval cases in skill-creator's schema. `files` paths are relative to the repository root, not the skill folder. |
+| `<skill>/evals.json` | Eval cases in skill-creator's schema. `files` paths are relative to the repository root and must be inside `evals/<skill>/`, so they are hashed. |
 | `<skill>/expected/checks.json` | Scripted checks per eval, the eval's short name and fixture, and `min_pass_rate`. |
 | `<skill>/fixtures/` | Inputs for the evals, such as a small repository. All data is invented. |
 | `<skill>/trigger-queries.json` | Queries for skill-creator's description optimisation. |
@@ -91,7 +91,10 @@ Workspaces go in `skills/<skill>-workspace/`, which git ignores.
 3. **Check** each run. This copies new and changed files into `outputs/`
    (never over `response.md`), writes `scripted.json` and lists the
    expectations that need a judge. It refuses a run folder that belongs to
-   a different eval:
+   a different eval, and removes any earlier `scripted.json` and
+   `grading.json` first, so a failed check leaves nothing to merge.
+   Headings and list items count only where a reader would see them: front
+   matter, HTML comments and fenced code are ignored:
 
    ```bash
    python3 scripts/grade_evals.py check --skill adr-writer --eval-id 1 <run>
@@ -107,7 +110,8 @@ Workspaces go in `skills/<skill>-workspace/`, which git ignores.
    ```
 
 5. **Merge** into the `grading.json` that skill-creator's tools read. Every
-   judged expectation needs exactly one verdict with non-empty evidence:
+   judged expectation needs exactly one verdict with non-empty evidence, and
+   merge refuses if `repo/` or the reply changed since `check`:
 
    ```bash
    python3 scripts/grade_evals.py merge --skill adr-writer --eval-id 1 <run>
@@ -127,7 +131,10 @@ Workspaces go in `skills/<skill>-workspace/`, which git ignores.
 
 7. **Snapshot** the final iteration and commit `evals/results/<skill>/`.
    `snapshot` refuses when the files have changed since `prepare`, because
-   the results would then describe files the runs never used:
+   the results would then describe files the runs never used. It also
+   refuses when `benchmark.json` is missing any prepared run or is older
+   than a run's `grading.json`, so a run that failed to grade cannot drop
+   out of the committed pass rates:
 
    ```bash
    python3 scripts/grade_evals.py snapshot --skill adr-writer \
@@ -175,12 +182,17 @@ bound.
 - `meta.json` is missing or lacks `skill_name`, `date` (YYYY-MM-DD),
   `model` or `files`;
 - a run in `benchmark.json` is listed twice, has an unknown configuration,
-  or has a pass rate that is out of range or disagrees with its own
-  verdicts;
-- `benchmark.json` and the grading files disagree, or a grading file is not
-  listed in `benchmark.json`;
+  or has a pass rate or counts that are out of range or disagree with its
+  own verdicts;
+- `benchmark.json` and the grading files disagree, a grading file is not
+  listed in `benchmark.json`, `run_summary` means disagree with the runs, or
+  the results folder holds unexpected files;
+- the configurations of an eval have different numbers of runs, or a number
+  other than `runs_per_configuration`;
 - an eval has fewer than 3 with_skill runs, or their mean pass rate is
-  below `min_pass_rate`.
+  below `min_pass_rate`;
+- a skill or eval folder contains a symbolic link, or a skill folder uses
+  the reserved `-workspace` suffix.
 
 When a skill file, an eval definition or a fixture changes after the evals
 ran, the hashes in `meta.json` no longer match and the snapshot is stale.
@@ -191,7 +203,14 @@ stale results therefore fails CI: this flags the release rather than
 blocking the tag. If the hashes still match, the same differences mean the
 snapshot contradicts itself, and they are errors everywhere.
 
+`meta.json` records whether its hashes came from `prepare` (they describe
+the files the runs used) or from `snapshot` (for an iteration prepared
+before `hashes.json` existed). `snapshot` is reported as a warning, because
+then the hashes only show the files were unchanged when the snapshot was
+taken.
+
 Hashing covers every file on disk under `skills/<skill>/` and
 `evals/<skill>/` except `trigger-queries.json` and local clutter that git
-ignores (`__pycache__/`, `*:Zone.Identifier`, `.DS_Store`, editor swap and
-backup files).
+ignores (`__pycache__/`, `.terraform/`, `.venv/`, editor folders and swap
+files, `*:Zone.Identifier`, `.DS_Store`, Terraform plan and state files and
+crash logs; the list in `scripts/common.py` mirrors `.gitignore`).

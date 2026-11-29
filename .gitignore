@@ -1,3 +1,6 @@
+# The local-clutter entries below are mirrored by JUNK_* in scripts/common.py,
+# which leaves them out of eval snapshot hashes; keep the two in step.
+
 # skill-creator eval workspaces: <skill-name>-workspace/ next to each skill.
 # Anchored to skills/ so a folder elsewhere whose name ends in -workspace (an
 # eval fixture, say) stays tracked.
