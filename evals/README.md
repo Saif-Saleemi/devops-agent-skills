@@ -16,13 +16,14 @@ the eval definitions and the committed snapshot with
 
 | Path | What it is |
 | --- | --- |
-| `<skill>/evals.json` | Eval cases in skill-creator's schema. `files` paths are relative to the repository root. |
+| `<skill>/evals.json` | Eval cases in skill-creator's schema. `files` paths are relative to the repository root, not the skill folder. |
 | `<skill>/expected/checks.json` | Scripted checks per eval, the eval's short name and fixture, and `min_pass_rate`. |
 | `<skill>/fixtures/` | Inputs for the evals, such as a small repository. All data is invented. |
 | `<skill>/trigger-queries.json` | Queries for skill-creator's description optimisation. |
 | `results/<skill>/benchmark.json` | Aggregated results of the committed run. |
 | `results/<skill>/grading/` | One grading file per run: `eval-<id>-<configuration>-run-<n>.json`. |
-| `results/<skill>/meta.json` | Date, model, runs per configuration and the sha256 of every file the results depend on. |
+| `results/<skill>/meta.json` | Date, model, runs per configuration and the sha256 of every skill and eval file the runs used. |
+| `results/<skill>/description-optimisation.json` | Summary of the last description optimisation: settings, scores per iteration and the description kept. Not validated or hashed. |
 
 The expected-result files are JSON rather than YAML because the repo's
 scripts use only the Python standard library.
@@ -37,13 +38,13 @@ of its checks pass. Expectations with no checks go to the grader agent.
 | --- | --- | --- |
 | `added_files` | `count`, optional `pattern` | exactly `count` files were added, all matching `pattern` |
 | `unchanged` | none | no file of the fixture was modified or deleted |
-| `front_matter` | `equals`, `matches`, optional `file` | the added file's front matter has those values or matches those patterns |
+| `front_matter` | `equals` and/or `matches`, optional `file` | every `equals` value matches exactly and every `matches` pattern is found (a search, so anchor it yourself); a missing key fails |
 | `headings` | `required`, optional `file` | every required heading appears (any level, case-insensitive) |
-| `section_items` | `section`, `bullets` and/or `subheadings`, optional `file` | the section has exactly that many top-level list items or child headings |
-| `regex` | `target` (`added` or `response`), `pattern`, `present`, optional `file` | the pattern is found (or not) in the added file or in the reply |
+| `section_items` | `section`, `bullets` and/or `subheadings`, optional `file` | the section has exactly `bullets` unindented list items and exactly `subheadings` headings one level below; both must hold when both are given |
+| `regex` | `target` (`added` or `response`), `pattern`, `present`, optional `file` (only with `added`) | the pattern is found (or not) in the added file or in the reply |
 
-Checks on an added file need exactly one added file, or one matching the
-`file` pattern.
+Checks on an added file need exactly one added file, or exactly one that
+matches the `file` pattern.
 
 ## Running the evals
 
@@ -55,7 +56,8 @@ Workspaces go in `skills/<skill>-workspace/`, which git ignores.
 
 1. **Prepare** the run folders. Each run gets its own copy of the fixture
    repository as a separate git repository, so the agent cannot mistake this
-   repository for the user's:
+   repository for the user's. The iteration also gets `hashes.json`, the
+   sha256 of the skill and eval files the runs are about to use:
 
    ```bash
    python3 scripts/grade_evals.py prepare --skill adr-writer --runs 3 \
@@ -63,7 +65,8 @@ Workspaces go in `skills/<skill>-workspace/`, which git ignores.
    ```
 
    Use `--runs 1` while iterating on a skill and `--runs 3` for the run you
-   commit.
+   commit. Do not edit the skill or the evals until that iteration is
+   snapshotted.
 
 2. **Run** each folder with a subagent, with_skill and without_skill
    started together. Give it the eval prompt and these rules:
@@ -72,32 +75,39 @@ Workspaces go in `skills/<skill>-workspace/`, which git ignores.
    - Skill to use: read skills/adr-writer/SKILL.md first and follow it.
      (Leave this line out for without_skill runs.)
    - The user's repository root is exactly <run>/repo.
-   - Read and write only inside the repository and the skill folder.
+   - Read and write only inside the repository (with_skill runs may also
+     read the skill folder).
    - Do not use web search, MCP tools or other skills.
    - This is a single turn: if you need to ask the user something, ask it
      in your final reply and stop.
    - Save your final reply to <run>/outputs/response.md.
    ```
 
-   When a subagent finishes, save its `total_tokens` and `duration_ms` to
-   `<run>/timing.json` as skill-creator describes. They are reported only
-   once.
+   When a subagent finishes, save its `total_tokens`, `duration_ms` and
+   `total_duration_seconds` (`duration_ms` / 1000) to `<run>/timing.json`.
+   aggregate_benchmark.py reads `total_tokens` and `total_duration_seconds`.
+   These numbers are reported only once, when the subagent finishes.
 
-3. **Check** each run. This copies new and changed files into `outputs/`,
-   writes `scripted.json` and lists the expectations that need a judge:
+3. **Check** each run. This copies new and changed files into `outputs/`
+   (never over `response.md`), writes `scripted.json` and lists the
+   expectations that need a judge. It refuses a run folder that belongs to
+   a different eval:
 
    ```bash
    python3 scripts/grade_evals.py check --skill adr-writer --eval-id 1 <run>
    ```
 
-4. **Judge** the remaining expectations with a grader subagent that follows
-   skill-creator's `agents/grader.md`. It writes `<run>/judge.json`:
+4. **Judge** the expectations that `check` listed as JUDGE, with a grader
+   subagent. Give it the grading rules in skill-creator's `agents/grader.md`,
+   but tell it to grade only those expectations and to write them to
+   `<run>/judge.json`, not to `grading.json`:
 
    ```json
    {"expectations": [{"text": "...", "passed": true, "evidence": "..."}]}
    ```
 
-5. **Merge** into the `grading.json` that skill-creator's tools read:
+5. **Merge** into the `grading.json` that skill-creator's tools read. Every
+   judged expectation needs exactly one verdict with non-empty evidence:
 
    ```bash
    python3 scripts/grade_evals.py merge --skill adr-writer --eval-id 1 <run>
@@ -115,7 +125,9 @@ Workspaces go in `skills/<skill>-workspace/`, which git ignores.
      --static skills/adr-writer-workspace/iteration-1/review.html
    ```
 
-7. **Snapshot** the final iteration and commit `evals/results/<skill>/`:
+7. **Snapshot** the final iteration and commit `evals/results/<skill>/`.
+   `snapshot` refuses when the files have changed since `prepare`, because
+   the results would then describe files the runs never used:
 
    ```bash
    python3 scripts/grade_evals.py snapshot --skill adr-writer \
@@ -128,9 +140,10 @@ Workspaces go in `skills/<skill>-workspace/`, which git ignores.
 skill-creator's `run_loop.py` tests whether the skill's description makes
 Claude load the skill for each query in `trigger-queries.json`, and proposes
 better descriptions. Run it from the repository root with a `.claude/`
-folder present, because the script writes temporary command files to
-`.claude/commands/` under the nearest folder that has one (git ignores
-them):
+folder present. The script writes temporary command files to
+`.claude/commands/` under the nearest folder that has a `.claude/` (git
+ignores them); without one in the repository it would use `~/.claude/` and
+run every query from your home folder.
 
 ```bash
 mkdir -p .claude/commands
@@ -154,16 +167,31 @@ bound.
 
 `scripts/check_evals.py` runs in the `evals` job. It fails when:
 
-- `evals.json`, `checks.json` or `trigger-queries.json` is malformed, or
-  refers to missing files, evals or expectations;
-- a skill has no evals or no committed snapshot;
+- `evals.json`, `checks.json` or `trigger-queries.json` is malformed
+  (including duplicate JSON keys or NaN), or refers to missing files, evals
+  or expectations;
+- a skill has no evals or no committed snapshot, or an `evals/` or
+  `evals/results/` folder has no matching skill;
+- `meta.json` is missing or lacks `skill_name`, `date` (YYYY-MM-DD),
+  `model` or `files`;
+- a run in `benchmark.json` is listed twice, has an unknown configuration,
+  or has a pass rate that is out of range or disagrees with its own
+  verdicts;
+- `benchmark.json` and the grading files disagree, or a grading file is not
+  listed in `benchmark.json`;
 - an eval has fewer than 3 with_skill runs, or their mean pass rate is
-  below `min_pass_rate`;
-- `benchmark.json` and the grading files disagree.
+  below `min_pass_rate`.
 
-When a skill file, an eval definition or a fixture changes after the
-snapshot was taken, the hashes in `meta.json` no longer match and the
-snapshot is stale. That is a warning on branches and pull requests, and an
-error on `v*` release tags (`--fail-on-stale`), so a release always ships
-results for the files it contains. Editing `trigger-queries.json` does not
-make a snapshot stale.
+When a skill file, an eval definition or a fixture changes after the evals
+ran, the hashes in `meta.json` no longer match and the snapshot is stale.
+Staleness, and what it explains (an expectation edited since the run, or a
+new eval with no runs yet), is a warning on pull requests, pushes to `main`
+and manual runs, and an error on `v*` tags (`--fail-on-stale`). A tag with
+stale results therefore fails CI: this flags the release rather than
+blocking the tag. If the hashes still match, the same differences mean the
+snapshot contradicts itself, and they are errors everywhere.
+
+Hashing covers every file on disk under `skills/<skill>/` and
+`evals/<skill>/` except `trigger-queries.json` and local clutter that git
+ignores (`__pycache__/`, `*:Zone.Identifier`, `.DS_Store`, editor swap and
+backup files).

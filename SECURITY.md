@@ -33,11 +33,14 @@ sit in the instructions as well as in code. Examples:
 ## How the repository protects itself
 
 - GitHub Actions are pinned to full commit SHAs, with the version in a
-  comment beside each one. Tool versions are pinned in the workflow, and the
-  gitleaks binary is checked against its published sha256 before use.
+  comment beside each one. The tools the workflow installs are pinned too:
+  skills-ref to a commit, and Claude Code, pyright and gitleaks to exact
+  versions. Their own dependencies are resolved at install time. The
+  gitleaks archive is checked against a sha256 pinned in the workflow.
 - Workflow jobs get a read-only token (`contents: read`), and checkout does
   not keep credentials in the git config.
-- gitleaks scans the full git history and the working tree on every push
-  and pull request.
+- gitleaks scans the full git history and the working tree on every pull
+  request, on pushes to `main`, on `v*` tags and on manual runs. Commits
+  pushed to other branches are scanned once a pull request is open.
 - Eval fixtures and examples use invented data only, such as
   `example-app` and the AWS documentation account `123456789012`.

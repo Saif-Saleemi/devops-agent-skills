@@ -14,10 +14,10 @@ version is set only in `.claude-plugin/plugin.json`.
 - Claude Code plugin marketplace `devops-agent-skills` with one plugin,
   `devops-skills`, at version 0.1.0.
 - `adr-writer` skill. It writes MADR-style Architecture Decision Records as
-  the next numbered file in `docs/adr/` or `docs/decisions/`, asks up to
-  five questions when the options or decision drivers are missing, and
-  proposes, without applying, the status change when a record is
-  superseded.
+  the next numbered file in `docs/adr/` or `docs/decisions/`, and asks up
+  to five questions when the options, decision drivers or chosen option
+  are missing. When a record is superseded, it proposes the old record's
+  status change and applies it only after you confirm.
 - Evals for `adr-writer`: three cases against a fixture repository,
   scripted checks, trigger queries and a committed benchmark snapshot with
   sha256 hashes of the files it covers.

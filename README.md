@@ -10,7 +10,7 @@ other tools that support that format.
 
 | Skill | What it does |
 | --- | --- |
-| [`adr-writer`](skills/adr-writer/SKILL.md) | Writes MADR-style Architecture Decision Records as the next numbered file in `docs/adr/`. Asks first when the options or decision drivers are missing, and proposes, without applying, the status change when a record is superseded. |
+| [`adr-writer`](skills/adr-writer/SKILL.md) | Writes MADR-style Architecture Decision Records as the next numbered file in `docs/adr/` (or `docs/decisions/`, or the repository's existing ADR folder). Asks first when the options, decision drivers or chosen option are missing. When a record is superseded, it proposes the old record's status change and applies it only after you confirm. |
 
 ## Install
 
