@@ -1,0 +1,303 @@
+"""Tests for scripts/grade_evals.py."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+from . import support  # sets up the import path for the scripts
+import check_evals
+import grade_evals
+
+ADR = """---
+status: accepted
+date: "2026-01-02"
+---
+
+# Use a thing
+
+Supersedes [ADR-0001](0001-old.md).
+
+## Considered Options
+
+- First
+- Second
+  - a nested detail, not an option
+1. Third
+
+## Pros and Cons of the Options
+
+### First
+
+```markdown
+## Not a heading, inside a fence
+```
+
+### Second
+
+#### Detail
+
+## More Information
+"""
+
+
+class ParsingTest(unittest.TestCase):
+    def test_front_matter(self) -> None:
+        self.assertEqual(
+            grade_evals.parse_front_matter(ADR), {"status": "accepted", "date": "2026-01-02"}
+        )
+        self.assertIsNone(grade_evals.parse_front_matter("# No front matter\n"))
+        self.assertIsNone(grade_evals.parse_front_matter("---\nstatus: open\n"))
+
+    def test_headings_skip_code_fences(self) -> None:
+        titles = [title for _, title, _ in grade_evals.headings(ADR)]
+        self.assertNotIn("Not a heading, inside a fence", titles)
+        self.assertIn("Pros and Cons of the Options", titles)
+
+    def test_section_lines(self) -> None:
+        found = grade_evals.section_lines(ADR, "considered options")
+        assert found is not None
+        level, body = found
+        self.assertEqual(level, 2)
+        self.assertIn("- First", body)
+        self.assertNotIn("## Pros and Cons of the Options", body)
+        self.assertIsNone(grade_evals.section_lines(ADR, "Missing Section"))
+
+
+class RunFixture(unittest.TestCase):
+    """A repo with one eval and a run folder whose repo/ the test edits."""
+
+    expectations = [
+        "One ADR is added",
+        "Nothing else changes",
+        "Front matter is right",
+        "Sections are present",
+        "Options are listed",
+        "It links the old ADR",
+        "The reply has no draft",
+        "The reply is helpful",
+    ]
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        support.make_skill(self.root)
+        fixture = self.root / "evals" / "demo" / "fixtures" / "repo"
+        support.write(fixture / "docs" / "adr" / "0001-old.md", "---\nstatus: accepted\n---\n\n# Old\n")
+        support.write_json(
+            self.root / "evals" / "demo" / "evals.json",
+            {
+                "skill_name": "demo",
+                "evals": [
+                    {
+                        "id": 7,
+                        "prompt": "Write the ADR",
+                        "expected_output": "An ADR",
+                        "files": ["evals/demo/fixtures/repo"],
+                        "expectations": self.expectations,
+                    }
+                ],
+            },
+        )
+        checks: list[dict[str, Any]] = [
+            {"expectation": 0, "type": "added_files", "pattern": r"^docs/adr/0002-[a-z-]+\.md$", "count": 1},
+            {"expectation": 1, "type": "unchanged"},
+            {"expectation": 2, "type": "front_matter", "equals": {"status": "accepted"}, "matches": {"date": r"^\d{4}-\d{2}-\d{2}$"}},
+            {"expectation": 3, "type": "headings", "required": ["Considered Options", "More Information"]},
+            {"expectation": 4, "type": "section_items", "section": "Considered Options", "bullets": 3},
+            {"expectation": 4, "type": "section_items", "section": "Pros and Cons of the Options", "subheadings": 2},
+            {"expectation": 5, "type": "regex", "target": "added", "pattern": r"Supersedes \[ADR-0001\]\(0001-old\.md\)", "present": True},
+            {"expectation": 6, "type": "regex", "target": "response", "pattern": r"(?m)^## Considered Options", "present": False},
+        ]
+        support.write_json(
+            self.root / "evals" / "demo" / "expected" / "checks.json",
+            {"evals": [{"id": 7, "name": "write-adr", "fixture": "evals/demo/fixtures/repo", "checks": checks}]},
+        )
+        self.run_dir = self.root / "run"
+        shutil.copytree(fixture, self.run_dir / "repo")
+        (self.run_dir / "repo" / ".git").mkdir()
+        support.write(self.run_dir / "repo" / ".git" / "HEAD", "ref: refs/heads/main\n")
+        support.write(self.run_dir / "outputs" / "response.md", "I wrote docs/adr/0002-use-a-thing.md.\n")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def check(self) -> dict[str, Any]:
+        return grade_evals.check_run(self.root, "demo", 7, self.run_dir)
+
+    def results(self) -> dict[str, bool]:
+        return {item["text"]: item["passed"] for item in self.check()["scripted"]}
+
+
+class CheckRunTest(RunFixture):
+    def test_good_run_passes_every_scripted_check(self) -> None:
+        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md", ADR)
+        data = self.check()
+        self.assertTrue(all(item["passed"] for item in data["scripted"]), data["scripted"])
+        self.assertEqual([j["text"] for j in data["judge"]], ["The reply is helpful"])
+        outputs = self.run_dir / "outputs"
+        self.assertTrue((outputs / "0002-use-a-thing.md").is_file())
+        self.assertEqual((outputs / "changes.txt").read_text(), "A docs/adr/0002-use-a-thing.md\n")
+        self.assertTrue((self.run_dir / "scripted.json").is_file())
+
+    def test_editing_an_existing_adr_fails_unchanged(self) -> None:
+        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md", ADR)
+        support.write(self.run_dir / "repo" / "docs" / "adr" / "0001-old.md", "---\nstatus: superseded\n---\n")
+        results = self.results()
+        self.assertFalse(results["Nothing else changes"])
+        self.assertTrue(results["One ADR is added"])
+        self.assertIn("M docs/adr/0001-old.md", (self.run_dir / "outputs" / "changes.txt").read_text())
+
+    def test_no_new_file_fails_document_checks(self) -> None:
+        results = self.results()
+        self.assertFalse(results["One ADR is added"])
+        self.assertFalse(results["Front matter is right"])
+        self.assertTrue(results["Nothing else changes"])
+
+    def test_wrong_counts_and_values(self) -> None:
+        text = ADR.replace("status: accepted", "status: proposed").replace("1. Third\n", "")
+        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md", text)
+        results = self.results()
+        self.assertFalse(results["Front matter is right"])
+        self.assertFalse(results["Options are listed"])
+
+    def test_bad_filename_and_draft_in_reply(self) -> None:
+        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002_Use_A_Thing.md", ADR)
+        support.write(self.run_dir / "outputs" / "response.md", "Draft:\n\n## Considered Options\n")
+        results = self.results()
+        self.assertFalse(results["One ADR is added"])
+        self.assertFalse(results["The reply has no draft"])
+
+    def test_missing_response(self) -> None:
+        (self.run_dir / "outputs" / "response.md").unlink()
+        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md", ADR)
+        data = self.check()
+        draft = next(i for i in data["scripted"] if i["text"] == "The reply has no draft")
+        self.assertFalse(draft["passed"])
+        self.assertIn("response.md is missing", draft["evidence"])
+
+    def test_unknown_eval(self) -> None:
+        with self.assertRaisesRegex(grade_evals.GradeError, "eval 99 is not in"):
+            grade_evals.check_run(self.root, "demo", 99, self.run_dir)
+
+
+class MergeTest(RunFixture):
+    def judge(self, passed: bool) -> None:
+        support.write_json(
+            self.run_dir / "judge.json",
+            {"expectations": [{"text": "The reply is helpful", "passed": passed, "evidence": "it explains the file"}]},
+        )
+
+    def test_merge_writes_grading_in_order(self) -> None:
+        support.write(self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md", ADR)
+        self.check()
+        self.judge(False)
+        grading = grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+        self.assertEqual([e["text"] for e in grading["expectations"]], self.expectations)
+        self.assertEqual(grading["expectations"][-1]["method"], "judge")
+        self.assertEqual(grading["expectations"][0]["method"], "script")
+        self.assertEqual(grading["summary"], {"passed": 7, "failed": 1, "total": 8, "pass_rate": 0.875})
+        on_disk = json.loads((self.run_dir / "grading.json").read_text())
+        self.assertEqual(on_disk, grading)
+
+    def test_merge_needs_check_and_judge(self) -> None:
+        with self.assertRaisesRegex(grade_evals.GradeError, "run `check` first"):
+            grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+        self.check()
+        with self.assertRaisesRegex(grade_evals.GradeError, "judge.json is missing"):
+            grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+        support.write_json(self.run_dir / "judge.json", {"expectations": []})
+        with self.assertRaisesRegex(grade_evals.GradeError, "no verdict for"):
+            grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+        support.write_json(
+            self.run_dir / "judge.json",
+            {"expectations": [{"text": "The reply is helpful", "passed": "yes", "evidence": "x"}]},
+        )
+        with self.assertRaisesRegex(grade_evals.GradeError, "needs passed and evidence"):
+            grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+
+
+@unittest.skipIf(shutil.which("git") is None, "git is not installed")
+class PrepareAndSnapshotTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        support.make_skill(self.root)
+        support.make_plugin(self.root)
+        support.make_evals(self.root)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_prepare_then_snapshot_passes_check_evals(self) -> None:
+        iteration = self.root / "skills" / "demo-workspace" / "iteration-1"
+        created = grade_evals.prepare(self.root, "demo", iteration, 3, ["with_skill", "without_skill"])
+        self.assertEqual(len(created), 2 * 2 * 3)
+        first = iteration / "eval-1-adds-a-file" / "with_skill" / "run-1"
+        self.assertTrue((first / "repo" / "README.md").is_file())
+        self.assertTrue((first / "outputs").is_dir())
+        top = subprocess.run(
+            ["git", "-C", str(first / "repo"), "rev-parse", "--show-toplevel"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        self.assertEqual(Path(top).resolve(), (first / "repo").resolve())
+        metadata = json.loads((iteration / "eval-1-adds-a-file" / "eval_metadata.json").read_text())
+        self.assertEqual(metadata["assertions"], support.EXPECTATIONS[1])
+
+        with self.assertRaisesRegex(grade_evals.GradeError, "not empty"):
+            grade_evals.prepare(self.root, "demo", iteration, 1, ["with_skill"])
+
+        # Simulate graded runs and the aggregate step, then snapshot.
+        runs: list[dict[str, Any]] = []
+        for run_dir in created:
+            eval_dir = run_dir.parent.parent
+            eval_id = json.loads((eval_dir / "eval_metadata.json").read_text())["eval_id"]
+            expectations = support.EXPECTATIONS[eval_id]
+            data = support.grading(expectations, [True] * len(expectations))
+            support.write_json(run_dir / "grading.json", data)
+            runs.append(
+                {
+                    "eval_id": eval_id,
+                    "configuration": run_dir.parent.name,
+                    "run_number": int(run_dir.name.split("-")[1]),
+                    "result": {"pass_rate": 1.0},
+                    "expectations": data["expectations"],
+                }
+            )
+        support.write_json(iteration / "benchmark.json", {"metadata": {"skill_path": "/abs/path"}, "runs": runs})
+        dest = grade_evals.snapshot(self.root, "demo", iteration, "example-model", "2026-01-01")
+
+        meta = json.loads((dest / "meta.json").read_text())
+        self.assertEqual(meta["model"], "example-model")
+        self.assertEqual(meta["runs_per_configuration"], 3)
+        bench = json.loads((dest / "benchmark.json").read_text())
+        self.assertEqual(bench["metadata"]["skill_path"], "skills/demo")
+        self.assertEqual(len(list((dest / "grading").glob("*.json"))), 12)
+        report = check_evals.run_checks(self.root, fail_on_stale=True)
+        self.assertEqual((report.errors, report.warnings), ([], []))
+
+    def test_snapshot_needs_benchmark(self) -> None:
+        iteration = self.root / "skills" / "demo-workspace" / "iteration-9"
+        iteration.mkdir(parents=True)
+        with self.assertRaisesRegex(grade_evals.GradeError, "aggregate_benchmark"):
+            grade_evals.snapshot(self.root, "demo", iteration, "m", None)
+
+
+class MainTest(unittest.TestCase):
+    def test_errors_exit_1(self) -> None:
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(err):
+            code = grade_evals.main(["--root", tmp, "merge", "--skill", "demo", "--eval-id", "1", tmp])
+        self.assertEqual(code, 1)
+        self.assertIn("grade_evals: ", err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
