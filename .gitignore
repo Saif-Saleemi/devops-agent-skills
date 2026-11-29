@@ -1,0 +1,32 @@
+# skill-creator eval workspaces: <skill-name>-workspace/ next to each skill.
+# Anchored to skills/ so fixture folders such as multi-workspace/ stay tracked.
+/skills/*-workspace/
+
+# Terraform (state, binary plan files, crash logs)
+.terraform/
+*.tfstate*
+tfplan
+*.tfplan
+crash.log
+crash.*.log
+
+# Python
+__pycache__/
+.venv/
+
+# OS files (*:Zone.Identifier appears when files are copied from Windows
+# into WSL)
+.DS_Store
+Thumbs.db
+desktop.ini
+*:Zone.Identifier
+
+# Editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Claude Code local settings (personal per-project overrides, not shared)
+.claude/settings.local.json
