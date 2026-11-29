@@ -205,7 +205,7 @@ class CheckRunTest(RunFixture):
             (ADR.replace("### Second\n", ""), "Options are listed", "expected 2 subheadings"),
             (ADR.replace('date: "2026-01-02"', 'date: "02/01/2026"'), "Front matter is right", "expected to match"),
             (ADR.replace('date: "2026-01-02"\n', ""), "Front matter is right", "date is None"),
-            (ADR.split("---\n", 2)[2], "Front matter is right", "no front matter"),
+            (ADR.split("---\n", 2)[2], "Front matter is right", "no readable front matter"),
         ]
         for text, expectation, evidence in cases:
             with self.subTest(evidence=evidence):
@@ -258,8 +258,32 @@ class CheckRunTest(RunFixture):
             self.check()
         checks.write_text(original)
         shutil.rmtree(self.root / "evals" / "demo" / "fixtures" / "repo")
-        with self.assertRaisesRegex(grade_evals.GradeError, "invalid|not a directory"):
+        with self.assertRaisesRegex(grade_evals.GradeError, "does not exist"):
             self.check()
+
+
+    def test_prose_only_counts_what_a_reader_sees(self) -> None:
+        text = ADR.replace("## More Information\n", "<!--\n## More Information\n-->\n").replace(
+            "1. Third\n", "```text\n- Third\n```\n"
+        )
+        self.add_adr(text)
+        results = {i["text"]: i for i in self.check()["scripted"]}
+        self.assertFalse(results["Sections are present"]["passed"])
+        self.assertIn("missing headings ['More Information']", results["Sections are present"]["evidence"])
+        self.assertFalse(results["Options are listed"]["passed"])
+        self.assertIn("2 top-level list items", results["Options are listed"]["evidence"])
+
+    def test_front_matter_needs_key_space_value(self) -> None:
+        self.assertEqual(grade_evals.parse_front_matter("---\nstatus:accepted\n---\n"), {})
+        self.assertIsNone(grade_evals.parse_front_matter("---\nstatus: a\nstatus: b\n---\n"))
+
+    def test_failed_check_removes_old_results(self) -> None:
+        self.add_adr()
+        self.check()
+        (self.run_dir / "outputs" / "response.md").write_bytes(b"caf\xe9\n")
+        with self.assertRaisesRegex(grade_evals.GradeError, "response.md: not UTF-8"):
+            self.check()
+        self.assertFalse((self.run_dir / "scripted.json").exists())
 
 
 class MergeTest(RunFixture):
@@ -326,6 +350,14 @@ class MergeTest(RunFixture):
         data["scripted"][0]["passed"] = "false"
         support.write_json(path, data)
         with self.assertRaisesRegex(grade_evals.GradeError, "needs text, passed"):
+            grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+
+
+    def test_merge_refuses_a_stale_check(self) -> None:
+        self.add_adr_and_check()
+        self.judge(True)
+        (self.run_dir / "repo" / "docs" / "adr" / "0001-old.md").unlink()
+        with self.assertRaisesRegex(grade_evals.GradeError, "changed since check"):
             grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
 
 
@@ -445,6 +477,49 @@ class PrepareAndSnapshotTest(unittest.TestCase):
             code = grade_evals.main(["--root", str(self.root), "prepare", "--skill", "demo",
                                      "--runs", "0", str(iteration)])
         self.assertEqual(code, 1)
+
+    def test_snapshot_records_prepare_hashes_and_models(self) -> None:
+        iteration = self.graded_iteration()
+        prepared = json.loads((iteration / "hashes.json").read_text())["runs"]
+        self.assertIn([1, "with_skill", 3], prepared)
+        dest = grade_evals.snapshot(self.root, "demo", iteration, "exec-model", "2026-01-01", "grader-model")
+        meta = json.loads((dest / "meta.json").read_text())
+        bench = json.loads((dest / "benchmark.json").read_text())
+        self.assertEqual(meta["hashes_recorded_at"], "prepare")
+        self.assertEqual(bench["metadata"]["analyzer_model"], "grader-model")
+
+    def test_snapshot_needs_every_prepared_run(self) -> None:
+        iteration = self.graded_iteration()
+        bench_path = iteration / "benchmark.json"
+        bench = json.loads(bench_path.read_text())
+        bench["runs"] = bench["runs"][1:]
+        support.write_json(bench_path, bench)
+        with self.assertRaisesRegex(grade_evals.GradeError, "benchmark.json is missing runs"):
+            grade_evals.snapshot(self.root, "demo", iteration, "m", "2026-01-01")
+
+    def test_snapshot_needs_an_up_to_date_benchmark(self) -> None:
+        iteration = self.graded_iteration()
+        grading = iteration / "eval-1-adds-a-file" / "with_skill" / "run-1" / "grading.json"
+        data = json.loads(grading.read_text())
+        data["expectations"][0]["evidence"] = "re-graded after aggregate"
+        support.write_json(grading, data)
+        with self.assertRaisesRegex(grade_evals.GradeError, "differs from benchmark.json"):
+            grade_evals.snapshot(self.root, "demo", iteration, "m", "2026-01-01")
+
+    def test_snapshot_validates_model_date_and_leftovers(self) -> None:
+        iteration = self.graded_iteration()
+        for model, day, expected in ((" ", "2026-01-01", "--model"), ("m", "29/11/2026", "--date")):
+            with self.subTest(expected=expected), self.assertRaisesRegex(grade_evals.GradeError, expected):
+                grade_evals.snapshot(self.root, "demo", iteration, model, day)
+        dest = self.root / "evals" / "results" / "demo"
+        support.write(dest / ".grading-old" / "stale.json", "{}")
+        grade_evals.snapshot(self.root, "demo", iteration, "m", "2026-01-01")
+        self.assertFalse((dest / ".grading-old").exists())
+        self.assertFalse((dest / ".staging").exists())
+
+    def test_fixture_must_be_a_directory(self) -> None:
+        with self.assertRaisesRegex(grade_evals.GradeError, "is not a directory"):
+            grade_evals.fixture_for(self.root, {"id": 1}, {"fixture": "evals/demo/fixtures/missing"})
 
     def test_snapshot_needs_benchmark(self) -> None:
         iteration = self.root / "skills" / "demo-workspace" / "iteration-9"
