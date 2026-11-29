@@ -146,7 +146,7 @@ def make_snapshot(
     """Write a consistent committed snapshot for the evals from make_evals().
 
     `failures` maps an eval id to how many of its with_skill runs fail their
-    first expectation.
+    first expectation. Every without_skill run fails its first expectation.
     """
     failures = failures or {}
     results = root / "evals" / "results" / skill

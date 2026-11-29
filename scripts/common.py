@@ -1,13 +1,15 @@
-"""Helpers shared by the repo check scripts. Standard library only."""
+"""Helpers shared by the repo check scripts. Standard library only (Python 3.10+)."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any, NamedTuple, TypeGuard
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -16,18 +18,32 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # change how the skill behaves on the graded evals.
 UNHASHED_EVAL_PATHS = frozenset({"trigger-queries.json"})
 
-# Scripted check types: (required parameters, optional parameters), not
-# counting "expectation" and "type", which every check has.
-CHECK_PARAMS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
-    "added_files": (frozenset({"count"}), frozenset({"pattern"})),
-    "unchanged": (frozenset(), frozenset()),
-    "front_matter": (frozenset(), frozenset({"equals", "matches", "file"})),
-    "headings": (frozenset({"required"}), frozenset({"file"})),
-    "section_items": (
-        frozenset({"section"}),
-        frozenset({"bullets", "subheadings", "file"}),
+# Local clutter that git ignores (see .gitignore) and a fresh checkout never
+# has. Hashing it would make a snapshot taken on one machine look stale on
+# another.
+JUNK_NAMES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
+JUNK_SUFFIXES = (":Zone.Identifier", ".swp", ".swo", "~", ".pyc")
+JUNK_DIRS = frozenset({"__pycache__"})
+
+
+class CheckParams(NamedTuple):
+    required: frozenset[str]
+    optional: frozenset[str]
+
+
+# Scripted check types and their parameters, not counting "expectation" and
+# "type", which every check has. validate_check() also enforces the rules
+# that do not fit this table: front_matter needs equals or matches, and
+# section_items needs bullets or subheadings.
+CHECK_PARAMS: Mapping[str, CheckParams] = {
+    "added_files": CheckParams(frozenset({"count"}), frozenset({"pattern"})),
+    "unchanged": CheckParams(frozenset(), frozenset()),
+    "front_matter": CheckParams(frozenset(), frozenset({"equals", "matches", "file"})),
+    "headings": CheckParams(frozenset({"required"}), frozenset({"file"})),
+    "section_items": CheckParams(
+        frozenset({"section"}), frozenset({"bullets", "subheadings", "file"})
     ),
-    "regex": (frozenset({"target", "pattern", "present"}), frozenset({"file"})),
+    "regex": CheckParams(frozenset({"target", "pattern", "present"}), frozenset({"file"})),
 }
 REGEX_TARGETS = frozenset({"added", "response"})
 
@@ -42,11 +58,15 @@ def _escape_property(text: str) -> str:
 
 @dataclass
 class Report:
-    """Collects errors and warnings, each tied to a repo-relative path."""
+    """Collects errors and warnings, each tied to a path.
+
+    Paths under `root` are stored relative to it, others as given. Add
+    findings only through error() and warn().
+    """
 
     root: Path
-    errors: list[tuple[str, str]] = field(default_factory=list)
-    warnings: list[tuple[str, str]] = field(default_factory=list)
+    errors: list[tuple[str, str]] = field(default_factory=list, init=False)
+    warnings: list[tuple[str, str]] = field(default_factory=list, init=False)
 
     def _rel(self, path: Path) -> str:
         try:
@@ -61,6 +81,7 @@ class Report:
         self.warnings.append((self._rel(path), message))
 
     def print(self, github: bool) -> None:
+        """Print warnings, then errors; as workflow annotations if github."""
         for level, items in (("warning", self.warnings), ("error", self.errors)):
             for path, message in items:
                 if github:
@@ -72,35 +93,68 @@ class Report:
                     print(f"{level.upper()} {path}: {message}")
 
 
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate key {key!r}")
+        result[key] = value
+    return result
+
+
+def _reject_constant(token: str) -> Any:
+    raise ValueError(f"{token} is not valid JSON")
+
+
 def load_json(path: Path) -> Any:
-    """Parse a JSON file. Raises ValueError that names the file."""
+    """Parse a UTF-8 JSON file strictly.
+
+    Invalid JSON, duplicate object keys, NaN or Infinity, and non-UTF-8
+    content raise ValueError naming the file. A missing or unreadable file
+    raises OSError. Strictness matters here: Python's json module would
+    otherwise keep the last of two duplicate keys (as a botched merge
+    conflict leaves them) and accept NaN, which compares false with
+    everything and so passes any threshold.
+    """
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(
+            path.read_text(encoding="utf-8"),
+            object_pairs_hook=_unique_keys,
+            parse_constant=_reject_constant,
+        )
     except json.JSONDecodeError as exc:
         raise ValueError(f"{path}: invalid JSON: {exc}") from exc
     except UnicodeDecodeError as exc:
         raise ValueError(f"{path}: not UTF-8: {exc}") from exc
+    except ValueError as exc:
+        raise ValueError(f"{path}: invalid JSON: {exc}") from exc
 
 
 def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _is_junk(path: Path) -> bool:
+    return (
+        path.name in JUNK_NAMES
+        or path.name.endswith(JUNK_SUFFIXES)
+        or any(part in JUNK_DIRS for part in path.parts)
+    )
+
+
 def _files_under(path: Path) -> list[Path]:
     if not path.is_dir():
         return []
-    return sorted(
-        p
-        for p in path.rglob("*")
-        if p.is_file() and "__pycache__" not in p.parts
-    )
+    return sorted(p for p in path.rglob("*") if p.is_file() and not _is_junk(p))
 
 
 def snapshot_files(root: Path, skill: str) -> list[Path]:
     """Files a committed eval snapshot depends on.
 
-    That is everything in skills/<skill>/ (SKILL.md, references/, assets/,
-    scripts/) plus the eval definitions and fixtures in evals/<skill>/.
+    Every file on disk under skills/<skill>/ (SKILL.md, references/,
+    assets/, scripts/) and under evals/<skill>/ (eval definitions, expected
+    results, fixtures), tracked by git or not. Left out: UNHASHED_EVAL_PATHS
+    and the local clutter in JUNK_NAMES, JUNK_SUFFIXES and JUNK_DIRS.
     """
     evals_dir = root / "evals" / skill
     files = _files_under(root / "skills" / skill)
@@ -120,9 +174,31 @@ def hash_files(root: Path, skill: str) -> dict[str, str]:
     }
 
 
+def summarise_changes(expected: Mapping[str, str], actual: Mapping[str, str], limit: int = 10) -> str:
+    """Describe how two path-to-hash maps differ, for messages."""
+    changed = sorted(p for p in expected.keys() & actual.keys() if expected[p] != actual[p])
+    added = sorted(actual.keys() - expected.keys())
+    removed = sorted(expected.keys() - actual.keys())
+    parts: list[str] = []
+    for label, paths in (("changed", changed), ("new", added), ("removed", removed)):
+        if paths:
+            more = f" and {len(paths) - limit} more" if len(paths) > limit else ""
+            parts.append(f"{label}: {', '.join(paths[:limit])}{more}")
+    return "; ".join(parts)
+
+
 def is_int(value: object) -> TypeGuard[int]:
     """True for real integers; JSON true/false are bools, not counts."""
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def is_number(value: object) -> TypeGuard[int | float]:
+    """True for finite ints and floats, but not bools."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
 
 
 def _regex_problem(pattern: object) -> str | None:
@@ -141,7 +217,7 @@ def validate_check(check: object, n_expectations: int) -> list[str]:
         return ["check must be an object"]
     problems: list[str] = []
     check_type = check.get("type")
-    if check_type not in CHECK_PARAMS:
+    if not isinstance(check_type, str) or check_type not in CHECK_PARAMS:
         known = ", ".join(sorted(CHECK_PARAMS))
         return [f"unknown check type {check_type!r} (known: {known})"]
     index = check.get("expectation")
@@ -149,11 +225,11 @@ def validate_check(check: object, n_expectations: int) -> list[str]:
         problems.append(
             f"expectation must be an index from 0 to {n_expectations - 1}"
         )
-    required, optional = CHECK_PARAMS[check_type]
+    params = CHECK_PARAMS[check_type]
     keys = set(check) - {"type", "expectation"}
-    for missing in sorted(required - keys):
+    for missing in sorted(params.required - keys):
         problems.append(f"{check_type}: missing parameter {missing!r}")
-    for unknown in sorted(keys - required - optional):
+    for unknown in sorted(keys - params.required - params.optional):
         problems.append(f"{check_type}: unknown parameter {unknown!r}")
 
     for name in ("pattern", "file"):
@@ -172,21 +248,20 @@ def validate_check(check: object, n_expectations: int) -> list[str]:
         if "equals" not in check and "matches" not in check:
             problems.append("front_matter: give equals, matches or both")
         for name in ("equals", "matches"):
-            value = check.get(name, {})
-            if not isinstance(value, dict) or not all(
-                isinstance(k, str) and isinstance(v, str)
-                for k, v in value.items()
+            if name not in check:
+                continue
+            value = check[name]
+            if not isinstance(value, dict) or not value or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in value.items()
             ):
                 problems.append(
-                    f"front_matter: {name} must map strings to strings"
+                    f"front_matter: {name} must be a non-empty map of strings to strings"
                 )
             elif name == "matches":
                 for key, pattern in value.items():
                     problem = _regex_problem(pattern)
                     if problem:
-                        problems.append(
-                            f"front_matter: matches[{key!r}] {problem}"
-                        )
+                        problems.append(f"front_matter: matches[{key!r}] {problem}")
     if check_type == "headings":
         required_headings = check.get("required")
         if not isinstance(required_headings, list) or not required_headings or not all(
@@ -198,9 +273,12 @@ def validate_check(check: object, n_expectations: int) -> list[str]:
         if not isinstance(section, str) or not section.strip():
             problems.append("section_items: section must be a non-empty string")
     if check_type == "regex":
-        if check.get("target") not in REGEX_TARGETS:
+        target = check.get("target")
+        if not isinstance(target, str) or target not in REGEX_TARGETS:
             targets = ", ".join(sorted(REGEX_TARGETS))
             problems.append(f"regex: target must be one of {targets}")
+        elif target == "response" and "file" in check:
+            problems.append("regex: file applies only to target 'added'")
         if not isinstance(check.get("present"), bool):
             problems.append("regex: present must be true or false")
     return problems

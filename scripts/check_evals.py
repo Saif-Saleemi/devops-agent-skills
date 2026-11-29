@@ -3,22 +3,28 @@
 
 For every skill in skills/ this checks:
 
-- evals/<skill>/evals.json follows skill-creator's evals schema, its ids
+- evals/<skill>/evals.json follows skill-creator's evals schema (with
+  `files` relative to the repository root), its ids and expectation texts
   are unique and every input file it lists exists;
 - evals/<skill>/expected/checks.json, if present, is well formed and only
   refers to real evals and expectations;
-- evals/<skill>/trigger-queries.json, if present, is a list of
-  {"query", "should_trigger"} items;
-- evals/results/<skill>/ holds a snapshot: benchmark.json, one grading
-  file per run and meta.json;
-- every eval has at least MIN_RUNS with_skill runs and their mean pass
-  rate meets min_pass_rate from checks.json;
+- evals/<skill>/trigger-queries.json, if present, is a non-empty list of
+  unique {"query", "should_trigger"} items with both true and false cases;
+- evals/results/<skill>/ holds a consistent snapshot: meta.json,
+  benchmark.json with each (eval, configuration, run) listed once, and one
+  grading file per run whose verdicts agree with the run's pass rate;
+- every eval has at least MIN_RUNS with_skill runs and their mean pass rate
+  meets min_pass_rate from checks.json;
 - the sha256 hashes in meta.json match the current skill and eval files.
 
-A snapshot that no longer matches the files is "stale". Stale snapshots are
-warnings unless --fail-on-stale is given (CI passes it on v* tags only).
-Every other problem is an error. Exit status: 0 when there are no errors,
-1 otherwise. Standard library only.
+A snapshot whose hashes no longer match the files is "stale": the files
+changed after the evals ran. Staleness, and the differences it explains (an
+edited expectation, a new eval with no runs yet), is a warning unless
+--fail-on-stale is given; CI passes that flag on v* tags only. When the
+hashes do match, the same differences mean the snapshot contradicts itself,
+and they are errors. Every other problem is an error.
+
+Exit status: 0 when there are no errors, 1 otherwise. Standard library only.
 """
 
 from __future__ import annotations
@@ -30,45 +36,60 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from common import REPO_ROOT, Report, hash_files, is_int, load_json, validate_check
+from common import (
+    REPO_ROOT,
+    Report,
+    hash_files,
+    is_int,
+    is_number,
+    load_json,
+    summarise_changes,
+    validate_check,
+)
 
 MIN_RUNS = 3
 DEFAULT_MIN_PASS_RATE = 1.0
+CONFIGS = ("with_skill", "without_skill")
+# grade_evals.py rounds pass rates to 4 decimal places.
+RATE_TOLERANCE = 1e-4
 EVALS_TOP_KEYS = frozenset({"skill_name", "evals"})
 EVAL_REQUIRED_KEYS = frozenset({"id", "prompt", "expected_output", "expectations"})
 EVAL_OPTIONAL_KEYS = frozenset({"files"})
 META_REQUIRED_KEYS = frozenset({"skill_name", "date", "model", "files"})
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-MAX_LISTED = 10
+KEBAB_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
-def _load(path: Path, report: Report) -> Any:
-    """Load JSON, recording an error and returning None on failure."""
+def _load(path: Path, report: Report, kind: type) -> Any:
+    """Load JSON whose top level must be `kind` (dict or list).
+
+    Returns None after recording an error, so None always means "already
+    reported". A file that is literally `null` is an error too.
+    """
     if not path.is_file():
         report.error(path, "file is missing")
         return None
     try:
-        return load_json(path)
+        data = load_json(path)
     except ValueError as exc:
         report.error(path, str(exc))
         return None
+    if not isinstance(data, kind):
+        report.error(path, f"top level must be {'an object' if kind is dict else 'a list'}")
+        return None
+    return data
 
 
 def check_evals_json(root: Path, skill: str, report: Report) -> list[dict[str, Any]]:
     """Validate evals/<skill>/evals.json and return its well-formed evals."""
     path = root / "evals" / skill / "evals.json"
-    data = _load(path, report)
+    data = _load(path, report, dict)
     if data is None:
-        return []
-    if not isinstance(data, dict):
-        report.error(path, "top level must be an object")
         return []
     for key in sorted(set(data) - EVALS_TOP_KEYS):
         report.error(path, f"unknown top-level key {key!r} (skill-creator schema)")
     if data.get("skill_name") != skill:
-        report.error(
-            path, f"skill_name is {data.get('skill_name')!r}, expected {skill!r}"
-        )
+        report.error(path, f"skill_name is {data.get('skill_name')!r}, expected {skill!r}")
     evals = data.get("evals")
     if not isinstance(evals, list) or not evals:
         report.error(path, "evals must be a non-empty list")
@@ -130,20 +151,18 @@ def check_checks_json(
     path = root / "evals" / skill / "expected" / "checks.json"
     if not path.exists():
         return DEFAULT_MIN_PASS_RATE
-    data = _load(path, report)
-    if not isinstance(data, dict):
-        if data is not None:
-            report.error(path, "top level must be an object")
+    data = _load(path, report, dict)
+    if data is None:
         return DEFAULT_MIN_PASS_RATE
     for key in sorted(set(data) - {"min_pass_rate", "evals"}):
         report.error(path, f"unknown top-level key {key!r}")
     rate = data.get("min_pass_rate", DEFAULT_MIN_PASS_RATE)
-    if isinstance(rate, bool) or not isinstance(rate, (int, float)) or not 0 <= rate <= 1:
+    if not is_number(rate) or not 0 <= rate <= 1:
         report.error(path, "min_pass_rate must be a number from 0 to 1")
         rate = DEFAULT_MIN_PASS_RATE
 
     by_id = {e["id"]: e for e in evals}
-    entries = data.get("evals", [])
+    entries = data.get("evals")
     if not isinstance(entries, list):
         report.error(path, "evals must be a list")
         return float(rate)
@@ -163,9 +182,7 @@ def check_checks_json(
             report.error(path, f"{where}: duplicate id {eval_id}")
         seen.add(eval_id)
         name = entry.get("name")
-        if name is not None and (
-            not isinstance(name, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name)
-        ):
+        if name is not None and (not isinstance(name, str) or not KEBAB_RE.fullmatch(name)):
             report.error(path, f"{where}: name must be kebab-case")
         fixture = entry.get("fixture")
         if fixture is not None:
@@ -184,14 +201,22 @@ def check_checks_json(
     return float(rate)
 
 
+def validated_definitions(root: Path, skill: str) -> tuple[list[dict[str, Any]], Report]:
+    """evals.json and checks.json checked as in CI, for grade_evals.py."""
+    report = Report(root)
+    evals = check_evals_json(root, skill, report)
+    check_checks_json(root, skill, evals, report)
+    return evals, report
+
+
 def check_trigger_queries(root: Path, skill: str, report: Report) -> None:
     path = root / "evals" / skill / "trigger-queries.json"
     if not path.exists():
         return
-    data = _load(path, report)
+    data = _load(path, report, list)
     if data is None:
         return
-    if not isinstance(data, list) or not data:
+    if not data:
         report.error(path, "must be a non-empty list")
         return
     seen: set[str] = set()
@@ -224,28 +249,61 @@ def _stale(report: Report, path: Path, message: str, fail_on_stale: bool) -> Non
         report.warn(path, text)
 
 
-def _expectation_texts(items: object) -> list[str] | None:
-    if not isinstance(items, list):
+def _verdicts(items: object) -> tuple[list[str], list[bool]] | None:
+    """(texts, passed flags) of a list of {text, passed, ...}, or None."""
+    if not isinstance(items, list) or not items:
         return None
     texts: list[str] = []
+    flags: list[bool] = []
     for item in items:
-        if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("text"), str)
+            or not isinstance(item.get("passed"), bool)
+        ):
             return None
         texts.append(item["text"])
-    return texts
+        flags.append(item["passed"])
+    return texts, flags
 
 
-def _summarise_changes(expected: dict[str, str], actual: dict[str, str]) -> str:
-    changed = sorted(p for p in expected.keys() & actual.keys() if expected[p] != actual[p])
-    added = sorted(actual.keys() - expected.keys())
-    removed = sorted(expected.keys() - actual.keys())
-    parts: list[str] = []
-    for label, paths in (("changed", changed), ("new", added), ("removed", removed)):
-        if paths:
-            shown = ", ".join(paths[:MAX_LISTED])
-            more = f" and {len(paths) - MAX_LISTED} more" if len(paths) > MAX_LISTED else ""
-            parts.append(f"{label}: {shown}{more}")
-    return "; ".join(parts)
+def _check_meta(
+    root: Path, skill: str, meta_path: Path, report: Report, fail_on_stale: bool
+) -> bool | None:
+    """Validate meta.json. True if its hashes match the files, False if
+    stale, None if it is unusable (an error was recorded)."""
+    meta = _load(meta_path, report, dict)
+    if meta is None:
+        return None
+    for key in sorted(META_REQUIRED_KEYS - set(meta)):
+        report.error(meta_path, f"missing {key!r}")
+    if meta.get("skill_name", skill) != skill:
+        report.error(meta_path, f"skill_name must be {skill!r}")
+    date = meta.get("date")
+    if "date" in meta and (not isinstance(date, str) or not DATE_RE.match(date)):
+        report.error(meta_path, "date must be YYYY-MM-DD")
+    model = meta.get("model")
+    if "model" in meta and (not isinstance(model, str) or not model.strip()):
+        report.error(meta_path, "model must be a non-empty string")
+    files = meta.get("files")
+    if not isinstance(files, dict) or not files or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in files.items()
+    ):
+        if "files" in meta:
+            report.error(meta_path, "files must be a non-empty map of paths to sha256 strings")
+        return None
+    actual = hash_files(root, skill)
+    if files == actual:
+        return True
+    _stale(
+        report,
+        meta_path,
+        "skill or eval files changed since the evals ran ("
+        + summarise_changes(files, actual)
+        + "); re-run the evals",
+        fail_on_stale,
+    )
+    return False
 
 
 def check_results(
@@ -260,48 +318,28 @@ def check_results(
     if not results.is_dir():
         report.error(results, "no committed eval snapshot (see evals/README.md)")
         return
+    fresh = _check_meta(root, skill, results / "meta.json", report, fail_on_stale)
 
-    meta_path = results / "meta.json"
-    meta = _load(meta_path, report)
-    if isinstance(meta, dict):
-        for key in sorted(META_REQUIRED_KEYS - set(meta)):
-            report.error(meta_path, f"missing {key!r}")
-        if meta.get("skill_name", skill) != skill:
-            report.error(meta_path, f"skill_name must be {skill!r}")
-        date = meta.get("date")
-        if "date" in meta and (not isinstance(date, str) or not DATE_RE.match(date)):
-            report.error(meta_path, "date must be YYYY-MM-DD")
-        model = meta.get("model")
-        if "model" in meta and (not isinstance(model, str) or not model.strip()):
-            report.error(meta_path, "model must be a non-empty string")
-        files = meta.get("files")
-        if isinstance(files, dict) and all(
-            isinstance(k, str) and isinstance(v, str) for k, v in files.items()
-        ):
-            actual = hash_files(root, skill)
-            if files != actual:
-                _stale(
-                    report,
-                    meta_path,
-                    "skill or eval files changed since the snapshot was taken ("
-                    + _summarise_changes(files, actual)
-                    + "); re-run the evals",
-                    fail_on_stale,
-                )
-        elif "files" in meta:
-            report.error(meta_path, "files must map paths to sha256 strings")
-    elif meta is not None:
-        report.error(meta_path, "top level must be an object")
+    def mismatch(path: Path, message: str) -> None:
+        # With matching hashes nothing changed since the run, so a mismatch
+        # means the snapshot itself is wrong. Otherwise it is staleness.
+        if fresh is False:
+            _stale(report, path, message, fail_on_stale)
+        else:
+            report.error(path, f"snapshot contradicts the eval files: {message}")
 
     bench_path = results / "benchmark.json"
-    bench = _load(bench_path, report)
+    bench = _load(bench_path, report, dict)
     if bench is None:
         return
-    runs = bench.get("runs") if isinstance(bench, dict) else None
-    if not isinstance(runs, list):
-        report.error(bench_path, "runs must be a list")
+    runs = bench.get("runs")
+    if not isinstance(runs, list) or not runs:
+        report.error(bench_path, "runs must be a non-empty list")
         return
 
+    by_id = {e["id"]: e for e in evals}
+    seen: set[tuple[int, str, int]] = set()
+    referenced: set[str] = set()
     with_skill: dict[int, list[float]] = {}
     for position, run in enumerate(runs):
         where = f"runs[{position}]"
@@ -313,54 +351,73 @@ def check_results(
         config = run.get("configuration")
         number = run.get("run_number")
         rate = result.get("pass_rate")
-        if (
-            not is_int(eval_id)
-            or not isinstance(config, str)
-            or not is_int(number)
-            or isinstance(rate, bool)
-            or not isinstance(rate, (int, float))
-        ):
+        if not is_int(eval_id) or not isinstance(config, str) or not is_int(number):
+            report.error(bench_path, f"{where}: needs integer eval_id and run_number and a configuration")
+            continue
+        if config not in CONFIGS:
+            report.error(bench_path, f"{where}: configuration must be one of {', '.join(CONFIGS)}")
+            continue
+        key = (eval_id, config, number)
+        if key in seen:
+            report.error(bench_path, f"{where}: eval {eval_id} {config} run {number} is listed twice")
+            continue
+        seen.add(key)
+        grading_name = f"eval-{eval_id}-{config}-run-{number}.json"
+        referenced.add(grading_name)
+
+        verdicts = _verdicts(run.get("expectations"))
+        if verdicts is None:
+            report.error(bench_path, f"{where}: expectations must be a non-empty list of {{text, passed: true|false}}")
+            continue
+        texts, flags = verdicts
+        expected_rate = sum(flags) / len(flags)
+        if not is_number(rate) or not 0 <= rate <= 1:
+            report.error(bench_path, f"{where}: result.pass_rate must be a number from 0 to 1")
+            continue
+        if abs(rate - expected_rate) > RATE_TOLERANCE:
             report.error(
                 bench_path,
-                f"{where}: needs eval_id, configuration, run_number and result.pass_rate",
+                f"{where}: pass_rate {rate} does not match its expectations "
+                f"({sum(flags)} of {len(flags)} passed)",
             )
             continue
-        texts = _expectation_texts(run.get("expectations"))
-        if texts is None:
-            report.error(bench_path, f"{where}: expectations must be a list of {{text, passed}}")
-            continue
 
-        grading_path = results / "grading" / f"eval-{eval_id}-{config}-run-{number}.json"
-        grading = _load(grading_path, report)
-        if isinstance(grading, dict):
+        grading_path = results / "grading" / grading_name
+        grading = _load(grading_path, report, dict)
+        if grading is not None:
             summary = grading.get("summary")
-            grading_rate = summary.get("pass_rate") if isinstance(summary, dict) else None
             if (
-                isinstance(grading_rate, bool)
-                or not isinstance(grading_rate, (int, float))
-                or abs(grading_rate - rate) > 1e-6
+                not isinstance(summary, dict)
+                or summary.get("passed") != sum(flags)
+                or summary.get("total") != len(flags)
+                or not is_number(summary.get("pass_rate"))
+                or abs(summary["pass_rate"] - rate) > RATE_TOLERANCE
                 or grading.get("expectations") != run.get("expectations")
             ):
-                report.error(
-                    grading_path, f"does not match {where} in benchmark.json"
-                )
+                report.error(grading_path, f"does not match {where} in benchmark.json")
+                continue
 
-        matching = [e for e in evals if e["id"] == eval_id]
-        if not matching:
-            _stale(report, bench_path, f"{where}: eval {eval_id} is not in evals.json", fail_on_stale)
+        item = by_id.get(eval_id)
+        if item is None:
+            mismatch(bench_path, f"{where}: eval {eval_id} is not in evals.json")
             continue
-        if texts != matching[0]["expectations"]:
-            _stale(
-                report,
-                bench_path,
-                f"{where}: graded expectations differ from evals.json",
-                fail_on_stale,
-            )
+        if texts != item["expectations"]:
+            mismatch(bench_path, f"{where}: graded expectations differ from evals.json")
+            continue
         if config == "with_skill":
             with_skill.setdefault(eval_id, []).append(float(rate))
 
+    grading_dir = results / "grading"
+    if grading_dir.is_dir():
+        for path in sorted(grading_dir.iterdir()):
+            if path.name not in referenced:
+                report.error(path, "not listed in benchmark.json")
+
     for item in evals:
         rates = with_skill.get(item["id"], [])
+        if not rates:
+            mismatch(bench_path, f"eval {item['id']} has no usable with_skill runs")
+            continue
         if len(rates) < MIN_RUNS:
             report.error(
                 bench_path,
@@ -408,6 +465,11 @@ def run_checks(root: Path, fail_on_stale: bool) -> Report:
         for path in sorted(evals_root.iterdir()):
             if path.is_dir() and path.name != "results" and path.name not in names:
                 report.error(path, "eval folder has no matching skill in skills/")
+    results_root = evals_root / "results"
+    if results_root.is_dir():
+        for path in sorted(results_root.iterdir()):
+            if path.name not in names:
+                report.error(path, "results folder has no matching skill in skills/")
     return report
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import tempfile
@@ -128,7 +129,7 @@ class SnapshotContentTest(RepoTestCase):
 
     def test_benchmark_run_shape(self) -> None:
         self.edit_json(self.results / "benchmark.json", lambda d: d["runs"][0].pop("run_number"))
-        self.assert_error("needs eval_id, configuration, run_number and result.pass_rate")
+        self.assert_error("needs integer eval_id and run_number and a configuration")
 
 
 class EvalsJsonTest(RepoTestCase):
@@ -265,6 +266,195 @@ class MainTest(RepoTestCase):
         self.assertIn("::warning file=evals/results/demo/meta.json::stale snapshot", out.getvalue())
         self.assertIn("::error file=evals/results/demo/meta.json::stale snapshot", out.getvalue())
 
+
+
+class StrictLoadingTest(RepoTestCase):
+    """Shapes and values that used to skip a check or pass a threshold."""
+
+    def test_meta_shapes_that_must_fail(self) -> None:
+        meta = self.results / "meta.json"
+        original = meta.read_text()
+        cases: list[tuple[str, Any]] = [
+            ("missing files", lambda d: d.pop("files")),
+            ("files list", lambda d: d.update(files=[])),
+            ("files null", lambda d: d.update(files=None)),
+            ("files empty", lambda d: d.update(files={})),
+            ("hash not a string", lambda d: d.update(files={"skills/demo/SKILL.md": 1})),
+        ]
+        for label, change in cases:
+            with self.subTest(label):
+                meta.write_text(original)
+                self.edit_json(meta, change)
+                errors, _ = self.run_checks(fail_on_stale=True)
+                self.assertTrue(any(e.startswith("evals/results/demo/meta.json") for e in errors), errors)
+        for text in ("[]", "null"):
+            with self.subTest(text):
+                meta.write_text(text)
+                errors, _ = self.run_checks(fail_on_stale=True)
+                self.assertIn("evals/results/demo/meta.json: top level must be an object", errors)
+
+    def test_null_files_are_errors(self) -> None:
+        for path in (
+            self.results / "benchmark.json",
+            self.results / "grading" / "eval-1-with_skill-run-1.json",
+            self.evals_json,
+            self.checks_json,
+        ):
+            with self.subTest(path=path.name):
+                original = path.read_text()
+                path.write_text("null")
+                errors, _ = self.run_checks()
+                rel = path.relative_to(self.root).as_posix()
+                self.assertIn(f"{rel}: top level must be an object", errors)
+                path.write_text(original)
+
+    def test_nan_and_duplicate_keys_are_rejected(self) -> None:
+        bench = self.results / "benchmark.json"
+        text = bench.read_text()
+        bench.write_text(text.replace('"pass_rate": 1.0', '"pass_rate": NaN', 1))
+        self.assert_error("NaN is not valid JSON")
+        bench.write_text(text.replace('"metadata": {}', '"metadata": {}, "metadata": {}', 1))
+        self.assert_error("duplicate key 'metadata'")
+
+    def test_pass_rate_must_match_verdicts_and_range(self) -> None:
+        bench = self.results / "benchmark.json"
+        original = bench.read_text()
+        cases: list[tuple[Any, str]] = [
+            (lambda d: d["runs"][0]["result"].update(pass_rate=2.0), "must be a number from 0 to 1"),
+            (lambda d: d["runs"][3]["result"].update(pass_rate=1.0), "does not match its expectations"),
+            (lambda d: d["runs"][0]["expectations"][0].update(passed="no"), "passed: true|false"),
+        ]
+        for change, expected in cases:
+            with self.subTest(expected=expected):
+                bench.write_text(original)
+                self.edit_json(bench, change)
+                self.assert_error(expected)
+
+    def test_duplicate_runs_and_unknown_configuration(self) -> None:
+        bench = self.results / "benchmark.json"
+        original = bench.read_text()
+        self.edit_json(bench, lambda d: d["runs"].append(d["runs"][0]))
+        self.assert_error("eval 1 with_skill run 1 is listed twice")
+        bench.write_text(original)
+        self.edit_json(bench, lambda d: d["runs"][0].update(configuration="baseline"))
+        self.assert_error("configuration must be one of with_skill, without_skill")
+
+    def test_grading_must_agree_and_be_listed(self) -> None:
+        path = self.results / "grading" / "eval-2-with_skill-run-3.json"
+        self.edit_json(path, lambda d: d["expectations"][0].update(passed=False))
+        self.assert_error("eval-2-with_skill-run-3.json: does not match runs[")
+        support.write_json(self.results / "grading" / "eval-9-with_skill-run-1.json", {})
+        self.assert_error("eval-9-with_skill-run-1.json: not listed in benchmark.json")
+
+    def test_mismatch_with_fresh_hashes_is_an_error(self) -> None:
+        # Edit the benchmark's expectation texts but not evals.json: the
+        # hashes still match, so the snapshot contradicts the files.
+        bench = self.results / "benchmark.json"
+        self.edit_json(bench, lambda d: d["runs"][0]["expectations"][0].update(text="Something else"))
+        grading = self.results / "grading" / "eval-1-with_skill-run-1.json"
+        self.edit_json(grading, lambda d: d["expectations"][0].update(text="Something else"))
+        errors, warnings = self.run_checks()
+        self.assertEqual(warnings, [])
+        self.assertTrue(any("contradicts the eval files" in e for e in errors), errors)
+
+    def test_run_for_unknown_eval_is_an_error_when_fresh(self) -> None:
+        bench = self.results / "benchmark.json"
+
+        def add_run(d: dict[str, Any]) -> None:
+            run = json.loads(json.dumps(d["runs"][0]))
+            run["eval_id"] = 9
+            d["runs"].append(run)
+
+        self.edit_json(bench, add_run)
+        support.write_json(
+            self.results / "grading" / "eval-9-with_skill-run-1.json",
+            json.loads((self.results / "grading" / "eval-1-with_skill-run-1.json").read_text()),
+        )
+        self.assert_error("eval 9 is not in evals.json")
+
+    def test_new_eval_without_runs_is_only_stale(self) -> None:
+        def add_eval(d: dict[str, Any]) -> None:
+            d["evals"].append({**d["evals"][1], "id": 3})
+
+        self.edit_json(self.evals_json, add_eval)
+        errors, warnings = self.run_checks()
+        self.assertEqual(errors, [])
+        self.assertTrue(any("eval 3 has no usable with_skill runs" in w for w in warnings), warnings)
+        errors, _ = self.run_checks(fail_on_stale=True)
+        self.assertTrue(any("eval 3 has no usable with_skill runs" in e for e in errors), errors)
+
+    def test_changed_expectation_fails_on_tags(self) -> None:
+        self.edit_json(self.evals_json, lambda d: d["evals"][0]["expectations"].__setitem__(1, "Changed"))
+        errors, _ = self.run_checks(fail_on_stale=True)
+        self.assertTrue(any("graded expectations differ" in e for e in errors), errors)
+
+    def test_orphan_results_folder(self) -> None:
+        (self.root / "evals" / "results" / "gone").mkdir()
+        self.assert_error("results folder has no matching skill")
+
+    def test_more_definition_rules(self) -> None:
+        cases: list[tuple[Path, Any, str]] = [
+            (self.checks_json, lambda d: d.update(min_pass_rate=False), "min_pass_rate must be a number"),
+            (self.checks_json, lambda d: d["evals"].append(d["evals"][0]), "duplicate id 1"),
+            (self.checks_json, lambda d: d.pop("evals"), "evals must be a list"),
+            (self.evals_json, lambda d: d["evals"][0]["expectations"].append(d["evals"][0]["expectations"][0]),
+             "expectations must be unique"),
+        ]
+        for path, change, expected in cases:
+            with self.subTest(expected=expected):
+                original = path.read_text()
+                self.edit_json(path, change)
+                self.assert_error(expected)
+                path.write_text(original)
+
+
+class HashingTest(RepoTestCase):
+    def test_same_length_edit_is_stale(self) -> None:
+        skill_md = self.root / "skills" / "demo" / "SKILL.md"
+        skill_md.write_text(skill_md.read_text().replace("license: MIT", "license: XYZ"))
+        _, warnings = self.run_checks()
+        self.assertTrue(any("changed: skills/demo/SKILL.md" in w for w in warnings), warnings)
+
+    def test_hash_is_sha256_of_the_bytes(self) -> None:
+        path = self.root / "skills" / "demo" / "SKILL.md"
+        expected = hashlib.sha256(path.read_bytes()).hexdigest()
+        self.assertEqual(common.hash_files(self.root, "demo")["skills/demo/SKILL.md"], expected)
+
+    def test_local_clutter_is_not_hashed(self) -> None:
+        skill = self.root / "skills" / "demo"
+        for name in ("SKILL.md:Zone.Identifier", ".DS_Store", ".SKILL.md.swp", "notes.md~"):
+            support.write(skill / name, "x")
+        support.write(skill / "scripts" / "__pycache__" / "x.cpython-312.pyc", "x")
+        self.assertEqual(self.run_checks(fail_on_stale=True), ([], []))
+
+
+class NoSkillsTest(unittest.TestCase):
+    def test_both_gates_fail_without_skills(self) -> None:
+        import check_skills
+
+        with tempfile.TemporaryDirectory() as tmp:
+            support.make_plugin(Path(tmp))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(check_evals.main(["--root", tmp]), 1)
+                self.assertEqual(check_skills.main(["--root", tmp]), 1)
+            self.assertEqual(out.getvalue().count("no skills found"), 2)
+
+
+class ValidateCheckEdgeTest(unittest.TestCase):
+    def test_edges(self) -> None:
+        for check, expected in (
+            ({"expectation": 2, "type": "unchanged"}, "expectation must be an index"),
+            ({"expectation": -1, "type": "unchanged"}, "expectation must be an index"),
+            ({"expectation": 0, "type": ["unchanged"]}, "unknown check type"),
+            ({"expectation": 0, "type": "regex", "target": ["added"], "pattern": "x", "present": True}, "target"),
+            ({"expectation": 0, "type": "front_matter", "equals": {}}, "non-empty map"),
+            ({"expectation": 0, "type": "regex", "target": "response", "pattern": "x", "present": True, "file": "x"},
+             "file applies only to target 'added'"),
+        ):
+            with self.subTest(check=check):
+                problems = common.validate_check(check, 2)
+                self.assertTrue(any(expected in p for p in problems), problems)
 
 if __name__ == "__main__":
     unittest.main()
