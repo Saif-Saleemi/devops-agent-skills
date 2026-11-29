@@ -8,6 +8,7 @@ import json
 import tempfile
 import unittest
 from unittest import mock
+from collections.abc import Mapping
 from pathlib import Path
 
 from . import support  # sets up the import path for the scripts
@@ -144,8 +145,36 @@ class SkillCheckTest(unittest.TestCase):
         self.assert_one_error("no closing '---'")
 
 
+    def test_required_fields(self) -> None:
+        self.set_skill_md(front(description="Demo.", license="MIT"))
+        self.assert_one_error("name is required")
+        self.set_skill_md(front(name="demo", description='"   "', license="MIT"))
+        self.assert_one_error("description is required")
+
+    def test_name_boundaries(self) -> None:
+        name = "a" * 64
+        support.write(self.root / "skills" / name / "SKILL.md", front(**{**VALID, "name": name}))
+        self.assertEqual(self.errors(), [])
+
+    def test_more_link_forms(self) -> None:
+        cases = {
+            "See [the guide][g].\n\n[g]: references/missing.md\n": "points to a missing file",
+            "See [x](references/missing.md 'Title').\n": "points to a missing file",
+            "See [x](references/missing.md (Title)).\n": "points to a missing file",
+            "~~~text\n```\n~~~\n\nSee [x](references/missing.md).\n": "points to a missing file",
+            "````markdown\n```\n[x](missing.md)\n```\n````\n": None,
+        }
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.set_skill_md(front(body=body, **VALID))
+                if expected is None:
+                    self.assertEqual(self.errors(), [])
+                else:
+                    self.assert_one_error(expected)
+
+
 class FrontMatterParserTest(unittest.TestCase):
-    def parse(self, text: str) -> dict[str, object]:
+    def parse(self, text: str) -> Mapping[str, object]:
         data, _ = check_skills.parse_front_matter(text)
         return data
 
@@ -160,7 +189,20 @@ class FrontMatterParserTest(unittest.TestCase):
         self.assertEqual(data["description"], "one\ntwo")
 
     def test_ambiguous_plain_scalar_is_an_error(self) -> None:
-        for value in ("Use it: always", "Notes # not a comment", "[a, b]"):
+        for value in (
+            "Use it: always",
+            "Notes # not a comment",
+            "Notes\t# tab comment",
+            "[a, b]",
+            "Use it when:",
+            "- item",
+            "%TAG x",
+            "#TODO later",
+            "null",
+            "true",
+            "No",
+            "'it's here'",
+        ):
             with self.subTest(value=value), self.assertRaises(check_skills.FrontMatterError):
                 self.parse(f"---\ndescription: {value}\n---\n")
 

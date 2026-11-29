@@ -2,29 +2,33 @@
 """Check skills and plugin manifests against the Agent Skills spec and repo rules.
 
 For every skills/<name>/ folder (skill-creator's *-workspace folders are
-skipped):
+skipped, as .gitignore ignores them):
 
-- SKILL.md exists and starts with YAML front matter in simple
-  `key: value` form;
+- SKILL.md exists and starts with front matter in the YAML subset that
+  parse_front_matter() reads;
 - the front matter uses only the keys this repo allows, a subset of the
-  spec: name, description, license and compatibility;
+  spec: name, description and license, plus compatibility for a skill that
+  needs particular tools (the spec's metadata and allowed-tools are not
+  used here);
 - name is 1-64 characters of a-z, 0-9 and single hyphens, does not start
   or end with a hyphen, and matches the folder name;
 - description is 1-1024 characters with no angle brackets;
 - license is MIT, the repository's licence;
-- compatibility, if present, is at most 500 characters;
+- compatibility, if present, is 1-500 characters;
 - the body after the front matter is under 500 lines;
-- every relative link in SKILL.md points to a file inside the skill
-  folder, so the folder still works when copied on its own.
+- every inline link, image and reference-style link definition in SKILL.md
+  outside code resolves to an existing path inside the skill folder, so the
+  folder still works when copied on its own.
 
-It also checks .claude-plugin/plugin.json and marketplace.json: both parse,
-the single marketplace entry has source "./" and the plugin's name, the
-version is semver and lives only in plugin.json, and the entry does not set
-`skills` (which would stop the default skills/ scan).
+It also checks the plugin manifests. plugin.json has a kebab-case name, a
+semver version, author.name and license MIT. marketplace.json has a valid
+name, owner.name and exactly one plugin entry, with source "./" and the
+plugin's name, and with neither version (plugin.json is the single source)
+nor skills (on a root-source entry that replaces the default skills/ scan).
 
 `skills-ref validate` and `claude plugin validate --strict` remain the
-reference validators; this script adds the repo rules and runs anywhere
-with Python 3. Exit status: 0 when there are no errors, 1 otherwise.
+reference validators; this script adds the repo rules and needs only
+Python 3.10 or later. Exit status: 0 when there are no errors, 1 otherwise.
 """
 
 from __future__ import annotations
@@ -50,22 +54,55 @@ SEMVER_RE = re.compile(
     r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
     r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$"
 )
-LINK_RE = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+LINK_RE = re.compile(
+    r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?"
+    r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)"
+)
+REF_DEF_RE = re.compile(r"^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?")
 INLINE_CODE_RE = re.compile(r"(`+).+?\1")
-FENCE_RE = re.compile(r"^\s*(```|~~~)")
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+# A plain YAML scalar must not start with one of these (YAML 1.2, 7.3.3).
+PLAIN_START = tuple("[]{},#&*!|>'\"%@`")
+# Plain values YAML resolves to null or a boolean instead of a string.
+_BOOL_WORDS = ("true", "false", "yes", "no", "on", "off")
+NON_STRINGS = frozenset(
+    {"~", "null", "Null", "NULL"}
+    | {spelling(word) for word in _BOOL_WORDS for spelling in (str.lower, str.title, str.upper)}
+)
 MAX_NAME = 64
 MAX_DESCRIPTION = 1024
 MAX_COMPATIBILITY = 500
 MAX_BODY_LINES = 500
+
+FrontMatter = dict[str, str | dict[str, str]]
 
 
 class FrontMatterError(ValueError):
     """Front matter that this checker cannot read safely."""
 
 
+def _plain_problem(value: str) -> str | None:
+    if value.startswith(PLAIN_START):
+        return f"starts with {value[0]!r}"
+    if value in ("-", "?", ":") or value.startswith(("- ", "? ", ": ")):
+        return f"starts with {value[:2]!r}"
+    if ": " in value or ":\t" in value or value.endswith(":"):
+        return "contains ': ' or ends with ':'"
+    if " #" in value or "\t#" in value:
+        return "contains ' #', which starts a YAML comment"
+    if value in NON_STRINGS:
+        return "is read by YAML as null or true/false"
+    return None
+
+
 def _scalar(raw: str, line_no: int) -> str:
-    """Parse a single-line YAML scalar: plain, 'single' or "double" quoted."""
+    """Parse a single-line YAML scalar: plain, 'single' or "double" quoted.
+
+    Double-quoted values are decoded as JSON strings, so YAML-only escapes
+    are rejected. Plain values that YAML would read differently from this
+    parser raise FrontMatterError and must be quoted.
+    """
     if raw.startswith('"'):
         try:
             value = json.loads(raw)
@@ -77,22 +114,29 @@ def _scalar(raw: str, line_no: int) -> str:
     if raw.startswith("'"):
         if len(raw) < 2 or not raw.endswith("'"):
             raise FrontMatterError(f"line {line_no}: unterminated single-quoted string")
-        return raw[1:-1].replace("''", "'")
-    if ": " in raw or " #" in raw or raw.startswith(("[", "{", "&", "*", "!", "|", ">", "@", "`")):
-        raise FrontMatterError(
-            f"line {line_no}: value needs quotes (it contains ': ', ' #' "
-            "or starts with a YAML indicator)"
-        )
-    return raw.strip()
+        inner = raw[1:-1]
+        if "'" in inner.replace("''", ""):
+            raise FrontMatterError(
+                f"line {line_no}: single quote inside a single-quoted string (write '')"
+            )
+        return inner.replace("''", "'")
+    value = raw.strip()
+    problem = _plain_problem(value)
+    if problem:
+        raise FrontMatterError(f"line {line_no}: value needs quotes: it {problem}")
+    return value
 
 
-def parse_front_matter(text: str) -> tuple[dict[str, Any], list[str]]:
+def parse_front_matter(text: str) -> tuple[FrontMatter, list[str]]:
     """Split SKILL.md into (front matter, body lines).
 
     Supports the YAML subset skills need: `key: value` lines with plain or
-    quoted scalars, `>`/`|` block scalars, and one level of nested mapping
-    (as used by `metadata`). Anything else raises FrontMatterError, because
-    a mis-parsed description is worse than a clear error.
+    quoted single-line scalars, `>`/`|` block scalars, and one level of
+    nested mapping (as used by `metadata`). Constructs it recognises as
+    unsupported or ambiguous (flow collections, anchors, tags, block lists,
+    unquoted ': ' or ' #', null and boolean spellings) raise
+    FrontMatterError, because a mis-parsed description is worse than a clear
+    error.
     """
     lines = text.splitlines()
     if not lines or lines[0].rstrip() != "---":
@@ -101,7 +145,7 @@ def parse_front_matter(text: str) -> tuple[dict[str, Any], list[str]]:
     if end is None:
         raise FrontMatterError("front matter has no closing '---'")
 
-    data: dict[str, Any] = {}
+    data: FrontMatter = {}
     index = 1
     while index < end:
         line = lines[index]
@@ -138,16 +182,28 @@ def parse_front_matter(text: str) -> tuple[dict[str, Any], list[str]]:
 
 
 def relative_links(body: list[str]) -> list[str]:
-    """Link targets outside code that point at local files."""
+    """Targets of inline links, images and reference definitions outside
+    code that point at local paths (not URLs or #anchors)."""
     targets: list[str] = []
-    in_fence = False
+    fence: str | None = None
     for line in body:
-        if FENCE_RE.match(line):
-            in_fence = not in_fence
+        match = FENCE_RE.match(line)
+        if fence is None:
+            if match:
+                fence = match.group(1)
+                continue
+        else:
+            # A fence closes only with the same character, at least as long.
+            if match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence) \
+                    and line.strip() == match.group(1):
+                fence = None
             continue
-        if in_fence:
-            continue
-        for target in LINK_RE.findall(INLINE_CODE_RE.sub("", line)):
+        line = INLINE_CODE_RE.sub("", line)
+        found = LINK_RE.findall(line)
+        definition = REF_DEF_RE.match(line)
+        if definition:
+            found.append(definition.group(1))
+        for target in found:
             if target.startswith("#") or SCHEME_RE.match(target):
                 continue
             targets.append(target)
