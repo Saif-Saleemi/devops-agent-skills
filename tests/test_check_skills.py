@@ -172,6 +172,28 @@ class SkillCheckTest(unittest.TestCase):
                     self.assert_one_error(expected)
 
 
+    def test_second_review_link_forms(self) -> None:
+        cases = {
+            "Read the [numbering and supersede\nrules](references/missing-1.md).\n": "missing-1.md",
+            "See [RFC [2119]](references/missing-2.md).\n": "missing-2.md",
+            "See [x](<references/missing 3.md>).\n": "missing 3.md",
+            "A footnote.[^1]\n\n[^1]: The footnote text, not a link.\n": None,
+            "[TODO]: fix this later\n": None,
+            "See [x](references/a%00b.md).\n": "is not a valid path",
+        }
+        for body, expected in cases.items():
+            with self.subTest(body=body):
+                self.set_skill_md(front(body=body, **VALID))
+                if expected is None:
+                    self.assertEqual(self.errors(), [])
+                else:
+                    self.assert_one_error(expected)
+
+    def test_non_breaking_space_in_front_matter(self) -> None:
+        self.set_skill_md(front(**{**VALID, "name": "demo "}))
+        self.assert_one_error("non-ASCII space")
+
+
 class FrontMatterParserTest(unittest.TestCase):
     def parse(self, text: str) -> Mapping[str, object]:
         data, _ = check_skills.parse_front_matter(text)
@@ -201,6 +223,11 @@ class FrontMatterParserTest(unittest.TestCase):
             "true",
             "No",
             "'it's here'",
+            "2026",
+            "3.12",
+            "2026-01-01",
+            "12:30",
+            "0x1F",
         ):
             with self.subTest(value=value), self.assertRaises(check_skills.FrontMatterError):
                 self.parse(f"---\ndescription: {value}\n---\n")

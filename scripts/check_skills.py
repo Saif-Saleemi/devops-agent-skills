@@ -16,9 +16,12 @@ skipped, as .gitignore ignores them):
 - license is MIT, the repository's licence;
 - compatibility, if present, is 1-500 characters;
 - the body after the front matter is under 500 lines;
-- every inline link, image and reference-style link definition in SKILL.md
-  outside code resolves to an existing path inside the skill folder, so the
-  folder still works when copied on its own.
+- every link, image and reference-style link definition in SKILL.md
+  outside code (including link text wrapped over lines) resolves to an
+  existing path inside the skill folder, so the folder still works when
+  copied on its own;
+- no folder in skills/ that holds a SKILL.md uses the reserved -workspace
+  suffix.
 
 It also checks the plugin manifests. plugin.json has a kebab-case name, a
 semver version, author.name and license MIT. marketplace.json has a valid
@@ -47,23 +50,38 @@ from common import REPO_ROOT, Report, load_json
 ALLOWED_KEYS = ("name", "description", "license", "compatibility")
 SPEC_ONLY_KEYS = frozenset({"allowed-tools", "metadata"})
 NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):(?:\s+(.*))?$")
+KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$")
 BLOCK_RE = re.compile(r"^[>|][+-]?$")
 MARKETPLACE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 SEMVER_RE = re.compile(
     r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
     r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$"
 )
-LINK_RE = re.compile(
-    r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?"
-    r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)"
+# Any "](target" in a paragraph: catches wrapped link text, nested brackets
+# and linked images. Reporting a few extra targets only makes the check
+# stricter.
+LINK_TARGET_RE = re.compile(r"\]\(\s*(?:<([^>\n]*)>|([^)\s]+))")
+# Reference definitions; footnote labels ([^1]: ...) are not links.
+REF_DEF_RE = re.compile(
+    r"^ {0,3}(?:> ?)*\[(?!\^)[^\]]+\]:[ \t]*\n?[ \t]*(?:<([^>\n]*)>|(\S+))"
+    r"(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$",
+    re.M,
 )
-REF_DEF_RE = re.compile(r"^ {0,3}\[[^\]]+\]:\s*<?([^\s>]+)>?")
-INLINE_CODE_RE = re.compile(r"(`+).+?\1")
+# Inline code spans: a backtick run closed by a run of exactly the same length.
+INLINE_CODE_RE = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", re.S)
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 # A plain YAML scalar must not start with one of these (YAML 1.2, 7.3.3).
 PLAIN_START = tuple("[]{},#&*!|>'\"%@`")
+# Plain values YAML (1.1, as PyYAML reads it) resolves to a number or a date.
+NON_STRING_RE = re.compile(
+    r"^(?:[-+]?(?:0|[1-9][0-9_]*)"            # int
+    r"|0[0-7_]+|0x[0-9a-fA-F_]+|0b[01_]+"     # octal, hex, binary
+    r"|[-+]?(?:[0-9][0-9_]*)?\.[0-9_]*(?:[eE][-+]?[0-9]+)?"  # float
+    r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)"
+    r"|[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\.[0-9_]*)?"     # 12:30
+    r"|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:[Tt ].*)?)$"          # dates
+)
 # Plain values YAML resolves to null or a boolean instead of a string.
 _BOOL_WORDS = ("true", "false", "yes", "no", "on", "off")
 NON_STRINGS = frozenset(
@@ -76,6 +94,8 @@ MAX_COMPATIBILITY = 500
 MAX_BODY_LINES = 500
 
 FrontMatter = dict[str, str | dict[str, str]]
+# Whitespace other than space and tab, and control characters.
+OTHER_SPACE_RE = re.compile(r"[^\S \t]|[\x00-\x08\x0b-\x1f\x7f]")
 
 
 class FrontMatterError(ValueError):
@@ -93,6 +113,8 @@ def _plain_problem(value: str) -> str | None:
         return "contains ' #', which starts a YAML comment"
     if value in NON_STRINGS:
         return "is read by YAML as null or true/false"
+    if NON_STRING_RE.match(value):
+        return "is read by YAML as a number or a date"
     return None
 
 
@@ -150,6 +172,10 @@ def parse_front_matter(text: str) -> tuple[FrontMatter, list[str]]:
     while index < end:
         line = lines[index]
         line_no = index + 1
+        if OTHER_SPACE_RE.search(line):
+            raise FrontMatterError(
+                f"line {line_no}: contains a non-ASCII space or control character; YAML does not treat it as a space"
+            )
         if not line.strip() or line.lstrip().startswith("#"):
             index += 1
             continue
@@ -181,10 +207,10 @@ def parse_front_matter(text: str) -> tuple[FrontMatter, list[str]]:
     return data, lines[end + 1 :]
 
 
-def relative_links(body: list[str]) -> list[str]:
-    """Targets of inline links, images and reference definitions outside
-    code that point at local paths (not URLs or #anchors)."""
-    targets: list[str] = []
+def _paragraphs(body: list[str]) -> list[str]:
+    """Runs of non-blank lines outside fenced code, joined with newlines."""
+    paragraphs: list[str] = []
+    current: list[str] = []
     fence: str | None = None
     for line in body:
         match = FENCE_RE.match(line)
@@ -199,16 +225,29 @@ def relative_links(body: list[str]) -> list[str]:
             ):
                 fence = None
             continue
-        if marker is not None:
-            fence = marker
+        if marker is not None or not line.strip():
+            if current:
+                paragraphs.append("\n".join(current))
+                current = []
+            if marker is not None:
+                fence = marker
             continue
-        line = INLINE_CODE_RE.sub("", line)
-        found = LINK_RE.findall(line)
-        definition = REF_DEF_RE.match(line)
-        if definition:
-            found.append(definition.group(1))
+        current.append(line)
+    if current:
+        paragraphs.append("\n".join(current))
+    return paragraphs
+
+
+def relative_links(body: list[str]) -> list[str]:
+    """Targets of links, images and reference definitions outside code that
+    point at local paths (not URLs or #anchors)."""
+    targets: list[str] = []
+    for paragraph in _paragraphs(body):
+        text = INLINE_CODE_RE.sub("", paragraph)
+        found = [a or b for a, b in LINK_TARGET_RE.findall(text)]
+        found += [a or b for a, b in REF_DEF_RE.findall(text)]
         for target in found:
-            if target.startswith("#") or SCHEME_RE.match(target):
+            if not target or target.startswith("#") or SCHEME_RE.match(target):
                 continue
             targets.append(target)
     return targets
@@ -276,7 +315,11 @@ def check_skill(skill_dir: Path, report: Report) -> None:
         path_part = unquote(target.split("#", 1)[0].split("?", 1)[0])
         if not path_part:
             continue
-        resolved = (skill_dir / path_part).resolve()
+        try:
+            resolved = (skill_dir / path_part).resolve()
+        except (ValueError, OSError):
+            report.error(skill_md, f"link {target!r} is not a valid path")
+            continue
         if not resolved.is_relative_to(root):
             report.error(skill_md, f"link {target!r} leaves the skill folder")
         elif not resolved.exists():
@@ -355,6 +398,11 @@ def run_checks(root: Path) -> tuple[Report, int]:
     dirs = skill_dirs(root)
     if not dirs:
         report.error(root / "skills", "no skills found")
+    skills = root / "skills"
+    if skills.is_dir():
+        for path in sorted(skills.iterdir()):
+            if path.name.endswith("-workspace") and (path / "SKILL.md").is_file():
+                report.error(path, "names ending in -workspace are reserved for skill-creator workspaces")
     for skill_dir in dirs:
         check_skill(skill_dir, report)
     check_plugin(root, report)
