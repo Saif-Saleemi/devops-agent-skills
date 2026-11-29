@@ -124,7 +124,7 @@ class SnapshotContentTest(RepoTestCase):
     def test_meta_fields(self) -> None:
         self.edit_json(self.results / "meta.json", lambda d: d.update(date="29/11/2026", model=""))
         errors, _ = self.run_checks()
-        self.assertTrue(any("date must be YYYY-MM-DD" in e for e in errors), errors)
+        self.assertTrue(any("date must be a real date" in e for e in errors), errors)
         self.assertTrue(any("model must be a non-empty string" in e for e in errors), errors)
 
     def test_benchmark_run_shape(self) -> None:
@@ -142,7 +142,8 @@ class EvalsJsonTest(RepoTestCase):
             (lambda d: d["evals"][0].pop("expected_output"), "missing 'expected_output'"),
             (lambda d: d["evals"][0].update(notes="x"), "unknown key 'notes'"),
             (lambda d: d["evals"][0].update(expectations=[]), "expectations must be a non-empty list"),
-            (lambda d: d["evals"][0].update(files=["nope/missing.md"]), "does not exist"),
+            (lambda d: d["evals"][0].update(files=["evals/demo/nope/missing.md"]), "does not exist"),
+            (lambda d: d["evals"][0].update(files=["README.md"]), "must be inside evals/demo/"),
             (lambda d: d["evals"][0].update(files=["/etc/passwd"]), "relative to the repo root"),
             (lambda d: d["evals"][0].update(files=["../outside"]), "relative to the repo root"),
         ]
@@ -456,6 +457,69 @@ class ValidateCheckEdgeTest(unittest.TestCase):
                 problems = common.validate_check(check, 2)
                 self.assertTrue(any(expected in p for p in problems), problems)
 
+
+
+class SecondReviewTest(RepoTestCase):
+    """Findings from the re-review of the first round of fixes."""
+
+    def test_hash_source_field(self) -> None:
+        meta = self.results / "meta.json"
+        self.edit_json(meta, lambda d: d.update(hashes_recorded_at="snapshot"))
+        errors, warnings = self.run_checks(fail_on_stale=True)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("recorded at snapshot time" in w for w in warnings), warnings)
+        self.edit_json(meta, lambda d: d.update(hashes_recorded_at="whenever"))
+        self.assert_error("hashes_recorded_at must be 'prepare' or 'snapshot'")
+
+    def test_impossible_date(self) -> None:
+        self.edit_json(self.results / "meta.json", lambda d: d.update(date="2026-19-45"))
+        self.assert_error("date must be a real date")
+
+    def test_run_counts_must_be_even(self) -> None:
+        bench = self.results / "benchmark.json"
+        self.edit_json(bench, lambda d: d["runs"].pop(5))  # eval 1, without_skill run 3
+        (self.results / "grading" / "eval-1-without_skill-run-3.json").unlink()
+        self.assert_error("eval 1 has uneven run counts: with_skill: 3, without_skill: 2 (meta.json says 3)")
+
+    def test_result_counts_and_run_summary(self) -> None:
+        bench = self.results / "benchmark.json"
+        original = bench.read_text()
+        self.edit_json(bench, lambda d: d["runs"][0]["result"].update(passed=99))
+        self.assert_error("result passed disagree with its expectations")
+        bench.write_text(original)
+        self.edit_json(bench, lambda d: d.update(run_summary={"with_skill": {"pass_rate": {"mean": 0.1}}}))
+        self.assert_error("run_summary with_skill pass_rate mean 0.1 does not match the runs")
+
+    def test_results_folder_contents(self) -> None:
+        support.write(self.results / ".staging" / "benchmark.json", "{}")
+        self.assert_error("evals/results/demo/.staging: unexpected file in the results folder")
+
+    def test_clutter_in_results_is_ignored(self) -> None:
+        for path in (
+            self.results / "grading" / ".DS_Store",
+            self.results / "grading" / "eval-1-with_skill-run-1.json:Zone.Identifier",
+            self.root / "evals" / "results" / ".DS_Store",
+        ):
+            support.write(path, "x")
+        self.assertEqual(self.run_checks(), ([], []))
+
+    def test_symlinks_are_errors(self) -> None:
+        (self.root / "shared").mkdir()
+        (self.root / "skills" / "demo" / "shared").symlink_to(self.root / "shared", target_is_directory=True)
+        self.assert_error("symbolic links are not allowed")
+
+    def test_reserved_workspace_name(self) -> None:
+        import check_skills
+
+        support.write(self.root / "skills" / "terraform-workspace" / "SKILL.md", support.SKILL_MD)
+        self.assert_error("names ending in -workspace are reserved")
+        report, _ = check_skills.run_checks(self.root)
+        self.assertTrue(any("reserved" in m for _, m in report.errors), report.errors)
+
+    def test_numbers_too_large_to_be_finite(self) -> None:
+        bench = self.results / "benchmark.json"
+        bench.write_text(bench.read_text().replace('"pass_rate": 1.0', '"pass_rate": 1e999', 1))
+        self.assert_error("too large for a finite number")
 
 if __name__ == "__main__":
     unittest.main()

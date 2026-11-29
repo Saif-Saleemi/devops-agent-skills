@@ -18,12 +18,13 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # change how the skill behaves on the graded evals.
 UNHASHED_EVAL_PATHS = frozenset({"trigger-queries.json"})
 
-# Local clutter that git ignores (see .gitignore) and a fresh checkout never
-# has. Hashing it would make a snapshot taken on one machine look stale on
-# another.
-JUNK_NAMES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
-JUNK_SUFFIXES = (":Zone.Identifier", ".swp", ".swo", "~", ".pyc")
-JUNK_DIRS = frozenset({"__pycache__"})
+# Local clutter that git ignores and a fresh checkout never has. Hashing it
+# would make a snapshot taken on one machine look stale on another. Keep
+# this in step with .gitignore.
+JUNK_NAMES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini", "tfplan", "crash.log"})
+JUNK_SUFFIXES = (":Zone.Identifier", ".swp", ".swo", "~", ".pyc", ".tfplan")
+JUNK_DIRS = frozenset({"__pycache__", ".terraform", ".venv", ".idea", ".vscode"})
+JUNK_RE = re.compile(r"^(crash\..*\.log|.*\.tfstate.*)$")
 
 
 class CheckParams(NamedTuple):
@@ -106,11 +107,18 @@ def _reject_constant(token: str) -> Any:
     raise ValueError(f"{token} is not valid JSON")
 
 
+def _finite_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError(f"{token} is too large for a finite number")
+    return value
+
+
 def load_json(path: Path) -> Any:
     """Parse a UTF-8 JSON file strictly.
 
-    Invalid JSON, duplicate object keys, NaN or Infinity, and non-UTF-8
-    content raise ValueError naming the file. A missing or unreadable file
+    Invalid JSON, duplicate object keys, NaN, Infinity or numbers too large
+    to be finite, and non-UTF-8 content raise ValueError naming the file. A missing or unreadable file
     raises OSError. Strictness matters here: Python's json module would
     otherwise keep the last of two duplicate keys (as a botched merge
     conflict leaves them) and accept NaN, which compares false with
@@ -121,6 +129,7 @@ def load_json(path: Path) -> Any:
             path.read_text(encoding="utf-8"),
             object_pairs_hook=_unique_keys,
             parse_constant=_reject_constant,
+            parse_float=_finite_float,
         )
     except UnicodeDecodeError as exc:
         raise ValueError(f"{path}: not UTF-8: {exc}") from exc
@@ -132,10 +141,12 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _is_junk(path: Path) -> bool:
+def is_junk(path: Path) -> bool:
+    """True for local clutter that git ignores (see JUNK_NAMES and friends)."""
     return (
         path.name in JUNK_NAMES
         or path.name.endswith(JUNK_SUFFIXES)
+        or bool(JUNK_RE.match(path.name))
         or any(part in JUNK_DIRS for part in path.parts)
     )
 
@@ -143,7 +154,17 @@ def _is_junk(path: Path) -> bool:
 def _files_under(path: Path) -> list[Path]:
     if not path.is_dir():
         return []
-    return sorted(p for p in path.rglob("*") if p.is_file() and not _is_junk(p))
+    return sorted(p for p in path.rglob("*") if p.is_file() and not is_junk(p))
+
+
+def symlinks_under(root: Path, skill: str) -> list[Path]:
+    """Symbolic links in the snapshot's folders. rglob does not follow
+    linked folders, so whatever they point to would escape the hashes."""
+    found: list[Path] = []
+    for base in (root / "skills" / skill, root / "evals" / skill):
+        if base.is_dir():
+            found += [p for p in base.rglob("*") if p.is_symlink()]
+    return sorted(found)
 
 
 def snapshot_files(root: Path, skill: str) -> list[Path]:
@@ -152,7 +173,8 @@ def snapshot_files(root: Path, skill: str) -> list[Path]:
     Every file on disk under skills/<skill>/ (SKILL.md, references/,
     assets/, scripts/) and under evals/<skill>/ (eval definitions, expected
     results, fixtures), tracked by git or not. Left out: UNHASHED_EVAL_PATHS
-    and the local clutter in JUNK_NAMES, JUNK_SUFFIXES and JUNK_DIRS.
+    and the local clutter is_junk() matches. Linked folders are not
+    followed; check_evals.py reports any symlink as an error.
     """
     evals_dir = root / "evals" / skill
     files = _files_under(root / "skills" / skill)

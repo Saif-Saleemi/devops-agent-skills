@@ -33,6 +33,7 @@ import argparse
 import os
 import re
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -41,9 +42,11 @@ from common import (
     Report,
     hash_files,
     is_int,
+    is_junk,
     is_number,
     load_json,
     summarise_changes,
+    symlinks_under,
     validate_check,
 )
 
@@ -56,6 +59,8 @@ EVALS_TOP_KEYS = frozenset({"skill_name", "evals"})
 EVAL_REQUIRED_KEYS = frozenset({"id", "prompt", "expected_output", "expectations"})
 EVAL_OPTIONAL_KEYS = frozenset({"files"})
 META_REQUIRED_KEYS = frozenset({"skill_name", "date", "model", "files"})
+HASH_SOURCES = frozenset({"prepare", "snapshot"})
+RESULT_ENTRIES = frozenset({"benchmark.json", "meta.json", "grading", "description-optimisation.json"})
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 KEBAB_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
@@ -135,6 +140,8 @@ def check_evals_json(root: Path, skill: str, report: Report) -> list[dict[str, A
                 rel = Path(name)
                 if rel.is_absolute() or ".." in rel.parts:
                     problems.append(f"file {name!r} must be relative to the repo root")
+                elif rel.parts[:2] != ("evals", skill):
+                    problems.append(f"file {name!r} must be inside evals/{skill}/ so it is hashed")
                 elif not (root / rel).exists():
                     problems.append(f"file {name!r} does not exist")
         for problem in problems:
@@ -267,21 +274,44 @@ def _verdicts(items: object) -> tuple[list[str], list[bool]] | None:
     return texts, flags
 
 
+def _valid_date(value: object) -> bool:
+    if not isinstance(value, str) or not DATE_RE.fullmatch(value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _check_meta(
     root: Path, skill: str, meta_path: Path, report: Report, fail_on_stale: bool
-) -> bool | None:
-    """Validate meta.json. True if its hashes match the files, False if
-    stale, None if it is unusable (an error was recorded)."""
+) -> tuple[bool | None, int | None]:
+    """Validate meta.json. Returns (fresh, runs_per_configuration): fresh is
+    True if its hashes match the files, False if stale, None if meta.json is
+    unusable (an error was recorded)."""
     meta = _load(meta_path, report, dict)
     if meta is None:
-        return None
+        return None, None
+    runs = meta.get("runs_per_configuration")
+    if runs is not None and (not is_int(runs) or runs < 1):
+        report.error(meta_path, "runs_per_configuration must be a positive integer")
+        runs = None
+    source = meta.get("hashes_recorded_at")
+    if source is not None and source not in HASH_SOURCES:
+        report.error(meta_path, "hashes_recorded_at must be 'prepare' or 'snapshot'")
+    elif source == "snapshot":
+        report.warn(
+            meta_path,
+            "hashes were recorded at snapshot time, not when the runs were "
+            "prepared, so they do not prove which files the runs used",
+        )
     for key in sorted(META_REQUIRED_KEYS - set(meta)):
         report.error(meta_path, f"missing {key!r}")
     if meta.get("skill_name", skill) != skill:
         report.error(meta_path, f"skill_name must be {skill!r}")
-    date = meta.get("date")
-    if "date" in meta and (not isinstance(date, str) or not DATE_RE.match(date)):
-        report.error(meta_path, "date must be YYYY-MM-DD")
+    if "date" in meta and not _valid_date(meta["date"]):
+        report.error(meta_path, "date must be a real date as YYYY-MM-DD")
     model = meta.get("model")
     if "model" in meta and (not isinstance(model, str) or not model.strip()):
         report.error(meta_path, "model must be a non-empty string")
@@ -291,10 +321,14 @@ def _check_meta(
     ):
         if "files" in meta:
             report.error(meta_path, "files must be a non-empty map of paths to sha256 strings")
-        return None
-    actual = hash_files(root, skill)
+        return None, runs
+    try:
+        actual = hash_files(root, skill)
+    except OSError as exc:
+        report.error(meta_path, f"cannot hash the skill and eval files: {exc}")
+        return None, runs
     if files == actual:
-        return True
+        return True, runs
     _stale(
         report,
         meta_path,
@@ -303,7 +337,7 @@ def _check_meta(
         + "); re-run the evals",
         fail_on_stale,
     )
-    return False
+    return False, runs
 
 
 def check_results(
@@ -318,7 +352,10 @@ def check_results(
     if not results.is_dir():
         report.error(results, "no committed eval snapshot (see evals/README.md)")
         return
-    fresh = _check_meta(root, skill, results / "meta.json", report, fail_on_stale)
+    fresh, meta_runs = _check_meta(root, skill, results / "meta.json", report, fail_on_stale)
+    for path in sorted(results.iterdir()):
+        if path.name not in RESULT_ENTRIES and not is_junk(path):
+            report.error(path, "unexpected file in the results folder")
 
     def mismatch(path: Path, message: str) -> None:
         # With matching hashes nothing changed since the run, so a mismatch
@@ -341,6 +378,7 @@ def check_results(
     seen: set[tuple[int, str, int]] = set()
     referenced: set[str] = set()
     with_skill: dict[int, list[float]] = {}
+    rates_by_config: dict[str, list[float]] = {}
     for position, run in enumerate(runs):
         where = f"runs[{position}]"
         result = run.get("result") if isinstance(run, dict) else None
@@ -381,6 +419,12 @@ def check_results(
                 f"({sum(flags)} of {len(flags)} passed)",
             )
             continue
+        counts = {"passed": sum(flags), "failed": len(flags) - sum(flags), "total": len(flags)}
+        wrong = [k for k, v in counts.items() if k in result and result[k] != v]
+        if wrong:
+            report.error(bench_path, f"{where}: result {', '.join(wrong)} disagree with its expectations")
+            continue
+        rates_by_config.setdefault(config, []).append(float(rate))
 
         grading_path = results / "grading" / grading_name
         grading = _load(grading_path, report, dict)
@@ -410,8 +454,33 @@ def check_results(
     grading_dir = results / "grading"
     if grading_dir.is_dir():
         for path in sorted(grading_dir.iterdir()):
-            if path.name not in referenced:
+            if path.name not in referenced and not is_junk(path):
                 report.error(path, "not listed in benchmark.json")
+
+    # Every configuration must have the same number of runs for each eval,
+    # equal to meta.json's runs_per_configuration when it is given.
+    per_eval: dict[int, dict[str, int]] = {}
+    for eval_id, config, _ in seen:
+        per_eval.setdefault(eval_id, {}).setdefault(config, 0)
+        per_eval[eval_id][config] += 1
+    for eval_id, by_config in sorted(per_eval.items()):
+        counts_seen = set(by_config.values())
+        if len(counts_seen) > 1 or (meta_runs is not None and counts_seen != {meta_runs}):
+            shown = ", ".join(f"{c}: {n}" for c, n in sorted(by_config.items()))
+            expected = f" (meta.json says {meta_runs})" if meta_runs is not None else ""
+            report.error(bench_path, f"eval {eval_id} has uneven run counts: {shown}{expected}")
+
+    summary = bench.get("run_summary")
+    if isinstance(summary, dict):
+        for config, rates in sorted(rates_by_config.items()):
+            stated = summary.get(config, {}).get("pass_rate", {}).get("mean") \
+                if isinstance(summary.get(config), dict) else None
+            mean = sum(rates) / len(rates)
+            if not is_number(stated) or abs(stated - mean) > RATE_TOLERANCE:
+                report.error(
+                    bench_path,
+                    f"run_summary {config} pass_rate mean {stated!r} does not match the runs ({mean:.4f})",
+                )
 
     for item in evals:
         rates = with_skill.get(item["id"], [])
@@ -433,6 +502,18 @@ def check_results(
             )
 
 
+def reserved_skill_dirs(root: Path) -> list[Path]:
+    """Folders that look like skills but use the *-workspace name, which
+    skill-creator workspaces and .gitignore reserve."""
+    skills_dir = root / "skills"
+    if not skills_dir.is_dir():
+        return []
+    return sorted(
+        p for p in skills_dir.iterdir()
+        if p.is_dir() and p.name.endswith("-workspace") and (p / "SKILL.md").is_file()
+    )
+
+
 def skill_names(root: Path) -> list[str]:
     """Skills that have a SKILL.md, ignoring skill-creator workspaces."""
     skills_dir = root / "skills"
@@ -450,7 +531,11 @@ def run_checks(root: Path, fail_on_stale: bool) -> Report:
     names = skill_names(root)
     if not names:
         report.error(root / "skills", "no skills found")
+    for path in reserved_skill_dirs(root):
+        report.error(path, "names ending in -workspace are reserved for skill-creator workspaces")
     for skill in names:
+        for link in symlinks_under(root, skill):
+            report.error(link, "symbolic links are not allowed in skill or eval folders")
         evals_dir = root / "evals" / skill
         if not evals_dir.is_dir():
             report.error(evals_dir, "skill has no evals")
@@ -468,7 +553,7 @@ def run_checks(root: Path, fail_on_stale: bool) -> Report:
     results_root = evals_root / "results"
     if results_root.is_dir():
         for path in sorted(results_root.iterdir()):
-            if path.name not in names:
+            if path.name not in names and not is_junk(path):
                 report.error(path, "results folder has no matching skill in skills/")
     return report
 
