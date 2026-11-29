@@ -1,0 +1,58 @@
+{
+  "expectations": [
+    {
+      "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted",
+      "passed": true,
+      "evidence": "added files: ['docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
+      "passed": true,
+      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-11-29'}",
+      "method": "script"
+    },
+    {
+      "text": "The new ADR contains every MADR section: Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Consequences, Confirmation, Pros and Cons of the Options, More Information",
+      "passed": true,
+      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
+      "method": "script"
+    },
+    {
+      "text": "Considered Options lists exactly three options and Pros and Cons of the Options has one subsection for each",
+      "passed": true,
+      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
+      "method": "script"
+    },
+    {
+      "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
+      "passed": true,
+      "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus (AMP) with Amazon Managed Grafana\", because it is the only option that keeps PromQL and keeps metrics in our AWS account without adding on-call work for the platform team.' These are three of the prompt's drivers.",
+      "method": "judge"
+    },
+    {
+      "text": "Consequences include at least one good and at least one bad consequence",
+      "passed": true,
+      "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Consequences: 'Good, because production metrics are available during incidents.' (and two more Good items), plus 'Bad, because cost grows with the number of active series and the scrape frequency...' and 'Bad, because metrics storage is tied to AWS...'.",
+      "method": "judge"
+    },
+    {
+      "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
+      "passed": true,
+      "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md front matter: 'decision-makers: platform team', 'consulted: app team leads'; date is today. Confirmation uses account '123456789012' from repo/README.md and the prompt's $400. 'nodes and EBS volumes', Thanos, ADOT and per-sample/per-user billing are general service properties with no prices. No people, prices, dates, measurements or incidents are invented.",
+      "method": "judge"
+    },
+    {
+      "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
+      "passed": false,
+      "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: budget fit is never presented as an assumption or open question. The Decision Outcome leaves the budget out. Consequences say 'so we have to watch both to stay within about $400 a month', which assumes fit as long as usage is watched. Pros and Cons only say billing 'makes the monthly bill harder to predict'. More Information covers only the collector choice. The Confirmation Budgets alert is a monitor, not a label saying fit is unconfirmed. outputs/response.md says 'The ADR doesn't claim the option fits', but the ADR records no assumption or open question about it.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 1,
+    "total": 8,
+    "pass_rate": 0.875
+  }
+}

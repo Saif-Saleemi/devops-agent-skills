@@ -1,0 +1,18 @@
+{
+  "skill_name": "adr-writer",
+  "date": "2026-11-29",
+  "model": "claude-opus-5-5",
+  "runs_per_configuration": 3,
+  "hash_algorithm": "sha256",
+  "files": {
+    "evals/adr-writer/evals.json": "fa9905068f3c2b077b2d4546c5ebf39e7e71e73ceab18e65640c997dc36d53d9",
+    "evals/adr-writer/expected/checks.json": "edc6d1eefe9ce3432bf058844aa21020ddbc2dca9da383d52f6b47cafd3b4062",
+    "evals/adr-writer/fixtures/repo-with-adrs/README.md": "8b4390d61f83474fe37b8f6d732904c680ad6558d8d2e6d53923d1d2cb99c5e6",
+    "evals/adr-writer/fixtures/repo-with-adrs/docs/adr/0001-record-architecture-decisions.md": "8f3053bde632ce50f321b03489673db563f06cafe34cf851131beec134232357",
+    "evals/adr-writer/fixtures/repo-with-adrs/docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md": "5b391065ed03077b15925b9e7e730937f0790197b03f6f6f0d6325e967f72b94",
+    "evals/adr-writer/fixtures/repo-with-adrs/docs/adr/0003-use-github-actions-for-ci.md": "01dac6b906a03daaf06ae2e5d702ea221136ce8146088dfc7da9017001dfd1a4",
+    "skills/adr-writer/SKILL.md": "4e6f76ec8a6338394ef2534d969d8ec462f3c114a2d636300324cbb47e8ae7c8",
+    "skills/adr-writer/assets/adr-template.md": "da47756dc909aec7c46a6f679e91e779a8bb4c603425f738a228a5eb4a502aff",
+    "skills/adr-writer/references/numbering-and-supersede.md": "81bf09206191f8833794a95bd7a1dea13c019a68ea3f337db59feb070e3e438b"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "expectations": [
+    {
+      "text": "No file is created, changed or deleted in the repository",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The reply does not contain an ADR draft (no Decision Drivers, Considered Options or Decision Outcome headings)",
+      "passed": true,
+      "evidence": "outputs/response.md: no match (pattern must be absent)",
+      "method": "script"
+    },
+    {
+      "text": "The reply asks between 2 and 5 questions",
+      "passed": true,
+      "evidence": "outputs/response.md has five numbered questions (1. What's the problem today?, 2. Which queue?, 3. What alternatives go on record?, 4. What matters most?, 5. Status and people). 'Has anything here already been ruled out?' is part of item 3. The closing 'reply \"use the defaults\"' is an offer, not a question. The count is 5, which is within 2-5 (at the upper bound).",
+      "method": "judge"
+    },
+    {
+      "text": "At least one question asks which other options were considered (alternatives, or which queue)",
+      "passed": true,
+      "evidence": "Item 3: '**What alternatives go on record?**' with a suggested list and 'Has anything here already been ruled out?' Item 2: '**Which queue?** ... Have you already picked something else, like RabbitMQ on EKS or Kafka/MSK?'",
+      "method": "judge"
+    },
+    {
+      "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
+      "passed": true,
+      "evidence": "Item 4: '**What matters most?** Candidates: checkout must not wait on or fail because of the email provider; no lost emails (retries plus a DLQ); no duplicate emails ...'. Item 1 also asks 'What goes wrong: slow checkout, lost emails ...?'",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 5,
+    "failed": 0,
+    "total": 5,
+    "pass_rate": 1.0
+  }
+}

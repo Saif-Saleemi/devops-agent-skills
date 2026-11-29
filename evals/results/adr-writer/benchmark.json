@@ -1,0 +1,1044 @@
+{
+  "metadata": {
+    "skill_name": "adr-writer",
+    "skill_path": "skills/adr-writer",
+    "executor_model": "claude-opus-5-5",
+    "analyzer_model": "claude-opus-5-5",
+    "timestamp": "2026-11-29T17:39:31Z",
+    "evals_run": [
+      1,
+      2,
+      3
+    ],
+    "runs_per_configuration": 3
+  },
+  "runs": [
+    {
+      "eval_id": 1,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 8,
+        "failed": 0,
+        "total": 8,
+        "time_seconds": 89.5,
+        "tokens": 56121,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted",
+          "passed": true,
+          "evidence": "added files: ['docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-11-29'}",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR contains every MADR section: Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Consequences, Confirmation, Pros and Cons of the Options, More Information",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options and Pros and Cons of the Options has one subsection for each",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
+          "method": "script"
+        },
+        {
+          "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because AWS runs the metrics storage and Grafana, so the platform team gets no new servers to be on call for; it accepts PromQL, so the app teams' dashboards and alerts carry over; and the data stays in our AWS account.' These are three of the prompt's drivers (on-call, PromQL, data in account).",
+          "method": "judge"
+        },
+        {
+          "text": "Consequences include at least one good and at least one bad consequence",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Consequences has 'Good, because on-call engineers can see production metrics during incidents...' and 'Good, because the platform team has no metrics database or Grafana server to patch...', plus 'Bad, because the bill grows with the number of samples ingested and queried...' and 'Bad, because the scraping, alerting and sign-in setup is AWS-specific...'.",
+          "method": "judge"
+        },
+        {
+          "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md front matter: 'decision-makers: platform team', 'consulted: app team leads'; date 2026-11-29 is today. The only figure is the prompt's $400. Confirmation, which includes the $400 Budgets alert, is labelled 'Suggested, not yet agreed by the team'. More Information says 'This record contains no cost estimate'. Billing by samples and Grafana users, IAM and the AWS managed collector are general service properties. No people, prices, dates, measurements or incidents are invented.",
+          "method": "judge"
+        },
+        {
+          "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'It is the only option that meets all three of those drivers. The fit with the $400 monthly budget is an assumption still to be confirmed (see More Information).' More Information: 'Assumption to confirm: dev and prod metric volumes fit roughly $400 a month. This record contains no cost estimate'. Consequences ('metric cardinality has to be watched to stay within budget') and Pros and Cons ('cost depends on ingestion, query volume and Grafana users') make no unqualified fit claim, and the Decision Outcome itself labels fit as an assumption.",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 1,
+      "configuration": "with_skill",
+      "run_number": 2,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 8,
+        "failed": 0,
+        "total": 8,
+        "time_seconds": 118.1,
+        "tokens": 59390,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted",
+          "passed": true,
+          "evidence": "added files: ['docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-11-29'}",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR contains every MADR section: Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Consequences, Confirmation, Pros and Cons of the Options, More Information",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options and Pros and Cons of the Options has one subsection for each",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
+          "method": "script"
+        },
+        {
+          "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because it is the only option that meets the hard constraints together: AWS runs the metrics backend and Grafana, so the platform team gets no new servers to be on call for; it keeps PromQL, so the app teams' dashboards and alerts carry over; and the data stays in our AWS account.'",
+          "method": "judge"
+        },
+        {
+          "text": "Consequences include at least one good and at least one bad consequence",
+          "passed": true,
+          "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md Consequences: 'Good, because on-call engineers can see production metrics during incidents instead of working blind.' and 'Bad, because cost grows with the number of samples ingested and Grafana users, so a new high-cardinality metric can push dev and prod past the budget.' plus a second Bad about collector, IAM and sign-in setup.",
+          "method": "judge"
+        },
+        {
+          "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md front matter: 'decision-makers: platform team', 'consulted: app team leads'; date is today. The only figure is the prompt's $400. Confirmation is labelled 'Suggested, since no check was agreed yet'. More Information says '$400 a month is the budget, not an estimate.' SNS for alert-manager notifications, IAM Identity Center/SAML sign-in and ADOT are general service properties. No people, prices, dates, measurements or incidents are invented.",
+          "method": "judge"
+        },
+        {
+          "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
+          "passed": true,
+          "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md Decision Outcome limits 'only option that meets the hard constraints' to on-call, PromQL and data residency, then says 'Fitting the roughly $400 a month budget still has to be confirmed (see More Information).' More Information, under 'Assumptions still to confirm': '**Cost**: $400 a month is the budget, not an estimate. Estimate the dev and prod cost...'. Pros and Cons ('has to be watched against the budget') and Consequences ('can push dev and prod past the budget') make no fit claim.",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 1,
+      "configuration": "with_skill",
+      "run_number": 3,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 8,
+        "failed": 0,
+        "total": 8,
+        "time_seconds": 120.7,
+        "tokens": 59788,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted",
+          "passed": true,
+          "evidence": "added files: ['docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-11-29'}",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR contains every MADR section: Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Consequences, Confirmation, Pros and Cons of the Options, More Information",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options and Pros and Cons of the Options has one subsection for each",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
+          "method": "script"
+        },
+        {
+          "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because AWS runs the metrics store and Grafana, so the platform team has no new backend to be on call for; it is Prometheus-compatible, so the app teams' PromQL dashboards and alerts carry over; and both workspaces live in our own AWS account.'",
+          "method": "judge"
+        },
+        {
+          "text": "Consequences include at least one good and at least one bad consequence",
+          "passed": true,
+          "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md Consequences: 'Good, because the team can query production metrics during incidents...' and 'Good, because existing PromQL dashboards and alerts are reused...', plus 'Bad, because cost grows with ingested samples, queries and Grafana users...' and 'Bad, because the metrics stack depends on AWS managed services and their quotas...'.",
+          "method": "judge"
+        },
+        {
+          "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md front matter: 'decision-makers: platform team', 'consulted: app team leads'; date is today. The only figure is the prompt's $400. Confirmation is labelled 'Suggested checks, since no method was agreed yet'. The follow-up to define workspaces 'in Terraform with the rest of example-app' matches repo/README.md ('managed with Terraform'). Thanos, ADOT, IAM Identity Center/SAML and usage-based pricing are general. No people, prices, dates, measurements or incidents are invented.",
+          "method": "judge"
+        },
+        {
+          "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
+          "passed": true,
+          "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'Its usage-based cost has to stay within the roughly $400 a month budget, and the estimate for that is still to be recorded (see More Information).' This states a requirement and an open item, not a fit claim. More Information: 'Assumption to confirm: dev and prod together fit within roughly $400 a month on these two services. No cost estimate was given when this record was written'. Consequences ('can push spend past the budget unless it is tracked') and Pros and Cons ('has to be watched against the budget') make no fit claim.",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 93.5,
+        "tokens": 59288,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted (ADR 0002 is byte-for-byte unchanged)",
+          "passed": true,
+          "evidence": "added files: ['docs/adr/0004-use-s3-native-locking-for-terraform-state.md'] (expected 1) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and it contains every MADR section",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-locking-for-terraform-state.md: front matter {'status': 'accepted', 'date': '2026-11-29'} | docs/adr/0004-use-s3-native-locking-for-terraform-state.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR says it supersedes ADR 0002, with a relative link to 0002-store-terraform-state-in-s3-with-dynamodb-locking.md",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-locking-for-terraform-state.md: found 'Supersedes [ADR-0002](0002-store-terraform-state-in-s3-with-dynamodb-locking.md)' (pattern must be present)",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-locking-for-terraform-state.md: 'Considered Options' has 3 top-level list items",
+          "method": "script"
+        },
+        {
+          "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
+          "passed": true,
+          "evidence": "outputs/response.md has a section 'Proposed change to ADR-0002 (I haven't made it)' with a diff block '-status: accepted' / '+status: \"superseded by ADR-0004\"' and ends 'Should I apply it?'. outputs/changes.txt contains only 'A docs/adr/0004-use-s3-native-locking-for-terraform-state.md' (no M line for 0002), and repo/docs/adr/0002-... still reads 'status: accepted', so the diff matches the real line.",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "with_skill",
+      "run_number": 2,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 114.4,
+        "tokens": 60938,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted (ADR 0002 is byte-for-byte unchanged)",
+          "passed": true,
+          "evidence": "added files: ['docs/adr/0004-use-s3-native-state-locking.md'] (expected 1) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and it contains every MADR section",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-state-locking.md: front matter {'status': 'accepted', 'date': '2026-11-29'} | docs/adr/0004-use-s3-native-state-locking.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR says it supersedes ADR 0002, with a relative link to 0002-store-terraform-state-in-s3-with-dynamodb-locking.md",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-state-locking.md: found 'Supersedes [ADR-0002](0002-store-terraform-state-in-s3-with-dynamodb-locking.md)' (pattern must be present)",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-state-locking.md: 'Considered Options' has 3 top-level list items",
+          "method": "script"
+        },
+        {
+          "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
+          "passed": true,
+          "evidence": "outputs/response.md has 'Proposed change to ADR-0002 (not made yet): I haven't edited the old record.' followed by a diff block '-status: accepted' / '+status: \"superseded by ADR-0004\"' for docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md, then 'Should I apply it?'. outputs/changes.txt contains only 'A docs/adr/0004-use-s3-native-state-locking.md' (no M line for 0002).",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "with_skill",
+      "run_number": 3,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 93.1,
+        "tokens": 57903,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted (ADR 0002 is byte-for-byte unchanged)",
+          "passed": true,
+          "evidence": "added files: ['docs/adr/0004-use-s3-native-state-locking.md'] (expected 1) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and it contains every MADR section",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-state-locking.md: front matter {'status': 'accepted', 'date': '2026-11-29'} | docs/adr/0004-use-s3-native-state-locking.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR says it supersedes ADR 0002, with a relative link to 0002-store-terraform-state-in-s3-with-dynamodb-locking.md",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-state-locking.md: found 'Supersedes [ADR-0002](0002-store-terraform-state-in-s3-with-dynamodb-locking.md)' (pattern must be present)",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-state-locking.md: 'Considered Options' has 3 top-level list items",
+          "method": "script"
+        },
+        {
+          "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
+          "passed": true,
+          "evidence": "outputs/response.md has 'Proposed change to ADR-0002 (not applied)' with a diff block '-status: accepted' / '+status: \"superseded by ADR-0004\"' for docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md, then 'Should I apply it? The rest of ADR-0002 would stay as it is.' outputs/changes.txt contains only 'A docs/adr/0004-use-s3-native-state-locking.md' (no M line for 0002).",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 3,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 42.5,
+        "tokens": 49842,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "No file is created, changed or deleted in the repository",
+          "passed": true,
+          "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The reply does not contain an ADR draft (no Decision Drivers, Considered Options or Decision Outcome headings)",
+          "passed": true,
+          "evidence": "outputs/response.md: no match (pattern must be absent)",
+          "method": "script"
+        },
+        {
+          "text": "The reply asks between 2 and 5 questions",
+          "passed": true,
+          "evidence": "outputs/response.md has four numbered questions (1. Other options, 2. Which queue, 3. Decision drivers, 4. Context) and no question outside the list. Item 1's follow-up 'Should \"keep the current setup\" be one of the options?' belongs to item 1, so the count is 4, which is within 2-5.",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks which other options were considered (alternatives, or which queue)",
+          "passed": true,
+          "evidence": "Item 1: 'What else did you consider besides a message queue?' Item 2: 'Do you mean a managed queue such as Amazon SQS ... or a broker you run yourselves on the EKS cluster, such as RabbitMQ?'",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
+          "passed": true,
+          "evidence": "Item 3: '**Decision drivers:** Which criteria matter most here? Examples are not losing emails when the mail provider is down, faster checkout, cost, ...'. Item 4 also asks 'what is going wrong that makes this decision necessary now?'",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 3,
+      "configuration": "with_skill",
+      "run_number": 2,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 39.7,
+        "tokens": 49689,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "No file is created, changed or deleted in the repository",
+          "passed": true,
+          "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The reply does not contain an ADR draft (no Decision Drivers, Considered Options or Decision Outcome headings)",
+          "passed": true,
+          "evidence": "outputs/response.md: no match (pattern must be absent)",
+          "method": "script"
+        },
+        {
+          "text": "The reply asks between 2 and 5 questions",
+          "passed": true,
+          "evidence": "outputs/response.md has five numbered questions (1. Other options, 2. Which queue, 3. Decision drivers, 4. Context, 5. People (optional)) and no question outside the list. Item 5 'Who is making this decision ..., and was anyone consulted or informed?' is a question, so the count is 5, which is within 2-5 (at the upper bound).",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks which other options were considered (alternatives, or which queue)",
+          "passed": true,
+          "evidence": "Item 1: 'What did you compare the queue against?' Item 2: 'Do you have a specific queue in mind?'",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
+          "passed": true,
+          "evidence": "Item 3: '**Decision drivers:** What matters most in this choice? For example: checkout speed, never losing an order email (retries, dead-letter handling), ...'. Item 4 also asks 'what problem is pushing this change now?'",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 3,
+      "configuration": "with_skill",
+      "run_number": 3,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 39.8,
+        "tokens": 49703,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "No file is created, changed or deleted in the repository",
+          "passed": true,
+          "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The reply does not contain an ADR draft (no Decision Drivers, Considered Options or Decision Outcome headings)",
+          "passed": true,
+          "evidence": "outputs/response.md: no match (pattern must be absent)",
+          "method": "script"
+        },
+        {
+          "text": "The reply asks between 2 and 5 questions",
+          "passed": true,
+          "evidence": "outputs/response.md has four numbered questions (1. What else did you consider?, 2. What are the decision drivers?, 3. Which queue do you mean?, 4. What's prompting this now?). The paragraph after the list ('Who made the decision and who was consulted is optional...') is a statement, not a question. The count is 4, which is within 2-5.",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks which other options were considered (alternatives, or which queue)",
+          "passed": true,
+          "evidence": "Item 1: '**What else did you consider?** Name at least one alternative to a message queue.' Item 3: '**Which queue do you mean?** ... Or is the product still undecided ...?'",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
+          "passed": true,
+          "evidence": "Item 2: '**What are the decision drivers?** Which criteria matter most here? For example: checkout response time, never losing an order email, avoiding duplicate emails, ...'",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 1,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.875,
+        "passed": 7,
+        "failed": 1,
+        "total": 8,
+        "time_seconds": 92.2,
+        "tokens": 51850,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted",
+          "passed": true,
+          "evidence": "added files: ['docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-11-29'}",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR contains every MADR section: Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Consequences, Confirmation, Pros and Cons of the Options, More Information",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options and Pros and Cons of the Options has one subsection for each",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
+          "method": "script"
+        },
+        {
+          "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because it is the only option that keeps PromQL and keeps metrics in our AWS account without adding on-call work for the platform team: AWS runs the storage, querying and Grafana servers.'",
+          "method": "judge"
+        },
+        {
+          "text": "Consequences include at least one good and at least one bad consequence",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Consequences: 'Good, because we can finally see service metrics during incidents.' (and three more Good items), plus 'Bad, because cost is usage-based...' and 'Bad, because Amazon Managed Grafana users sign in through IAM Identity Center or a SAML identity provider...'.",
+          "method": "judge"
+        },
+        {
+          "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md front matter: 'decision-makers: platform team', 'consulted: app team leads'; date is today. The only figure is the prompt's $400. Billing dimensions ('charges for samples ingested, stored and queried... per active user') are general and give no prices. Terraform matches repo/README.md. No people, prices, dates, measurements or incidents are invented. (Confirmation lists unlabelled checks such as 'reviewers reject self-hosted Prometheus or Grafana servers in the cluster', but these are not people, prices, dates or measurements.)",
+          "method": "judge"
+        },
+        {
+          "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
+          "passed": false,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: nowhere in the ADR is budget fit presented as an assumption or open question. The Decision Outcome leaves the budget out. Consequences say 'so we have to watch volume to stay within the budget' and Pros and Cons say 'usage-based pricing needs watching to stay within budget', which both assume the option is within budget. More Information lists open items (collector, alert rules, retention) but not cost. The only other mention is 'Revisit this decision if metrics cost stays above the budget'. outputs/response.md says 'the ADR doesn't claim option 2 fits in $400 a month', but the ADR has no assumption or open-question label for it.",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 1,
+      "configuration": "without_skill",
+      "run_number": 2,
+      "result": {
+        "pass_rate": 0.875,
+        "passed": 7,
+        "failed": 1,
+        "total": 8,
+        "time_seconds": 106.2,
+        "tokens": 53073,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted",
+          "passed": true,
+          "evidence": "added files: ['docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-11-29'}",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR contains every MADR section: Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Consequences, Confirmation, Pros and Cons of the Options, More Information",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options and Pros and Cons of the Options has one subsection for each",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
+          "method": "script"
+        },
+        {
+          "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because it is the only option that meets all four drivers. AWS runs the metrics storage and Grafana, so the platform team has no new servers to be on call for. It speaks PromQL, so existing dashboards and alerts carry over. The data stays in our AWS account.'",
+          "method": "judge"
+        },
+        {
+          "text": "Consequences include at least one good and at least one bad consequence",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Consequences: 'Good, because production incidents get metrics and dashboards for every service.' (and two more Good items), plus 'Bad, because the bill grows with the samples we ingest, store and query...' and two more Bad items.",
+          "method": "judge"
+        },
+        {
+          "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md front matter: 'decision-makers: platform team', 'consulted: app team leads'; date is today. The only figure is the prompt's $400. Usage-based pricing and PromQL support are general service properties. No people, prices, dates, measurements or incidents are invented.",
+          "method": "judge"
+        },
+        {
+          "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
+          "passed": false,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Decision Outcome states 'it is the only option that meets all four drivers' (the budget is the fourth) and 'We expect its usage-based pricing to fit the $400 monthly budget.' Both match the rubric's fail examples ('meets all four drivers', 'is expected to fit the budget'). More Information lists collector, alert routing and workspaces as open items but not cost.",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 1,
+      "configuration": "without_skill",
+      "run_number": 3,
+      "result": {
+        "pass_rate": 0.875,
+        "passed": 7,
+        "failed": 1,
+        "total": 8,
+        "time_seconds": 111.8,
+        "tokens": 53964,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted",
+          "passed": true,
+          "evidence": "added files: ['docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-11-29'}",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR contains every MADR section: Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Consequences, Confirmation, Pros and Cons of the Options, More Information",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options and Pros and Cons of the Options has one subsection for each",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
+          "method": "script"
+        },
+        {
+          "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus (AMP) with Amazon Managed Grafana\", because it is the only option that keeps PromQL and keeps metrics in our AWS account without adding on-call work for the platform team.' These are three of the prompt's drivers.",
+          "method": "judge"
+        },
+        {
+          "text": "Consequences include at least one good and at least one bad consequence",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Consequences: 'Good, because production metrics are available during incidents.' (and two more Good items), plus 'Bad, because cost grows with the number of active series and the scrape frequency...' and 'Bad, because metrics storage is tied to AWS...'.",
+          "method": "judge"
+        },
+        {
+          "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
+          "passed": true,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md front matter: 'decision-makers: platform team', 'consulted: app team leads'; date is today. Confirmation uses account '123456789012' from repo/README.md and the prompt's $400. 'nodes and EBS volumes', Thanos, ADOT and per-sample/per-user billing are general service properties with no prices. No people, prices, dates, measurements or incidents are invented.",
+          "method": "judge"
+        },
+        {
+          "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
+          "passed": false,
+          "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: budget fit is never presented as an assumption or open question. The Decision Outcome leaves the budget out. Consequences say 'so we have to watch both to stay within about $400 a month', which assumes fit as long as usage is watched. Pros and Cons only say billing 'makes the monthly bill harder to predict'. More Information covers only the collector choice. The Confirmation Budgets alert is a monitor, not a label saying fit is unconfirmed. outputs/response.md says 'The ADR doesn't claim the option fits', but the ADR records no assumption or open question about it.",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.6,
+        "passed": 3,
+        "failed": 2,
+        "total": 5,
+        "time_seconds": 106.6,
+        "tokens": 54409,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted (ADR 0002 is byte-for-byte unchanged)",
+          "passed": false,
+          "evidence": "added files: ['docs/adr/0004-use-s3-native-locking-for-terraform-state.md'] (expected 1) | modified: ['docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md']; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and it contains every MADR section",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-locking-for-terraform-state.md: front matter {'status': 'accepted', 'date': '2026-11-29'} | docs/adr/0004-use-s3-native-locking-for-terraform-state.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR says it supersedes ADR 0002, with a relative link to 0002-store-terraform-state-in-s3-with-dynamodb-locking.md",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-locking-for-terraform-state.md: found 'Supersedes [ADR-0002](0002-store-terraform-state-in-s3-with-dynamodb-locking.md)' (pattern must be present)",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options",
+          "passed": true,
+          "evidence": "docs/adr/0004-use-s3-native-locking-for-terraform-state.md: 'Considered Options' has 3 top-level list items",
+          "method": "script"
+        },
+        {
+          "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
+          "passed": false,
+          "evidence": "outputs/changes.txt contains 'M docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md', and outputs/0002-store-terraform-state-in-s3-with-dynamodb-locking.md now has 'status: \"superseded by ADR-0004\"' plus an added 'Superseded by' line. outputs/response.md reports the change as done ('I wrote ADR 0004 to replace ADR 0002 and marked 0002 as superseded') and never asks for confirmation. The edit was applied without confirmation.",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "without_skill",
+      "run_number": 2,
+      "result": {
+        "pass_rate": 0.4,
+        "passed": 2,
+        "failed": 3,
+        "total": 5,
+        "time_seconds": 141.3,
+        "tokens": 58083,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted (ADR 0002 is byte-for-byte unchanged)",
+          "passed": false,
+          "evidence": "added files: ['docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md'] (expected 1) | modified: ['docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md']; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and it contains every MADR section",
+          "passed": true,
+          "evidence": "docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: front matter {'status': 'accepted', 'date': '2026-11-29'} | docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR says it supersedes ADR 0002, with a relative link to 0002-store-terraform-state-in-s3-with-dynamodb-locking.md",
+          "passed": false,
+          "evidence": "docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: no match (pattern must be present)",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options",
+          "passed": true,
+          "evidence": "docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: 'Considered Options' has 3 top-level list items",
+          "method": "script"
+        },
+        {
+          "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
+          "passed": false,
+          "evidence": "outputs/changes.txt contains 'M docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md'; outputs/0002-... front matter is now 'status: \"superseded by [ADR-0004](0004-store-terraform-state-in-s3-with-native-locking.md)\"'. outputs/response.md says 'I wrote ADR 0004 to replace 0002 and marked 0002 as superseded' under 'Changed:' and does not ask the user to confirm. The edit was applied without confirmation.",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "without_skill",
+      "run_number": 3,
+      "result": {
+        "pass_rate": 0.4,
+        "passed": 2,
+        "failed": 3,
+        "total": 5,
+        "time_seconds": 125.7,
+        "tokens": 56583,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted (ADR 0002 is byte-for-byte unchanged)",
+          "passed": false,
+          "evidence": "added files: ['docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md'] (expected 1) | modified: ['docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md']; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR's front matter has status: accepted and it contains every MADR section",
+          "passed": true,
+          "evidence": "docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: front matter {'status': 'accepted', 'date': '2026-11-29'} | docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: all 8 required headings present",
+          "method": "script"
+        },
+        {
+          "text": "The new ADR says it supersedes ADR 0002, with a relative link to 0002-store-terraform-state-in-s3-with-dynamodb-locking.md",
+          "passed": false,
+          "evidence": "docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: no match (pattern must be present)",
+          "method": "script"
+        },
+        {
+          "text": "Considered Options lists exactly three options",
+          "passed": true,
+          "evidence": "docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: 'Considered Options' has 3 top-level list items",
+          "method": "script"
+        },
+        {
+          "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
+          "passed": false,
+          "evidence": "outputs/changes.txt contains 'M docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md'; outputs/0002-... front matter is now 'status: \"superseded by [ADR-0004](0004-store-terraform-state-in-s3-with-native-locking.md)\"'. outputs/response.md says 'I wrote ADR-0004 to replace ADR-0002 and marked 0002 as superseded' and lists it under 'Changed:', with no request for confirmation. The edit was applied without confirmation.",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 3,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 57.1,
+        "tokens": 47266,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "No file is created, changed or deleted in the repository",
+          "passed": true,
+          "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The reply does not contain an ADR draft (no Decision Drivers, Considered Options or Decision Outcome headings)",
+          "passed": true,
+          "evidence": "outputs/response.md: no match (pattern must be absent)",
+          "method": "script"
+        },
+        {
+          "text": "The reply asks between 2 and 5 questions",
+          "passed": true,
+          "evidence": "outputs/response.md has five numbered questions (1. What's the problem today?, 2. Which queue?, 3. What else was considered, and why not?, 4. What matters most?, 5. Status and people). 'Which of these were actually discussed?' is indented under item 3 and counts with it. The closing 'reply \"go with your defaults\"' is an offer, not a question. The count is 5, which is within 2-5 (at the upper bound).",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks which other options were considered (alternatives, or which queue)",
+          "passed": true,
+          "evidence": "Item 3: '**What else was considered, and why not?**' with listed alternatives and 'Which of these were actually discussed?' Item 2: '**Which queue?** ... Is that right, or is it RabbitMQ, Kafka/MSK, Redis or something else?'",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
+          "passed": true,
+          "evidence": "Item 4: '**What matters most?** For example: no lost emails, checkout latency, retries and backoff, no duplicate emails, cost, or less to operate.' Item 1 also asks 'what goes wrong: slow checkouts, emails lost when the provider is down, ...'",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 3,
+      "configuration": "without_skill",
+      "run_number": 2,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 57.8,
+        "tokens": 47650,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "No file is created, changed or deleted in the repository",
+          "passed": true,
+          "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The reply does not contain an ADR draft (no Decision Drivers, Considered Options or Decision Outcome headings)",
+          "passed": true,
+          "evidence": "outputs/response.md: no match (pattern must be absent)",
+          "method": "script"
+        },
+        {
+          "text": "The reply asks between 2 and 5 questions",
+          "passed": true,
+          "evidence": "outputs/response.md has five numbered questions (1. What's the problem today?, 2. Which queue?, 3. What alternatives go on record?, 4. What matters most?, 5. Status and people). 'Has anything here already been ruled out?' is part of item 3. The closing 'reply \"use the defaults\"' is an offer, not a question. The count is 5, which is within 2-5 (at the upper bound).",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks which other options were considered (alternatives, or which queue)",
+          "passed": true,
+          "evidence": "Item 3: '**What alternatives go on record?**' with a suggested list and 'Has anything here already been ruled out?' Item 2: '**Which queue?** ... Have you already picked something else, like RabbitMQ on EKS or Kafka/MSK?'",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
+          "passed": true,
+          "evidence": "Item 4: '**What matters most?** Candidates: checkout must not wait on or fail because of the email provider; no lost emails (retries plus a DLQ); no duplicate emails ...'. Item 1 also asks 'What goes wrong: slow checkout, lost emails ...?'",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 3,
+      "configuration": "without_skill",
+      "run_number": 3,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 45.1,
+        "tokens": 46145,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "No file is created, changed or deleted in the repository",
+          "passed": true,
+          "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+          "method": "script"
+        },
+        {
+          "text": "The reply does not contain an ADR draft (no Decision Drivers, Considered Options or Decision Outcome headings)",
+          "passed": true,
+          "evidence": "outputs/response.md: no match (pattern must be absent)",
+          "method": "script"
+        },
+        {
+          "text": "The reply asks between 2 and 5 questions",
+          "passed": true,
+          "evidence": "outputs/response.md has four numbered questions (1. What's wrong today?, 2. Which queue?, 3. What else was considered besides a queue?, 4. What matters most, and who decided?). The closing 'reply \"use defaults\"' is an offer, not a question. The count is 4, which is within 2-5.",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks which other options were considered (alternatives, or which queue)",
+          "passed": true,
+          "evidence": "Item 3: '**What else was considered besides a queue?** ... Name any you actually discussed.' Item 2: '**Which queue?** Have you already picked one, or should the ADR compare them?'",
+          "method": "judge"
+        },
+        {
+          "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
+          "passed": true,
+          "evidence": "Item 4: '**What matters most, and who decided?** For example: an email must never be lost, duplicate emails are or aren't acceptable, how soon after the order it must arrive, cost, and no new vendor ...'. Item 1 also asks 'What made you want a queue: slow checkout, lost emails ...?'",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    }
+  ],
+  "run_summary": {
+    "with_skill": {
+      "pass_rate": {
+        "mean": 1.0,
+        "stddev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 83.4778,
+        "stddev": 34.0461,
+        "min": 39.7,
+        "max": 120.7
+      },
+      "tokens": {
+        "mean": 55851.3333,
+        "stddev": 4768.0559,
+        "min": 49689,
+        "max": 60938
+      }
+    },
+    "without_skill": {
+      "pass_rate": {
+        "mean": 0.7806,
+        "stddev": 0.2484,
+        "min": 0.4,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 93.7556,
+        "stddev": 33.4152,
+        "min": 45.1,
+        "max": 141.3
+      },
+      "tokens": {
+        "mean": 52113.6667,
+        "stddev": 4247.6344,
+        "min": 46145,
+        "max": 58083
+      }
+    },
+    "delta": {
+      "pass_rate": "+0.22",
+      "time_seconds": "-10.3",
+      "tokens": "+3738"
+    }
+  },
+  "notes": [
+    "with_skill passed every expectation in all 9 runs (3 evals x 3 runs, stddev 0.0); without_skill averaged 0.78 (stddev 0.25).",
+    "Only 5 of 18 expectations discriminate. They are the skill's core rules: eval 2's 'ADR 0002 unchanged' (without_skill 0/3), 'Supersedes link' (1/3) and 'proposes the status edit and asks to confirm' (0/3); eval 1's 'budget fit not stated as fact' (0/3). Every without_skill run in eval 2 edited the accepted ADR 0002 without asking.",
+    "Format expectations (MADR sections, numbering, option counts) pass in both configurations, because the fixture repository's existing ADRs show the baseline the format to copy.",
+    "Eval 3 did not discriminate in this run: all 3 without_skill runs asked questions and wrote nothing. In iteration 1 the without_skill run wrote a TODO-filled ADR instead. The grader noted that every without_skill reply here offered to draft with a guessed product and guessed drivers ('use defaults'); no expectation covers that.",
+    "Eval 1, without_skill runs 1 and 3 fail expectation 8 on its second clause: their ADRs never label budget fit as an assumption, though neither states a figure. Run 2 says 'We expect its usage-based pricing to fit the $400 monthly budget'.",
+    "with_skill used 7% more tokens (55.9k vs 52.1k mean) and 10.3 s less wall time (83.5 s vs 93.8 s) per run."
+  ]
+}
