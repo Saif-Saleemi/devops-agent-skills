@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Check skills and plugin manifests against the Agent Skills spec and repo rules.
+
+For every skills/<name>/ folder (skill-creator's *-workspace folders are
+skipped):
+
+- SKILL.md exists and starts with YAML front matter in simple
+  `key: value` form;
+- the front matter uses only the keys this repo allows, a subset of the
+  spec: name, description, license and compatibility;
+- name is 1-64 characters of a-z, 0-9 and single hyphens, does not start
+  or end with a hyphen, and matches the folder name;
+- description is 1-1024 characters with no angle brackets;
+- license is MIT, the repository's licence;
+- compatibility, if present, is at most 500 characters;
+- the body after the front matter is under 500 lines;
+- every relative link in SKILL.md points to a file inside the skill
+  folder, so the folder still works when copied on its own.
+
+It also checks .claude-plugin/plugin.json and marketplace.json: both parse,
+the single marketplace entry has source "./" and the plugin's name, the
+version is semver and lives only in plugin.json, and the entry does not set
+`skills` (which would stop the default skills/ scan).
+
+`skills-ref validate` and `claude plugin validate --strict` remain the
+reference validators; this script adds the repo rules and runs anywhere
+with Python 3. Exit status: 0 when there are no errors, 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote
+
+from common import REPO_ROOT, Report, load_json
+
+ALLOWED_KEYS = ("name", "description", "license", "compatibility")
+SPEC_ONLY_KEYS = frozenset({"allowed-tools", "metadata"})
+NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):(?:\s+(.*))?$")
+BLOCK_RE = re.compile(r"^[>|][+-]?$")
+MARKETPLACE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+SEMVER_RE = re.compile(
+    r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+    r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$"
+)
+LINK_RE = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+INLINE_CODE_RE = re.compile(r"(`+).+?\1")
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
+SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+MAX_NAME = 64
+MAX_DESCRIPTION = 1024
+MAX_COMPATIBILITY = 500
+MAX_BODY_LINES = 500
+
+
+class FrontMatterError(ValueError):
+    """Front matter that this checker cannot read safely."""
+
+
+def _scalar(raw: str, line_no: int) -> str:
+    """Parse a single-line YAML scalar: plain, 'single' or "double" quoted."""
+    if raw.startswith('"'):
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise FrontMatterError(f"line {line_no}: bad double-quoted string") from exc
+        if not isinstance(value, str):
+            raise FrontMatterError(f"line {line_no}: expected a string")
+        return value
+    if raw.startswith("'"):
+        if len(raw) < 2 or not raw.endswith("'"):
+            raise FrontMatterError(f"line {line_no}: unterminated single-quoted string")
+        return raw[1:-1].replace("''", "'")
+    if ": " in raw or " #" in raw or raw.startswith(("[", "{", "&", "*", "!", "|", ">", "@", "`")):
+        raise FrontMatterError(
+            f"line {line_no}: value needs quotes (it contains ': ', ' #' "
+            "or starts with a YAML indicator)"
+        )
+    return raw.strip()
+
+
+def parse_front_matter(text: str) -> tuple[dict[str, Any], list[str]]:
+    """Split SKILL.md into (front matter, body lines).
+
+    Supports the YAML subset skills need: `key: value` lines with plain or
+    quoted scalars, `>`/`|` block scalars, and one level of nested mapping
+    (as used by `metadata`). Anything else raises FrontMatterError, because
+    a mis-parsed description is worse than a clear error.
+    """
+    lines = text.splitlines()
+    if not lines or lines[0].rstrip() != "---":
+        raise FrontMatterError("SKILL.md must start with '---' front matter")
+    end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), None)
+    if end is None:
+        raise FrontMatterError("front matter has no closing '---'")
+
+    data: dict[str, Any] = {}
+    index = 1
+    while index < end:
+        line = lines[index]
+        line_no = index + 1
+        if not line.strip() or line.lstrip().startswith("#"):
+            index += 1
+            continue
+        match = KEY_RE.match(line)
+        if not match:
+            raise FrontMatterError(f"line {line_no}: expected 'key: value'")
+        key, raw = match.group(1), (match.group(2) or "").rstrip()
+        if key in data:
+            raise FrontMatterError(f"line {line_no}: duplicate key {key!r}")
+        index += 1
+        if BLOCK_RE.match(raw):
+            block: list[str] = []
+            while index < end and (not lines[index].strip() or lines[index][0] in " \t"):
+                block.append(lines[index].strip())
+                index += 1
+            joiner = " " if raw.startswith(">") else "\n"
+            data[key] = joiner.join(block).strip()
+        elif raw == "":
+            mapping: dict[str, str] = {}
+            while index < end and lines[index][:1] in (" ", "\t") and lines[index].strip():
+                nested = KEY_RE.match(lines[index].strip())
+                if not nested or nested.group(2) is None:
+                    raise FrontMatterError(f"line {index + 1}: expected nested 'key: value'")
+                mapping[nested.group(1)] = _scalar(nested.group(2).rstrip(), index + 1)
+                index += 1
+            data[key] = mapping
+        else:
+            data[key] = _scalar(raw, line_no)
+    return data, lines[end + 1 :]
+
+
+def relative_links(body: list[str]) -> list[str]:
+    """Link targets outside code that point at local files."""
+    targets: list[str] = []
+    in_fence = False
+    for line in body:
+        if FENCE_RE.match(line):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        for target in LINK_RE.findall(INLINE_CODE_RE.sub("", line)):
+            if target.startswith("#") or SCHEME_RE.match(target):
+                continue
+            targets.append(target)
+    return targets
+
+
+def check_skill(skill_dir: Path, report: Report) -> None:
+    skill_md = skill_dir / "SKILL.md"
+    if not skill_md.is_file():
+        report.error(skill_dir, "SKILL.md is missing")
+        return
+    try:
+        front, body = parse_front_matter(skill_md.read_text(encoding="utf-8"))
+    except (FrontMatterError, UnicodeDecodeError) as exc:
+        report.error(skill_md, str(exc))
+        return
+
+    for key in sorted(set(front) - set(ALLOWED_KEYS)):
+        if key in SPEC_ONLY_KEYS:
+            report.error(skill_md, f"{key!r} is allowed by the spec but not used in this repo")
+        else:
+            report.error(skill_md, f"{key!r} is not an Agent Skills frontmatter key")
+
+    name = front.get("name")
+    if not isinstance(name, str) or not name:
+        report.error(skill_md, "name is required")
+    else:
+        if len(name) > MAX_NAME:
+            report.error(skill_md, f"name is longer than {MAX_NAME} characters")
+        if not NAME_RE.match(name):
+            report.error(
+                skill_md,
+                "name must be lowercase a-z, 0-9 and single hyphens, "
+                "with no leading or trailing hyphen",
+            )
+        if name != skill_dir.name:
+            report.error(skill_md, f"name {name!r} must match the folder {skill_dir.name!r}")
+
+    description = front.get("description")
+    if not isinstance(description, str) or not description.strip():
+        report.error(skill_md, "description is required")
+    else:
+        if len(description) > MAX_DESCRIPTION:
+            report.error(
+                skill_md,
+                f"description is {len(description)} characters, limit is {MAX_DESCRIPTION}",
+            )
+        if "<" in description or ">" in description:
+            report.error(skill_md, "description must not contain angle brackets")
+
+    if front.get("license") != "MIT":
+        report.error(skill_md, "license must be MIT, the repository licence")
+
+    compatibility = front.get("compatibility")
+    if compatibility is not None and (
+        not isinstance(compatibility, str)
+        or not 1 <= len(compatibility) <= MAX_COMPATIBILITY
+    ):
+        report.error(skill_md, f"compatibility must be 1-{MAX_COMPATIBILITY} characters")
+
+    if len(body) >= MAX_BODY_LINES:
+        report.error(skill_md, f"body is {len(body)} lines, keep it under {MAX_BODY_LINES}")
+
+    root = skill_dir.resolve()
+    for target in relative_links(body):
+        path_part = unquote(target.split("#", 1)[0].split("?", 1)[0])
+        if not path_part:
+            continue
+        resolved = (skill_dir / path_part).resolve()
+        if not resolved.is_relative_to(root):
+            report.error(skill_md, f"link {target!r} leaves the skill folder")
+        elif not resolved.exists():
+            report.error(skill_md, f"link {target!r} points to a missing file")
+
+
+def _load_manifest(path: Path, report: Report) -> dict[str, Any] | None:
+    if not path.is_file():
+        report.error(path, "file is missing")
+        return None
+    try:
+        data = load_json(path)
+    except ValueError as exc:
+        report.error(path, str(exc))
+        return None
+    if not isinstance(data, dict):
+        report.error(path, "top level must be an object")
+        return None
+    return data
+
+
+def check_plugin(root: Path, report: Report) -> None:
+    plugin_path = root / ".claude-plugin" / "plugin.json"
+    market_path = root / ".claude-plugin" / "marketplace.json"
+    plugin = _load_manifest(plugin_path, report)
+    market = _load_manifest(market_path, report)
+
+    plugin_name = None
+    if plugin is not None:
+        plugin_name = plugin.get("name")
+        if not isinstance(plugin_name, str) or not NAME_RE.match(plugin_name):
+            report.error(plugin_path, "name must be kebab-case")
+        version = plugin.get("version")
+        if not isinstance(version, str) or not SEMVER_RE.match(version):
+            report.error(plugin_path, "version must be semver, such as 0.1.0")
+        author = plugin.get("author")
+        if not isinstance(author, dict) or not author.get("name"):
+            report.error(plugin_path, "author.name is required")
+        if plugin.get("license") != "MIT":
+            report.error(plugin_path, "license must be MIT")
+
+    if market is None:
+        return
+    name = market.get("name")
+    if not isinstance(name, str) or not MARKETPLACE_NAME_RE.match(name) or ".." in name:
+        report.error(market_path, "name must use letters, digits, '.', '_' and '-'")
+    owner = market.get("owner")
+    if not isinstance(owner, dict) or not owner.get("name"):
+        report.error(market_path, "owner.name is required")
+    entries = market.get("plugins")
+    if not isinstance(entries, list) or len(entries) != 1 or not isinstance(entries[0], dict):
+        report.error(market_path, "plugins must hold exactly one entry, this repo's plugin")
+        return
+    entry = entries[0]
+    if entry.get("source") != "./":
+        report.error(market_path, "the entry's source must be './' (the repository root)")
+    if plugin_name is not None and entry.get("name") != plugin_name:
+        report.error(market_path, f"the entry's name must equal plugin.json's {plugin_name!r}")
+    if "version" in entry:
+        report.error(market_path, "set version only in plugin.json")
+    if "skills" in entry:
+        report.error(market_path, "do not set skills: it replaces the default skills/ scan")
+
+
+def skill_dirs(root: Path) -> list[Path]:
+    skills = root / "skills"
+    if not skills.is_dir():
+        return []
+    return sorted(
+        p for p in skills.iterdir() if p.is_dir() and not p.name.endswith("-workspace")
+    )
+
+
+def run_checks(root: Path) -> tuple[Report, int]:
+    report = Report(root)
+    dirs = skill_dirs(root)
+    if not dirs:
+        report.error(root / "skills", "no skills found")
+    for skill_dir in dirs:
+        check_skill(skill_dir, report)
+    check_plugin(root, report)
+    return report, len(dirs)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    parser.add_argument(
+        "--root", type=Path, default=REPO_ROOT, help="repository root (default: this repo)"
+    )
+    args = parser.parse_args(argv)
+    report, count = run_checks(args.root.resolve())
+    report.print(github=os.environ.get("GITHUB_ACTIONS") == "true")
+    print(f"check_skills: {count} skill(s), {len(report.errors)} error(s)")
+    return 1 if report.errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
