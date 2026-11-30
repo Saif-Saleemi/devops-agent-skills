@@ -36,7 +36,6 @@ import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -227,6 +226,37 @@ def ignore_comments(scope: list[str], cwd: Path) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------- running
 
 
+def find_tool(name: str, cwd: Path) -> str | None:
+    """The executable `name` from an absolute PATH entry outside the reviewed
+    repository, or None.
+
+    shutil.which() is not used because on Windows it looks in the current
+    directory first, so a `zizmor.cmd` planted in the repository under review
+    would run. Relative PATH entries and entries inside `cwd` are skipped.
+    """
+    repo = cwd.resolve()
+    exts = [""]
+    if sys.platform == "win32":
+        pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD"
+        exts += [ext for ext in pathext.split(os.pathsep) if ext]
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry or not os.path.isabs(entry):
+            continue
+        try:
+            directory = Path(entry).resolve()
+            if directory == repo or repo in directory.parents:
+                continue
+            for ext in exts:
+                candidate = directory / f"{name}{ext}"
+                if candidate.is_file() and os.access(candidate, os.X_OK):
+                    return str(candidate)
+        except OSError:
+            # An entry we may not read (for example a Windows folder on WSL)
+            # cannot hold the tool for us; shutil.which() skips it too.
+            continue
+    return None
+
+
 def scanner_env() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k not in TOKEN_VARIABLES}
     env["ZIZMOR_OFFLINE"] = "1"
@@ -281,6 +311,7 @@ def zizmor_command(paths: list[str]) -> list[str]:
         "--no-progress",
         "--color=never",
         "--collect=workflows,actions",
+        "--",  # a path such as "-x" is a path, never an option
         *paths,
     ]
 
@@ -291,7 +322,9 @@ def actionlint_command(workflows: list[str], shellcheck: bool, pyflakes: bool) -
         cmd.append("-shellcheck=")
     if not pyflakes:
         cmd.append("-pyflakes=")
-    return [*cmd, *workflows]
+    # "--" ends the options: a reviewed repository could otherwise name a
+    # folder "-shellcheck=evil" and make actionlint run a file it ships.
+    return [*cmd, "--", *workflows]
 
 
 def completed_files(stderr: str, cwd: Path) -> set[str]:
@@ -304,7 +337,7 @@ def completed_files(stderr: str, cwd: Path) -> set[str]:
 
 
 def run_zizmor(paths: list[str], scope: list[str], cwd: Path) -> tuple[dict[str, Any], list[Any]]:
-    exe = shutil.which("zizmor")
+    exe = find_tool("zizmor", cwd)
     if exe is None:
         return _status("not installed"), []
     cmd = zizmor_command(paths)
@@ -333,12 +366,12 @@ def run_zizmor(paths: list[str], scope: list[str], cwd: Path) -> tuple[dict[str,
 
 
 def run_actionlint(scope: list[str], cwd: Path, external: bool) -> tuple[dict[str, Any], list[Any]]:
-    exe = shutil.which("actionlint")
+    exe = find_tool("actionlint", cwd)
     if exe is None:
         return _status("not installed"), []
     workflows = [f for f in scope if is_workflow(Path(f))]
-    shellcheck = external and shutil.which("shellcheck") is not None
-    pyflakes = external and shutil.which("pyflakes") is not None
+    shellcheck = external and find_tool("shellcheck", cwd) is not None
+    pyflakes = external and find_tool("pyflakes", cwd) is not None
     linters = {"shellcheck": shellcheck, "pyflakes": pyflakes}
     cmd = actionlint_command(workflows, shellcheck, pyflakes)
     version = tool_version(exe, "-version", cwd)

@@ -88,7 +88,7 @@ def live_run(fixture: Path) -> tuple[dict[str, str], list[Any], list[Any], list[
             "actionlint": (run_scanners.actionlint_command(workflows, False, False), "-version", (0, 1)),
         }
         for tool, (cmd, version_flag, ok_codes) in commands.items():
-            exe = shutil.which(tool)
+            exe = run_scanners.find_tool(tool, repo)
             if exe is None:
                 problems.append(f"{tool} is not installed; --live and --update need it")
                 continue

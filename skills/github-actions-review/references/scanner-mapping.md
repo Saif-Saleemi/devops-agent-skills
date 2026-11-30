@@ -16,9 +16,9 @@ It prints JSON and changes nothing. It runs only these fixed forms:
 
 ```text
 zizmor --offline --no-config --no-ignores --persona=auditor --format=json-v1
-       --no-exit-codes --no-progress --color=never --collect=workflows,actions PATH...
+       --no-exit-codes --no-progress --color=never --collect=workflows,actions -- PATH...
 actionlint -format '{{json .}}' -no-color -config-file /dev/null
-           [-shellcheck=] [-pyflakes=] WORKFLOW_FILE...
+           [-shellcheck=] [-pyflakes=] -- WORKFLOW_FILE...
 ```
 
 - **Offline, no token.** `GH_TOKEN`, `GITHUB_TOKEN` and
@@ -35,6 +35,9 @@ actionlint -format '{{json .}}' -no-color -config-file /dev/null
   pedantic or auditor persona shows are dropped and counted in `dropped`,
   except for `excessive-permissions`, `self-hosted-runner` and
   `unpinned-images`, which belong in the catalogue.
+- **Found on PATH only.** Each tool is looked up in absolute PATH entries
+  outside the reviewed repository, never in the repository itself, and the
+  file list follows `--`, so a file or folder name cannot become an option.
 - **Not installed.** A missing tool has status `not installed`. Never
   install one, and never run a scanner yourself in another form, especially
   not with `--fix`, `-init-config` or a token.

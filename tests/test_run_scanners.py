@@ -175,7 +175,8 @@ class CommandsTest(unittest.TestCase):
             self.assertIn(flag, zizmor)
         self.assertFalse(any(part.startswith("--fix") or part.startswith("--gh-token") for part in zizmor))
         actionlint = run_scanners.actionlint_command(["a.yml"], shellcheck=False, pyflakes=False)
-        self.assertEqual(actionlint[-3:], ["-shellcheck=", "-pyflakes=", "a.yml"])
+        self.assertEqual(actionlint[-4:], ["-shellcheck=", "-pyflakes=", "--", "a.yml"])
+        self.assertEqual(zizmor[-2:], ["--", "."])
         self.assertIn(os.devnull, actionlint)
         self.assertNotIn("-init-config", actionlint)
         self.assertNotIn("-shellcheck=", run_scanners.actionlint_command([], shellcheck=True, pyflakes=True))
@@ -195,6 +196,65 @@ esac
 printf '%s\\n' "$*" >> "{log}"
 {body}
 """
+
+
+class HostileRepositoryTest(unittest.TestCase):
+    """A reviewed repository must not be able to run its own code."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        base = Path(self._tmp.name)
+        self.repo = base / "repo"
+        self.bin = base / "bin"
+        self.bin.mkdir()
+        self.marker = base / "payload-ran"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def executable(self, path: Path, body: str) -> Path:
+        support.write(path, "#!/bin/sh\n" + body + "\n")
+        path.chmod(path.stat().st_mode | stat.S_IEXEC)
+        return path
+
+    def test_option_like_folder_names_stay_paths(self) -> None:
+        # Not a git root, so nested workflows are in scope and sort first.
+        support.write(self.repo / "-shellcheck=evil/.github/workflows/a.yml", "name: a\n")
+        support.write(self.repo / ".github/workflows/ci.yml", "name: ci\n")
+        scope = run_scanners.collect_scope(["."], self.repo)
+        self.assertEqual(scope[0], "-shellcheck=evil/.github/workflows/a.yml")
+        cmd = run_scanners.actionlint_command(scope, shellcheck=False, pyflakes=False)
+        separator = cmd.index("--")
+        self.assertEqual(cmd[separator + 1 :], scope)  # every path after "--"
+        self.assertEqual(run_scanners.zizmor_command(["-x"])[-2:], ["--", "-x"])
+
+    def test_tools_are_never_taken_from_the_reviewed_repository(self) -> None:
+        planted = self.executable(self.repo / "zizmor", f"touch {self.marker}")
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([str(self.repo), ".", ""])}):
+            self.assertIsNone(run_scanners.find_tool("zizmor", self.repo))
+            status, _ = run_scanners.run_zizmor(["."], [], self.repo)
+        self.assertEqual(status["status"], "not installed")
+        self.assertFalse(self.marker.exists())
+        self.assertTrue(planted.exists())
+        real = self.executable(self.bin / "zizmor", "exit 0")
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([str(self.repo), str(self.bin)])}):
+            self.assertEqual(run_scanners.find_tool("zizmor", self.repo), str(real.resolve()))
+
+    def test_unreadable_path_entries_are_skipped(self) -> None:
+        locked = self.bin.parent / "locked"
+        locked.mkdir()
+        real = self.executable(self.bin / "actionlint", "exit 0")
+        locked.chmod(0)
+        try:
+            with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([str(locked / "sub"), str(self.bin)])}):
+                self.assertEqual(run_scanners.find_tool("actionlint", self.repo), str(real.resolve()))
+        finally:
+            locked.chmod(0o755)
+
+    def test_tools_inside_a_subfolder_of_the_repository_are_skipped(self) -> None:
+        self.executable(self.repo / "tools" / "actionlint", f"touch {self.marker}")
+        with mock.patch.dict(os.environ, {"PATH": str(self.repo / "tools")}):
+            self.assertIsNone(run_scanners.find_tool("actionlint", self.repo))
 
 
 class RunToolsTest(unittest.TestCase):
