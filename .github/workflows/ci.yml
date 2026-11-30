@@ -140,9 +140,11 @@ jobs:
           echo "${workdir}/bin" >> "${GITHUB_PATH}"
 
       # shellcheck and pyflakes are turned off so CI matches local runs,
-      # where they are not installed.
+      # where they are not installed. With no file arguments actionlint
+      # lints every .yml and .yaml file in this repository's own
+      # .github/workflows (not the eval fixtures, which sit deeper).
       - name: Lint our workflows with actionlint
-        run: actionlint -shellcheck= -pyflakes= .github/workflows/*.yml
+        run: actionlint -shellcheck= -pyflakes=
 
       # Offline only: no online audits and no token.
       - name: Audit our workflows with zizmor
