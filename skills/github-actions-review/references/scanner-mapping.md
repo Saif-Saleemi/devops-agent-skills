@@ -36,9 +36,11 @@ actionlint -format '{{json .}}' -no-color -config-file /dev/null
   except for `excessive-permissions`, `self-hosted-runner` and
   `unpinned-images`, which belong in the catalogue.
 - **Found on PATH only.** Each tool, including shellcheck and pyflakes,
-  is looked up in absolute PATH entries outside the project under review
-  (its git repository, or else the folder that holds `.github`), never
-  inside it. actionlint gets the absolute paths of shellcheck and
+  is looked up in absolute PATH entries outside the tree under review,
+  never inside it. That tree is the current folder (unless it is the home
+  folder or above it) and, for each path reviewed, its outermost git
+  repository, or else the folder that holds `.github`, with and without
+  symlinks resolved. Run the script from the root of the repository. actionlint gets the absolute paths of shellcheck and
   pyflakes, and every file list follows `--`, so a file or folder name in
   the reviewed repository cannot become an option.
 - **Not installed.** A missing tool has status `not installed`. Never

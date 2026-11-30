@@ -278,7 +278,8 @@ class HostileRepositoryTest(unittest.TestCase):
         real = self.executable(self.bin / "zizmor", "exit 0")
         project = self.bin.parent / "project"
         project.mkdir()
-        roots = run_scanners.review_roots(["project"], self.bin.parent)
+        with mock.patch.object(Path, "home", return_value=self.bin.parent):
+            roots = run_scanners.review_roots(["project"], self.bin.parent)
         with mock.patch.dict(os.environ, {"PATH": str(self.bin)}):
             self.assertEqual(run_scanners.find_tool("zizmor", roots), str(real.resolve()))
 
@@ -299,6 +300,45 @@ class HostileRepositoryTest(unittest.TestCase):
                     status, _ = run_scanners.run_zizmor([".github/workflows/ci.yml"], [".github/workflows/ci.yml"], self.repo)
                 self.assertEqual(status["status"], "not installed")
                 self.assertFalse(self.marker.exists())
+
+    def test_a_symlink_chosen_by_the_repository_does_not_move_the_root(self) -> None:
+        # .github/workflows/ci.yml links to a file outside the repository;
+        # the repository itself must stay protected.
+        (self.repo / ".git").mkdir(parents=True)
+        outside = self.bin.parent / "elsewhere" / "file.yml"
+        support.write(outside, "name: x\n")
+        (self.repo / ".github/workflows").mkdir(parents=True)
+        (self.repo / ".github/workflows/ci.yml").symlink_to(outside)
+        self.executable(self.repo / "node_modules/.bin/zizmor", f"touch {self.marker}")
+        base = self.bin.parent
+        with mock.patch.object(Path, "home", return_value=base), \
+                mock.patch.dict(os.environ, {"PATH": str(self.repo / "node_modules/.bin")}):
+            self.assertIn(self.repo.resolve(), run_scanners.review_roots(["repo/.github/workflows/ci.yml"], base))
+            status, _ = run_scanners.run_zizmor(["repo/.github/workflows/ci.yml"], [], base)
+        self.assertEqual(status["status"], "not installed")
+        self.assertFalse(self.marker.exists())
+
+    def test_the_outermost_repository_is_the_root(self) -> None:
+        # A submodule (or a planted .git folder) at .github must not shrink it.
+        (self.repo / ".git").mkdir(parents=True)
+        (self.repo / ".github/.git").mkdir(parents=True)
+        support.write(self.repo / ".github/workflows/ci.yml", "name: ci\n")
+        base = self.bin.parent
+        with mock.patch.object(Path, "home", return_value=base):
+            roots = run_scanners.review_roots(["repo/.github/workflows/ci.yml"], base)
+        self.assertEqual(roots, [self.repo.resolve()])
+
+    def test_a_tree_without_git_is_protected_from_its_root(self) -> None:
+        # An archive download: no .git. Reviewing a subfolder from the root
+        # (as the skill does) still protects the whole tree.
+        support.write(self.repo / "actions/setup/action.yml", "name: setup\n")
+        self.executable(self.repo / "node_modules/.bin/zizmor", f"touch {self.marker}")
+        with mock.patch.dict(os.environ, {"PATH": str(self.repo / "node_modules/.bin")}):
+            for path in ("actions/setup", "does/not/exist", "actions/setup/action.yml"):
+                with self.subTest(path=path):
+                    status, _ = run_scanners.run_zizmor([path], [], self.repo)
+                    self.assertEqual(status["status"], "not installed")
+        self.assertFalse(self.marker.exists())
 
     def test_a_dotfiles_repository_in_the_home_folder_does_not_hide_tools(self) -> None:
         home = self.bin.parent / "home"

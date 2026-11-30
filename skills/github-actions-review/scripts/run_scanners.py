@@ -224,29 +224,50 @@ def ignore_comments(scope: list[str], cwd: Path) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------- running
 
 
-def _project_root(folder: Path) -> Path:
-    """The root of the project that `folder` belongs to: the nearest
-    enclosing git repository (other than the home folder, which may hold a
-    dotfiles repository), else the folder that holds a `.github` folder on
-    the way up, else `folder` itself."""
-    home = Path.home().resolve()
-    for candidate in (folder, *folder.parents):
-        if candidate != home and (candidate / ".git").exists():
-            return candidate
-    for candidate in (folder, *folder.parents):
-        if candidate.name == ".github":
-            return candidate.parent
+def _home_and_above() -> set[Path]:
+    """The home folder and its ancestors, spelt with and without symlinks
+    resolved. They are never a project root: a dotfiles repository at home
+    must not hide every tool installed under it."""
+    found: set[Path] = set()
+    for home in {Path.home(), Path.home().resolve()}:
+        found |= {home, *home.parents}
+    return found
+
+
+def _project_root(folder: Path, outside: set[Path]) -> Path:
+    """The root of the project that `folder` belongs to: the outermost git
+    repository around it (so a submodule or a planted `.git` folder cannot
+    shrink it), else the folder that holds the outermost `.github`, else
+    `folder` itself. Folders in `outside` are never a root."""
+    candidates = [c for c in (folder, *folder.parents) if c not in outside]
+    repos = [c for c in candidates if (c / ".git").exists()]
+    if repos:
+        return repos[-1]
+    dot_github = [c for c in candidates if c.name == ".github"]
+    if dot_github:
+        return dot_github[-1].parent
     return folder
 
 
 def review_roots(paths: list[str], cwd: Path) -> list[Path]:
-    """The trees under review, which tools are never taken from: for each
-    path argument, the whole project it belongs to, so reviewing a single
-    file still protects the rest of its repository."""
+    """The trees under review, which tools are never taken from.
+
+    - The current folder, unless it is the home folder or above it: the
+      skill runs from the root of the tree under review, which may have no
+      `.git` (an archive download, for example).
+    - For each path argument, the project it belongs to, both as written
+      and with symlinks resolved, so neither a single file nor a symlink
+      chosen by the repository can narrow the protection.
+    """
+    outside = _home_and_above()
     roots: set[Path] = set()
+    if cwd.resolve() not in outside:
+        roots.add(cwd.resolve())
     for raw in paths:
-        base = (Path(raw) if Path(raw).is_absolute() else cwd / raw).resolve()
-        roots.add(_project_root(base if base.is_dir() else base.parent))
+        given = Path(os.path.abspath(cwd / raw))  # symlinks not followed
+        for base in (given, given.resolve()):
+            folder = base if base.is_dir() else base.parent
+            roots.add(_project_root(folder, outside).resolve())
     return sorted(roots)
 
 
