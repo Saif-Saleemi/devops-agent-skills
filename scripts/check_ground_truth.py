@@ -182,7 +182,7 @@ def check(root: Path, live: bool, update: bool) -> Report:
                 report.error(fixture, problem)
             if problems:
                 continue
-            mismatched = [t for t, v in versions.items() if expected_versions.get(t) != v]
+            mismatched = [tool for tool, version in versions.items() if expected_versions.get(tool) != version]
             for tool in mismatched:
                 report.error(path, f"{tool} {versions[tool]} is installed; the ground truth is for {expected_versions.get(tool)}")
             if mismatched:

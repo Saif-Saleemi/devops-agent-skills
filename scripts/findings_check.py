@@ -205,11 +205,14 @@ def validate_planted(data: object, root: Path) -> list[str]:
         problems.append("severity_order must be a non-empty list of unique strings, most severe first")
         order = []
     labels = data["labels"]
+    tools: set[str] | None = None  # every tool a label names; None if labels is invalid
     if not isinstance(labels, dict) or not labels or not all(
         isinstance(k, str) and k == k.lower() and isinstance(v, list) and all(isinstance(t, str) for t in v)
         for k, v in labels.items()
     ):
         problems.append("labels must map lower-case label text to a list of tool names")
+    else:
+        tools = {tool for v in labels.values() for tool in v}
     verdicts = data["verdicts"]
     if not isinstance(verdicts, list) or not verdicts or not all(isinstance(v, str) and v for v in verdicts):
         problems.append("verdicts must be a non-empty list of strings")
@@ -218,7 +221,6 @@ def validate_planted(data: object, root: Path) -> list[str]:
     fixtures = data["fixtures"]
     if not isinstance(fixtures, dict) or not fixtures:
         return problems + ["fixtures must be a non-empty object keyed by fixture folder"]
-    tools = {tool for v in labels.values() for tool in v} if isinstance(labels, dict) else set()
     for fixture, entry in fixtures.items():
         if not isinstance(fixture, str) or posixpath.normpath(fixture) != fixture or fixture.startswith(("/", "..")):
             problems.append(f"fixtures[{fixture!r}]: key must be a canonical repo-relative path (no ./, trailing / or ..)")
@@ -252,7 +254,7 @@ def _rule_problems(rules: object, verdicts: list[str], order: list[str]) -> list
 
 
 def _fixture_problems(
-    root: Path, fixture: str, entry: object, known: list[str], order: list[str], tools: set[str]
+    root: Path, fixture: str, entry: object, known: list[str], order: list[str], tools: set[str] | None
 ) -> list[str]:
     if not (root / fixture).is_dir():
         return ["fixture folder does not exist"]
@@ -295,7 +297,7 @@ def _fixture_problems(
             isinstance(t, str) and isinstance(r, list) and all(isinstance(x, str) for x in r) for t, r in scanners.items()
         ):
             problems.append(f"{where}: scanners must map tool names to lists of rule names")
-        elif set(scanners) - tools:
+        elif tools is not None and set(scanners) - tools:
             problems.append(f"{where}: scanners names tools {sorted(set(scanners) - tools)} that no label mentions")
     for n, control in enumerate(controls):
         where = f"controls[{n}]"
@@ -344,9 +346,9 @@ def check_problems(check: dict[str, Any], planted: dict[str, Any], fixture: str 
             problems.append(f"issues_found names unknown issues {unknown}")
     if metric == "verdict" and check["verdict"] not in planted["verdicts"]:
         problems.append(f"verdict must be one of {planted['verdicts']}")
-    if metric == "labels" and check["scanners"] and "ground_truth" not in entry:
-        problems.append("labels with scanners needs the fixture's ground_truth")
     if metric == "labels":
+        if check["scanners"] and "ground_truth" not in entry:
+            problems.append("labels with scanners needs the fixture's ground_truth")
         tools = {tool for v in planted["labels"].values() for tool in v}
         unknown_tools = sorted(set(check["scanners"]) - tools)
         if unknown_tools:
@@ -489,19 +491,23 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
     if scanners:
         for issue in entry["issues"]:
             flagged = {t for t, rules in issue.get("scanners", {}).items() if rules and t in scanners}
-            flaggable += bool(flagged)
+            if not flagged:
+                continue
+            flaggable += 1
             hit = _hits(issue, rows)
-            if not flagged or not hit:
+            if not hit:
                 continue
             eligible += 1
             if any(flagged & set(labels.get(r.label, [])) for r in hit):
                 covered += 1
-    if flaggable and not eligible:
+    if eligible:
+        rate = covered / eligible
+    elif flaggable:
         # The scanners flagged planted issues but the reply found none of
         # them: there is nothing to grade, which must not count as a pass.
         rate = 0.0
     else:
-        rate = covered / eligible if eligible else 1.0
+        rate = 1.0
     needed = float(check.get("min", 0.9))
     evidence = (
         f"{len(wrong)} label claim(s) not backed by a scanner that ran: {wrong[:6] or 'none'}; "

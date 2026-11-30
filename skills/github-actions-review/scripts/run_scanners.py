@@ -451,10 +451,12 @@ def _obj(value: object) -> dict[str, Any]:
 
 def _primary_location(finding: dict[str, Any]) -> dict[str, Any] | None:
     raw_locations = finding.get("locations")
-    locations = [loc for loc in raw_locations if isinstance(loc, dict)] if isinstance(raw_locations, list) else []
+    if not isinstance(raw_locations, list):
+        return None
+    locations = [loc for loc in raw_locations if isinstance(loc, dict)]
     primary = [loc for loc in locations if _obj(loc.get("symbolic")).get("kind") == "Primary"]
-    chosen = (primary or locations)[:1]
-    return chosen[0] if chosen else None
+    candidates = primary or locations
+    return candidates[0] if candidates else None
 
 
 def normalise_zizmor(raw: list[Any], cwd: Path) -> tuple[list[dict[str, Any]], dict[str, int], int]:
@@ -473,11 +475,11 @@ def normalise_zizmor(raw: list[Any], cwd: Path) -> tuple[list[dict[str, Any]], d
         if persona != "Regular" and rule not in KEEP_BEYOND_REGULAR:
             dropped[rule] = dropped.get(rule, 0) + 1
             continue
-        location = _primary_location(item)
-        symbolic = _obj(location.get("symbolic")) if location else {}
+        location = _obj(_primary_location(item))
+        symbolic = _obj(location.get("symbolic"))
         local = _obj(_obj(symbolic.get("key")).get("Local"))
         path = local.get("verbatim_path") or local.get("given_path")
-        if location is None or not isinstance(path, str):
+        if not isinstance(path, str):  # no location, or one without a file
             unparsed += 1
             continue
         concrete = _obj(_obj(location.get("concrete")).get("location"))

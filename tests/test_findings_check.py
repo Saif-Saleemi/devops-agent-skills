@@ -277,6 +277,13 @@ class ValidatePlantedTest(FindingsTestCase):
         doc["fixtures"][FIXTURE]["issues"][0]["file"] = "./ci.yml"
         self.assertTrue(any("not a file in the fixture" in p for p in self.problems(doc)))
 
+    def test_invalid_labels_are_reported_not_used(self) -> None:
+        for labels in ({"found by reading": 5}, {"confirmed by scan": "scan"}):
+            with self.subTest(labels=labels):
+                doc = planted_document()
+                doc["labels"] = labels
+                self.assertEqual(self.problems(doc), ["labels must map lower-case label text to a list of tool names"])
+
     def test_issue_scanners_must_be_tools_a_label_names(self) -> None:
         doc = planted_document()
         doc["fixtures"][FIXTURE]["issues"][0]["scanners"] = {"scna": ["pin"]}
