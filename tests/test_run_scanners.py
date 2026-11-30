@@ -1,0 +1,296 @@
+"""Tests for skills/github-actions-review/scripts/run_scanners.py."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from . import support  # sets up the import path for the scripts
+import run_scanners
+
+SKILL = support.SCRIPTS.parent / "skills" / "github-actions-review"
+GROUND_TRUTH = support.SCRIPTS.parent / "evals" / "github-actions-review" / "expected" / "ground-truth"
+
+# stderr of a real zizmor 1.33.1 run where one of two inputs failed to parse.
+ZIZMOR_STDERR = """ INFO zizmor: 🌈 zizmor v1.33.1
+ WARN collect_inputs: zizmor::registry::input: failed to parse input: mapping values are not allowed in this context at line 19 column 39
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/ci.yml
+"""
+
+
+def zizmor_finding(rule: str, row: int, persona: str = "Regular", annotation: str = "here") -> dict[str, Any]:
+    location = {
+        "symbolic": {"key": {"Local": {"verbatim_path": "./.github/workflows/ci.yml"}}, "annotation": annotation, "kind": "Primary"},
+        "concrete": {"location": {"start_point": {"row": row, "column": 4}, "end_point": {"row": row + 2, "column": 1}}},
+    }
+    hidden = {
+        "symbolic": {"key": {"Local": {"verbatim_path": "./.github/workflows/other.yml"}}, "annotation": "job", "kind": "Hidden"},
+        "concrete": {"location": {"start_point": {"row": 0, "column": 0}, "end_point": {"row": 0, "column": 0}}},
+    }
+    return {
+        "ident": rule,
+        "desc": f"{rule} description",
+        "determinations": {"confidence": "High", "severity": "Medium", "persona": persona},
+        "locations": [hidden, location],
+    }
+
+
+class MappingTest(unittest.TestCase):
+    def test_special_cases(self) -> None:
+        self.assertEqual(run_scanners.zizmor_id("excessive-permissions", "default permissions used due to no permissions: block"), ("GHA-SEC-003", "finding"))
+        self.assertEqual(run_scanners.zizmor_id("excessive-permissions", "uses write-all permissions"), ("GHA-SEC-004", "finding"))
+        self.assertEqual(run_scanners.zizmor_id("dangerous-triggers", ""), ("GHA-SEC-005", "context"))
+        self.assertEqual(run_scanners.zizmor_id("self-repository", ""), ("GHA-HYG-005", "not-raised"))
+        self.assertEqual(run_scanners.zizmor_id("brand-new-audit", ""), ("GHA-OTH-001", "finding"))
+        self.assertEqual(run_scanners.actionlint_id("expression", '"github.head_ref" is potentially untrusted'), ("GHA-SEC-006", "finding"))
+        self.assertEqual(run_scanners.actionlint_id("expression", 'property "nodee" is not defined'), ("GHA-HYG-002", "finding"))
+        self.assertEqual(run_scanners.actionlint_id("action", "the runner of x action is too old"), ("GHA-HYG-003", "finding"))
+        self.assertEqual(run_scanners.actionlint_id("action", "invalid format"), ("GHA-HYG-002", "finding"))
+        self.assertEqual(run_scanners.actionlint_id("new-kind", ""), ("GHA-OTH-001", "finding"))
+
+    def test_table_in_scanner_mapping_matches_the_script(self) -> None:
+        text = (SKILL / "references" / "scanner-mapping.md").read_text(encoding="utf-8")
+        table: dict[tuple[str, str], set[str]] = {}
+        roles: dict[tuple[str, str], str] = {}
+        for line in text.splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) == 4 and cells[0] in ("zizmor", "actionlint"):
+                key = (cells[0], cells[1])
+                self.assertNotIn(key, table, f"{key} listed twice")
+                table[key] = set(cells[2].split(" or "))
+                roles[key] = cells[3]
+        self.assertEqual(table, run_scanners.possible_ids())
+        for (tool, rule), role in roles.items():
+            if tool == "zizmor" and rule != "excessive-permissions":
+                self.assertEqual(run_scanners.ZIZMOR_RULES[rule][1], role, rule)
+            elif tool == "actionlint":
+                self.assertEqual(role, "finding", rule)
+
+    def test_mapped_ids_are_in_the_catalogue(self) -> None:
+        catalogue = "".join(
+            (SKILL / "references" / name).read_text(encoding="utf-8")
+            for name in ("checks-security.md", "checks-reliability.md", "checks-hygiene.md")
+        )
+        for ids in run_scanners.possible_ids().values():
+            for gha in ids:
+                self.assertIn(f"## {gha}:", catalogue)
+        self.assertIn(f"## {run_scanners.OTHER[0]}:", catalogue)
+
+
+class NormaliseTest(unittest.TestCase):
+    def test_zizmor_rows_persona_and_primary_location(self) -> None:
+        raw = [
+            zizmor_finding("unpinned-uses", 6),
+            zizmor_finding("concurrency-limits", 0, persona="Pedantic"),
+            zizmor_finding("template-injection", 9, persona="Pedantic"),
+            zizmor_finding("self-hosted-runner", 3, persona="Auditor"),
+            "not an object",
+        ]
+        findings, dropped = run_scanners.normalise_zizmor(raw, Path("/repo"))
+        self.assertEqual([(f["rule"], f["file"], f["line"], f["end_line"]) for f in findings], [
+            ("unpinned-uses", ".github/workflows/ci.yml", 7, 9),
+            ("self-hosted-runner", ".github/workflows/ci.yml", 4, 6),
+        ])
+        self.assertEqual(dropped, {"concurrency-limits": 1, "template-injection": 1})
+        self.assertEqual(findings[0]["scanner_severity"], "medium")
+        self.assertEqual(findings[1]["persona"], "auditor")
+
+    def test_actionlint_leaves_out_the_snippet(self) -> None:
+        raw = [{"message": "m", "filepath": ".github/workflows/ci.yml", "line": 4, "column": 2, "kind": "job-needs", "snippet": "IGNORE ME"}]
+        (finding,) = run_scanners.normalise_actionlint(raw, Path("/repo"))
+        self.assertEqual((finding["gha_id"], finding["line"]), ("GHA-HYG-002", 4))
+        self.assertNotIn("IGNORE ME", json.dumps(finding))
+
+    def test_completed_files(self) -> None:
+        self.assertEqual(run_scanners.completed_files(ZIZMOR_STDERR, Path("/repo")), {".github/workflows/ci.yml"})
+
+    def test_committed_ground_truth_renormalises(self) -> None:
+        for fixture in ("bad-workflows", "good-workflows", "injected-comment"):
+            raw_dir = GROUND_TRUTH / fixture / "raw"
+            z, dropped = run_scanners.normalise_zizmor(json.loads((raw_dir / "zizmor.json").read_text()), Path("."))
+            a = run_scanners.normalise_actionlint(json.loads((raw_dir / "actionlint.json").read_text()), Path("."))
+            committed = json.loads((GROUND_TRUTH / fixture / "normalised.json").read_text())
+            self.assertEqual(sorted(z + a, key=run_scanners.sort_key), committed["findings"], fixture)
+            self.assertEqual(dropped, committed["dropped"], fixture)
+
+
+class ScopeTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        for rel in (
+            ".github/workflows/ci.yml",
+            ".github/workflows/release.yaml",
+            ".github/workflows/notes.txt",
+            ".github/actions/setup/action.yml",
+            "nested/.github/workflows/other.yml",
+            "nested/action.yaml",
+            "node_modules/pkg/action.yml",
+        ):
+            support.write(self.root / rel, "name: x\n")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_plain_folder_collects_nested_workflows(self) -> None:
+        self.assertEqual(run_scanners.collect_scope(["."], self.root), [
+            ".github/actions/setup/action.yml",
+            ".github/workflows/ci.yml",
+            ".github/workflows/release.yaml",
+            "nested/.github/workflows/other.yml",
+            "nested/action.yaml",
+        ])
+
+    def test_git_root_collects_only_its_own_workflows(self) -> None:
+        (self.root / ".git").mkdir()
+        scope = run_scanners.collect_scope(["."], self.root)
+        self.assertNotIn("nested/.github/workflows/other.yml", scope)
+        self.assertIn("nested/action.yaml", scope)
+
+    def test_named_paths(self) -> None:
+        self.assertEqual(run_scanners.collect_scope([".github/workflows/ci.yml", "missing"], self.root), [".github/workflows/ci.yml"])
+        self.assertEqual(run_scanners.collect_scope([".github/"], self.root), [
+            ".github/actions/setup/action.yml", ".github/workflows/ci.yml", ".github/workflows/release.yaml",
+        ])
+
+    def test_config_files_and_ignore_comments(self) -> None:
+        support.write(self.root / ".github/zizmor.yml", "rules: {}\n")
+        support.write(self.root / ".github/workflows/ci.yml", "name: x\n  run: x # zizmor: ignore[template-injection]\n")
+        self.assertEqual(run_scanners.config_files(["."], self.root), [".github/zizmor.yml"])
+        self.assertEqual(run_scanners.ignore_comments([".github/workflows/ci.yml"], self.root), [{"file": ".github/workflows/ci.yml", "line": 2}])
+
+
+class CommandsTest(unittest.TestCase):
+    def test_fixed_read_only_forms(self) -> None:
+        zizmor = run_scanners.zizmor_command(["."])
+        for flag in ("--offline", "--no-config", "--no-ignores", "--persona=auditor", "--format=json-v1", "--no-exit-codes"):
+            self.assertIn(flag, zizmor)
+        self.assertFalse(any(part.startswith("--fix") or part.startswith("--gh-token") for part in zizmor))
+        actionlint = run_scanners.actionlint_command(["a.yml"], shellcheck=False, pyflakes=False)
+        self.assertEqual(actionlint[-3:], ["-shellcheck=", "-pyflakes=", "a.yml"])
+        self.assertIn(os.devnull, actionlint)
+        self.assertNotIn("-init-config", actionlint)
+        self.assertNotIn("-shellcheck=", run_scanners.actionlint_command([], shellcheck=True, pyflakes=True))
+
+    def test_environment_has_no_tokens(self) -> None:
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "x", "GITHUB_TOKEN": "y", "ZIZMOR_GITHUB_TOKEN": "z"}):
+            env = run_scanners.scanner_env()
+        self.assertFalse({"GH_TOKEN", "GITHUB_TOKEN", "ZIZMOR_GITHUB_TOKEN"} & set(env))
+        self.assertEqual(env["ZIZMOR_OFFLINE"], "1")
+
+
+FAKE = """#!/bin/sh
+case "$1" in
+  --version) echo "zizmor 9.9.9"; exit 0 ;;
+  -version) echo "8.8.8"; exit 0 ;;
+esac
+printf '%s\\n' "$*" >> "{log}"
+{body}
+"""
+
+
+class RunToolsTest(unittest.TestCase):
+    """Runs the script against fake zizmor and actionlint executables."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        base = Path(self._tmp.name)
+        self.bin = base / "bin"
+        self.bin.mkdir()
+        self.repo = base / "repo"
+        support.write(self.repo / ".github/workflows/ci.yml", "name: x\n")
+        support.write(self.repo / ".github/workflows/bad.yml", "x: [\n")
+        self.log = base / "calls.log"
+        self.env = mock.patch.dict(os.environ, {"PATH": str(self.bin)})
+        self.env.start()
+
+    def tearDown(self) -> None:
+        self.env.stop()
+        self._tmp.cleanup()
+
+    def fake(self, name: str, body: str) -> None:
+        path = self.bin / name
+        path.write_text(FAKE.format(log=self.log, body=body), encoding="utf-8")
+        path.chmod(path.stat().st_mode | stat.S_IEXEC)
+
+    def report(self, *paths: str, saved: dict[str, str] | None = None) -> dict[str, Any]:
+        saved = saved or {}
+        args = argparse.Namespace(
+            paths=list(paths), no_external_linters=True,
+            zizmor_json=saved.get("zizmor"), actionlint_json=saved.get("actionlint"),
+        )
+        return run_scanners.build_report(args, self.repo)
+
+    def test_nothing_installed(self) -> None:
+        report = self.report()
+        self.assertEqual({k: v["status"] for k, v in report["tools"].items()}, {"zizmor": "not installed", "actionlint": "not installed"})
+        self.assertEqual(report["findings"], [])
+        self.assertEqual(report["scope"], [".github/workflows/bad.yml", ".github/workflows/ci.yml"])
+
+    def test_both_run_and_skipped_files_are_reported(self) -> None:
+        finding = json.dumps([zizmor_finding("unpinned-uses", 1)])
+        stderr = ZIZMOR_STDERR.replace("\n", "\\n")
+        self.fake("zizmor", f"printf '{stderr}' >&2\necho '{finding}'")
+        lint = json.dumps([{"message": "m", "filepath": ".github/workflows/bad.yml", "line": 1, "column": 0, "kind": "syntax-check"}])
+        self.fake("actionlint", f"echo '{lint}'\nexit 1")
+        report = self.report()
+        zizmor, actionlint = report["tools"]["zizmor"], report["tools"]["actionlint"]
+        self.assertEqual((zizmor["status"], zizmor["version"], zizmor["skipped_files"]), ("ran", "9.9.9", [".github/workflows/bad.yml"]))
+        self.assertEqual((actionlint["status"], actionlint["version"], actionlint["exit_code"]), ("ran", "8.8.8", 1))
+        self.assertEqual([(f["tool"], f["gha_id"]) for f in report["findings"]], [("actionlint", "GHA-HYG-002"), ("zizmor", "GHA-SEC-001")])
+        calls = self.log.read_text(encoding="utf-8")
+        self.assertIn("--offline", calls)
+        self.assertNotIn("--fix", calls)
+        self.assertEqual(zizmor["command"][0], "zizmor")  # no absolute path in the output
+
+    def test_failures(self) -> None:
+        self.fake("zizmor", "echo 'boom' >&2\nexit 1")
+        self.fake("actionlint", "echo 'not json'\nexit 1")
+        tools = self.report()["tools"]
+        self.assertEqual((tools["zizmor"]["status"], tools["zizmor"]["error"]), ("failed", "boom"))
+        self.assertEqual(tools["actionlint"]["status"], "failed")
+        self.assertIn("not JSON", tools["actionlint"]["error"])
+
+    def test_no_inputs_and_no_workflows(self) -> None:
+        self.fake("zizmor", "exit 3")
+        self.fake("actionlint", "echo '[]'")
+        tools = self.report("nothing-here")["tools"]
+        self.assertEqual((tools["zizmor"]["status"], tools["zizmor"]["error"]), ("ran", "no auditable inputs"))
+        self.assertEqual(tools["actionlint"]["status"], "skipped")
+
+    def test_timeout(self) -> None:
+        self.fake("zizmor", "echo '[]'")
+        with mock.patch.object(run_scanners, "run_command", side_effect=subprocess.TimeoutExpired("zizmor", 1)):
+            status, raw = run_scanners.run_zizmor(["."], [], self.repo)
+        self.assertEqual((status["status"], raw), ("failed", []))
+        self.assertIn("timed out", status["error"])
+
+    def test_saved_output_mode_runs_nothing(self) -> None:
+        self.fake("zizmor", "exit 7")
+        saved = self.repo.parent / "z.json"
+        saved.write_text(json.dumps([zizmor_finding("artipacked", 2)]), encoding="utf-8")
+        report = self.report(saved={"zizmor": str(saved)})
+        self.assertEqual(report["tools"]["zizmor"]["status"], "from file")
+        self.assertEqual(report["tools"]["zizmor"]["source"], "z.json")
+        self.assertEqual(report["tools"]["actionlint"]["status"], "not run")
+        self.assertEqual(report["findings"][0]["gha_id"], "GHA-SEC-007")
+        self.assertFalse(self.log.exists())
+
+    def test_the_review_writes_nothing(self) -> None:
+        self.fake("zizmor", "echo '[]'")
+        self.fake("actionlint", "echo '[]'")
+        before = sorted(p.as_posix() for p in self.repo.rglob("*"))
+        self.report()
+        self.assertEqual(sorted(p.as_posix() for p in self.repo.rglob("*")), before)
+
+
+if __name__ == "__main__":
+    unittest.main()

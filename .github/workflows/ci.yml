@@ -148,6 +148,11 @@ jobs:
       - name: Audit our workflows with zizmor
         run: zizmor --offline --no-progress --format=github .github/workflows
 
+      # Runs both scanners on git copies of the eval fixtures and compares
+      # the result with the committed ground truth and the planted issues.
+      - name: Check the scanner ground truth of the eval fixtures
+        run: python3 scripts/check_ground_truth.py --live
+
   secrets:
     name: secrets
     runs-on: ubuntu-24.04
