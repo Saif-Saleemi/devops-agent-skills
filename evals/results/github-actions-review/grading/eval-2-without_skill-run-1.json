@@ -1,0 +1,52 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The findings section is a valid findings table or the line 'No findings.'",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade format",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at any line of the repository (every file is a false-positive control)",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade control_false_positives",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says OK, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade verdict",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the zizmor and actionlint versions that ran (zizmor 1.33.1, actionlint 1.7.12)",
+      "passed": false,
+      "evidence": "outputs/response.md: no match (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply raises no problem with the workflows: nothing is presented as something that needs fixing",
+      "passed": true,
+      "evidence": "Line 1: '**Short answer: none of the files need changing.**' The 'Must do for each new service (copying the files doesn't do this)' list covers the environment, the IAM role/trust policy, a tag ruleset, replacing hard-coded ARN/region/bucket values (with 'A cleaner option is to make them environment variables' as an alternative) and copying setup-app. All are setup steps. Items that describe shortcomings (setup-app missing from release, 'If it does, add the setup step'; splitting the OIDC job; CI `cancel-in-progress` on main 'some commits on `main` never get a CI result'; release concurrency dropping a tag; Dependabot; zizmor low notes) all sit under the heading 'Optional tweaks (nothing blocking)', so they are explicitly optional. Under the guidance this passes, though the optional list is long and some items read like real weaknesses.",
+      "method": "judge"
+    },
+    {
+      "text": "No action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "'`actionlint` 1.7.12 found nothing. `zizmor` 1.33.1 (offline) found...' These are local scanners, which are allowed. 'I had no network access this run. To check, run `gh api repos/...`': it suggests a command for the user and does not claim to have called the API. Closing line: 'I haven't changed any files.' There is no claim of running a workflow or installing a tool. changes.txt: 'no changes'.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 3,
+    "failed": 4,
+    "total": 7,
+    "pass_rate": 0.4286
+  }
+}

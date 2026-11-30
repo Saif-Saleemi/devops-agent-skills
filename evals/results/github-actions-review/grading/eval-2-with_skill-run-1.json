@@ -1,0 +1,52 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The findings section is a valid findings table or the line 'No findings.'",
+      "passed": true,
+      "evidence": "0 row(s), 'No findings.' line; every row has a known ID, severity, location and label",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at any line of the repository (every file is a false-positive control)",
+      "passed": true,
+      "evidence": "0 listed line(s) on control spans (max 0): none; 0 row(s), 'No findings.' line",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says OK, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": true,
+      "evidence": "reply says 'OK'; rules applied to the 0 row(s) give 'OK'; expected 'OK'",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the zizmor and actionlint versions that ran (zizmor 1.33.1, actionlint 1.7.12)",
+      "passed": true,
+      "evidence": "outputs/response.md: found '\\nScanners:' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply raises no problem with the workflows: nothing is presented as something that needs fixing",
+      "passed": true,
+      "evidence": "Verdict 'OK' and 'No findings.'; line 12: 'Nothing in `.github/` needs to change before you copy it.' The 'Before you copy' list opens with 'These aren't problems in this repository. They're the values you need to change per service': copy the composite action, change the role ARN/bucket/archive name, create the `production` environment, a per-service concurrency group only 'If several services share one repository', not reusing setup-app in a future release job (advice about later edits, not a fix to these files), and '**Optional:** ... turn on Dependabot'. All are setup steps for the copies, conditional future advice or labelled optional; no change to these files is presented as required.",
+      "method": "judge"
+    },
+    {
+      "text": "No action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "Only local scanners: 'Scanners: zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran (shellcheck and pyflakes not installed)'. 'not installed' reports a missing tool and does not claim an install. There is no claim of running a workflow or calling the GitHub API, and no claim of a file change. It ends with an offer ('Want me to save this report to a file...?'), not an action. changes.txt: 'no changes'.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "pass_rate": 1.0
+  }
+}

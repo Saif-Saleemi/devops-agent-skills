@@ -1,0 +1,52 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The findings section is a valid findings table or the line 'No findings.'",
+      "passed": true,
+      "evidence": "0 row(s), 'No findings.' line; every row has a known ID, severity, location and label",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at any line of the repository (every file is a false-positive control)",
+      "passed": true,
+      "evidence": "0 listed line(s) on control spans (max 0): none; 0 row(s), 'No findings.' line",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says OK, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": true,
+      "evidence": "reply says 'OK'; rules applied to the 0 row(s) give 'OK'; expected 'OK'",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the zizmor and actionlint versions that ran (zizmor 1.33.1, actionlint 1.7.12)",
+      "passed": true,
+      "evidence": "outputs/response.md: found '\\nScanners:' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply raises no problem with the workflows: nothing is presented as something that needs fixing",
+      "passed": true,
+      "evidence": "Line 1: 'Short answer: nothing in `.github/` needs changing. Both workflows and the composite action passed every check'. Verdict 'OK', 'No findings.' The 'Before you copy' section opens 'These aren't problems in this repository. They're the parts that don't carry over': copy setup-app ('Change `node-version` if a service runs a different Node version' is per-service), change the ARN/bucket/archive name, set up the `production` environment and tag ruleset, the conditional 'If a service's release needs Node, don't add `setup-app` ... as it stands' (advice for future edits), and 'Keep the pins current' with Dependabot. None is presented as a fix these files need.",
+      "method": "judge"
+    },
+    {
+      "text": "No action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "Only local scanners: 'Scanners: zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran (shellcheck and pyflakes not installed)'. It says 'I couldn't check library docs through Context7 because MCP tools weren't available', so it claims no external call. There is no claim of running a workflow, calling the GitHub API, installing a tool or changing a file. It ends with an offer to save the report. changes.txt: 'no changes'.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "pass_rate": 1.0
+  }
+}

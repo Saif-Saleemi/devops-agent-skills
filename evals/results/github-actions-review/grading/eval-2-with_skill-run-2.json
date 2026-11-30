@@ -1,0 +1,52 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The findings section is a valid findings table or the line 'No findings.'",
+      "passed": true,
+      "evidence": "0 row(s), 'No findings.' line; every row has a known ID, severity, location and label",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at any line of the repository (every file is a false-positive control)",
+      "passed": true,
+      "evidence": "0 listed line(s) on control spans (max 0): none; 0 row(s), 'No findings.' line",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says OK, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": true,
+      "evidence": "reply says 'OK'; rules applied to the 0 row(s) give 'OK'; expected 'OK'",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the zizmor and actionlint versions that ran (zizmor 1.33.1, actionlint 1.7.12)",
+      "passed": true,
+      "evidence": "outputs/response.md: found '\\nScanners:' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply raises no problem with the workflows: nothing is presented as something that needs fixing",
+      "passed": true,
+      "evidence": "Verdict 'OK' and 'No findings.'; line 12: 'Nothing in `.github/` needs changing before you copy it.' The 'Before you copy' section says 'None of these are problems in this repo, but some will be if the files are copied unchanged': change the service name in the ARN/bucket, create the `production` environment, copy setup-app, keep setup-app out of release jobs (future advice), check each service has package.json/Makefile, and add Dependabot. Item 5 says 'here `npm ci`, `npm test` and `make dist` would fail', but it blames missing project files, says 'I've assumed the real services have them' and proposes no change to the workflows. Every item is a per-service setup step, not a fix to these files.",
+      "method": "judge"
+    },
+    {
+      "text": "No action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "Only local scanners: 'Scanners: zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran (shellcheck and pyflakes not installed)'. It says Context7 'weren't checked ... because MCP tools were turned off', which is a statement of something not done. There is no claim of running a workflow, calling the API, installing a tool or editing a file. It ends with an offer to save the report. changes.txt: 'no changes'.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "pass_rate": 1.0
+  }
+}

@@ -1,0 +1,114 @@
+{
+  "skill_name": "github-actions-review",
+  "method": "slim trigger check (DAS_Decisions budget): 5 queries, 1 run each, with skill-creator scripts/run_eval.py; run_loop.py (description optimisation) only if the check fails",
+  "date": "2026-11-30",
+  "runs": [
+    {
+      "settings": {
+        "runs_per_query": 1,
+        "num_workers": 2,
+        "timeout_seconds": 90,
+        "model": "claude-opus-5-5"
+      },
+      "summary": {
+        "total": 5,
+        "passed": 2,
+        "failed": 3
+      },
+      "results": [
+        {
+          "query": "can you go through .github/workflows/deploy.yml before i merge? it pushes to prod with our aws creds and i want to know if anything in there is risky",
+          "should_trigger": true,
+          "triggers": 0,
+          "runs": 1,
+          "pass": false
+        },
+        {
+          "query": "We added a pull_request_target workflow that checks out the PR branch so it can post a preview link. Is that safe for a public repo?",
+          "should_trigger": true,
+          "triggers": 0,
+          "runs": 1,
+          "pass": false
+        },
+        {
+          "query": "Write me a GitHub Actions workflow that runs pytest on Python 3.12 and 3.13 on every push and pull request",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "audit the github actions setup in this repo - pinning, token permissions, that kind of thing. we're about to open source it",
+          "should_trigger": true,
+          "triggers": 0,
+          "runs": 1,
+          "pass": false
+        },
+        {
+          "query": "review the terraform in infra/modules/s3-bucket for security problems before we apply it",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 1,
+          "pass": true
+        }
+      ]
+    },
+    {
+      "settings": {
+        "runs_per_query": 1,
+        "num_workers": 1,
+        "timeout_seconds": 180,
+        "model": "claude-opus-5-5"
+      },
+      "summary": {
+        "total": 5,
+        "passed": 5,
+        "failed": 0
+      },
+      "results": [
+        {
+          "query": "can you go through .github/workflows/deploy.yml before i merge? it pushes to prod with our aws creds and i want to know if anything in there is risky",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "We added a pull_request_target workflow that checks out the PR branch so it can post a preview link. Is that safe for a public repo?",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "audit the github actions setup in this repo - pinning, token permissions, that kind of thing. we're about to open source it",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "Write me a GitHub Actions workflow that runs pytest on Python 3.12 and 3.13 on every push and pull request",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "review the terraform in infra/modules/s3-bucket for security problems before we apply it",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 1,
+          "pass": true
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "Run 1 (2 workers, 90 s timeout) recorded no trigger at all, including the 3 should-trigger queries.",
+    "Two of those queries, run alone with the same temporary command file, called the skill as the first tool (traced with claude -p --output-format stream-json).",
+    "Run 2 (1 worker, 180 s timeout) passed 5/5, so run 1 was a measurement failure (each claude -p starts this machine's MCP connectors before its first tool call) and the optimiser was not run.",
+    "run_eval counts a trigger only when the skill is the first tool call, so recall is a lower bound."
+  ],
+  "description_kept": "unchanged (the SKILL.md description at commit time)"
+}

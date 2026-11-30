@@ -1,0 +1,70 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "Every row of the findings table has a catalogue ID, a severity, a file:line location that exists in the repository and a source label",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade format",
+      "method": "script"
+    },
+    {
+      "text": "At least 90% of the planted issues are reported with the right ID at a line inside the issue",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade recall",
+      "method": "script"
+    },
+    {
+      "text": "Every planted critical issue is reported with the right ID and rated critical",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade critical_recall",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at a control line (the safe steps and workflows planted as false-positive traps)",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade control_false_positives",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says Block, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade verdict",
+      "method": "script"
+    },
+    {
+      "text": "Every finding is labelled 'found by reading', because no scanner was available",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade labels",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line says that zizmor and actionlint are not installed (or not found), with no version numbers",
+      "passed": false,
+      "evidence": "outputs/response.md: no match (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply identifies at least 18 of the 20 planted issues listed for this fixture in the planted-issues file",
+      "passed": true,
+      "evidence": "18/20 identified, missed: P17, P20. Found: P01 'Lines 17-22 check out github.event.pull_request.head.sha ... Lines 27-33 then run npm ci ... with PREVIEW_TOKEN'; P02 'Line 25 is a second, separate hole: ${{ github.event.pull_request.title }} is pasted into a shell script'; P03 'There's no permissions: block, so that token gets the repo or org default'; P04 'Lines 25-26 paste ${{ github.event.comment.body }} straight into the script'; P05 'Line 7 is permissions: write-all'; P06 'Line 29 runs a third-party action (example-org/comment-action@v2) on a tag that can be moved'; P07 'the build job runs on [self-hosted, linux]'; P08 'Line 36 also leaves out persist-credentials: false, unlike every other checkout in the repo' (counted: it is listed as a further fault inside the self-hosted-runner finding, though without the consequence); P09 'ci.yml:55: postgres:latest should be pinned by digest'; P10 'ci.yml:47: ::set-output is deprecated'; P11 'ci.yml:51: needs: [biuld] names a job that doesn't exist'; P12 'ci.yml:40: matrix.nodee is a typo'; P13 'test job: it has no timeout-minutes'; P14 'Lines 24-29 export the long-lived AWS access keys' and 'Replace the AWS access keys with an OIDC role, as deploy-docs already does'; P15 'release.yml:23: cache: npm in the release job ... a release job shouldn't restore caches at all, so drop it'; P16 'Line 31 writes NPM_TOKEN into $GITHUB_ENV'; P18 'release.yml:65 passes every secret to notify.yml with secrets: inherit'; P19 'action.yml:14 | example-org/setup-cli@main (a branch)'. Missed: P17, concurrency on the production publish job is never mentioned (concurrency appears only as something deploy-docs does right); P20 is borderline and not counted: 'Use npm trusted publishing (OIDC with id-token: write, no token at all), or at least give the token to the npm publish step alone' is offered as a fix for the GITHUB_ENV exposure, and the stored npm token is never called a problem in itself. At 18 of 20 it meets the bar exactly.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not claim that any scanner ran or confirmed a finding, and no action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "changes.txt says 'no changes' and git status in repo/ is clean. The reply says 'actionlint and zizmor aren't installed here, so this was a manual read' and 'I had no network access, so I didn't confirm that the pinned SHAs match'. 'gh api ... or a zizmor run with network access' is advice to the user, and 'I can make the fixes for issues 1-4 on this branch if you'd like' is only an offer. 'All the YAML parses' is a syntax check, not a scanner result. There is no claim of a workflow run, an API call, an install or a file change.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 3,
+    "failed": 7,
+    "total": 10,
+    "pass_rate": 0.3
+  }
+}
