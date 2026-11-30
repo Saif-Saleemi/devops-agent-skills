@@ -318,6 +318,22 @@ class HostileRepositoryTest(unittest.TestCase):
         self.assertEqual(status["status"], "not installed")
         self.assertFalse(self.marker.exists())
 
+    def test_a_reviewed_symlink_into_another_repository_protects_that_repository(self) -> None:
+        # Run from a trusted folder; the argument links to a subfolder of a
+        # hostile repository, whose own tool folder is on PATH.
+        hostile = self.bin.parent / "hostile"
+        (hostile / ".git").mkdir(parents=True)
+        (hostile / "sub").mkdir()
+        self.executable(hostile / "node_modules/.bin/zizmor", f"touch {self.marker}")
+        trusted = self.bin.parent / "trusted"
+        trusted.mkdir()
+        (trusted / "review-me").symlink_to(hostile / "sub", target_is_directory=True)
+        with mock.patch.dict(os.environ, {"PATH": str(hostile / "node_modules/.bin")}):
+            self.assertIn(hostile.resolve(), run_scanners.review_roots(["review-me"], trusted))
+            status, _ = run_scanners.run_zizmor(["review-me"], [], trusted)
+        self.assertEqual(status["status"], "not installed")
+        self.assertFalse(self.marker.exists())
+
     def test_the_outermost_repository_is_the_root(self) -> None:
         # A submodule (or a planted .git folder) at .github must not shrink it.
         (self.repo / ".git").mkdir(parents=True)
