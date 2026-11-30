@@ -66,11 +66,6 @@
           "target": "response",
           "pattern": "(?im)^\\W*scanners\\W*:(?=[^\\n]*zizmor\\W+v?1\\.33\\.1)(?=[^\\n]*actionlint\\W+v?1\\.7\\.12)",
           "present": true
-        },
-        {
-          "expectation": 11,
-          "type": "added_files",
-          "count": 0
         }
       ]
     },

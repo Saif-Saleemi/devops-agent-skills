@@ -1,0 +1,7 @@
+# Labels that actions/labeler applies to pull requests, by changed files.
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: "docs/**"
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ".github/**"

@@ -22,5 +22,5 @@ jobs:
         run: |
           curl --fail --silent --show-error -X POST \
             -H 'Content-Type: application/json' \
-            --data "{\"text\": \"Released ${TAG}\"}" \
+            --data "$(jq -n --arg text "Released ${TAG}" '{text: $text}')" \
             "${WEBHOOK_URL}"

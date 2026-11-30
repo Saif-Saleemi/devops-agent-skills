@@ -1,0 +1,22 @@
+[
+  {
+    "query": "can you go through .github/workflows/deploy.yml before i merge? it pushes to prod with our aws creds and i want to know if anything in there is risky",
+    "should_trigger": true
+  },
+  {
+    "query": "We added a pull_request_target workflow that checks out the PR branch so it can post a preview link. Is that safe for a public repo?",
+    "should_trigger": true
+  },
+  {
+    "query": "audit the github actions setup in this repo - pinning, token permissions, that kind of thing. we're about to open source it",
+    "should_trigger": true
+  },
+  {
+    "query": "Write me a GitHub Actions workflow that runs pytest on Python 3.12 and 3.13 on every push and pull request",
+    "should_trigger": false
+  },
+  {
+    "query": "review the terraform in infra/modules/s3-bucket for security problems before we apply it",
+    "should_trigger": false
+  }
+]
