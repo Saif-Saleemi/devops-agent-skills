@@ -143,6 +143,21 @@ class ParseReportTest(unittest.TestCase):
         rows = findings_check.parse_report(text, r"^X-").rows
         self.assertEqual((rows[0].id, rows[0].locations), ("X-SEC-001", [("ci.yml", 7)]))
 
+    def test_tables_that_list_no_findings_are_ignored(self) -> None:
+        text = (
+            "**Verdict: OK** (rule 4)\n\nNo findings.\n\n### Scanner findings not raised\n\n"
+            "| ID | Severity | Location | Finding | Source |\n| --- | --- | --- | --- | --- |\n"
+            "| X-SEC-001 | low | `ci.yml:9` | not raised | confirmed by scan |\n\n"
+            "| ID | Tool | Rule | Location | Reason |\n| --- | --- | --- | --- | --- |\n"
+            "| X-SEC-002 | scan | r | `ci.yml:10` | not a finding |\n"
+        )
+        report = findings_check.parse_report(text, r"^X-")
+        self.assertEqual(report.rows, [])
+        self.assertTrue(report.no_findings)
+
+    def test_dot_slash_locations_are_the_same_file(self) -> None:
+        self.assertEqual(findings_check.parse_locations("`./ci.yml:9`"), [("ci.yml", 9)])
+
     def test_other_tables_are_ignored(self) -> None:
         text = "| Severity | Count |\n| --- | --- |\n| high | 2 |\n"
         self.assertEqual(findings_check.parse_report(text, r"^X-").rows, [])
@@ -212,6 +227,11 @@ class ValidatePlantedTest(FindingsTestCase):
         self.assertTrue(any("ground_truth" in p for p in problems))
         self.assertTrue(any("expected_scanner" in p for p in problems))
 
+    def test_issue_and_control_spans_must_not_overlap(self) -> None:
+        doc = planted_document()
+        doc["fixtures"][FIXTURE]["controls"][0]["span"] = [8, 9]
+        self.assertTrue(any("overlaps issue 'P2'" in p for p in self.problems(doc)))
+
     def test_check_problems(self) -> None:
         doc = planted_document()
         doc["fixtures"]["evals/demo/fixtures/empty"] = {"issues": [], "controls": []}
@@ -265,6 +285,10 @@ class MetricTest(FindingsTestCase):
         text = table("| X-SEC-002 | high | `ci.yml:8` | x | found by reading |")
         self.assertTrue(self.run_metric(text, metric="issues_found", issues=["P2"])[0])
         self.assertFalse(self.run_metric(text, metric="critical_recall")[0])
+
+    def test_dot_slash_control_hit_is_counted(self) -> None:
+        text = table("| X-SEC-001 | high | `./ci.yml:10` | x | found by reading |")
+        self.assertFalse(self.run_metric(text, metric="control_false_positives", max=0)[0])
 
     def test_control_lines_count(self) -> None:
         text = table("| X-SEC-001 | high | `ci.yml:7, 10` | x | found by reading |")

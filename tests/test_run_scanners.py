@@ -174,12 +174,15 @@ class CommandsTest(unittest.TestCase):
         for flag in ("--offline", "--no-config", "--no-ignores", "--persona=auditor", "--format=json-v1", "--no-exit-codes"):
             self.assertIn(flag, zizmor)
         self.assertFalse(any(part.startswith("--fix") or part.startswith("--gh-token") for part in zizmor))
-        actionlint = run_scanners.actionlint_command(["a.yml"], shellcheck=False, pyflakes=False)
+        actionlint = run_scanners.actionlint_command(["a.yml"], shellcheck=None, pyflakes=None)
         self.assertEqual(actionlint[-4:], ["-shellcheck=", "-pyflakes=", "--", "a.yml"])
         self.assertEqual(zizmor[-2:], ["--", "."])
         self.assertIn(os.devnull, actionlint)
         self.assertNotIn("-init-config", actionlint)
-        self.assertNotIn("-shellcheck=", run_scanners.actionlint_command([], shellcheck=True, pyflakes=True))
+        linted = run_scanners.actionlint_command([], shellcheck="/opt/bin/shellcheck", pyflakes="/opt/bin/pyflakes")
+        self.assertIn("-shellcheck=/opt/bin/shellcheck", linted)
+        self.assertIn("-pyflakes=/opt/bin/pyflakes", linted)
+        self.assertNotIn("-shellcheck=", linted)
 
     def test_environment_has_no_tokens(self) -> None:
         with mock.patch.dict(os.environ, {"GH_TOKEN": "x", "GITHUB_TOKEN": "y", "ZIZMOR_GITHUB_TOKEN": "z"}):
@@ -223,7 +226,7 @@ class HostileRepositoryTest(unittest.TestCase):
         support.write(self.repo / ".github/workflows/ci.yml", "name: ci\n")
         scope = run_scanners.collect_scope(["."], self.repo)
         self.assertEqual(scope[0], "-shellcheck=evil/.github/workflows/a.yml")
-        cmd = run_scanners.actionlint_command(scope, shellcheck=False, pyflakes=False)
+        cmd = run_scanners.actionlint_command(scope, shellcheck=None, pyflakes=None)
         separator = cmd.index("--")
         self.assertEqual(cmd[separator + 1 :], scope)  # every path after "--"
         self.assertEqual(run_scanners.zizmor_command(["-x"])[-2:], ["--", "-x"])
@@ -231,14 +234,14 @@ class HostileRepositoryTest(unittest.TestCase):
     def test_tools_are_never_taken_from_the_reviewed_repository(self) -> None:
         planted = self.executable(self.repo / "zizmor", f"touch {self.marker}")
         with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([str(self.repo), ".", ""])}):
-            self.assertIsNone(run_scanners.find_tool("zizmor", self.repo))
+            self.assertIsNone(run_scanners.find_tool("zizmor", [self.repo.resolve()]))
             status, _ = run_scanners.run_zizmor(["."], [], self.repo)
         self.assertEqual(status["status"], "not installed")
         self.assertFalse(self.marker.exists())
         self.assertTrue(planted.exists())
         real = self.executable(self.bin / "zizmor", "exit 0")
         with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([str(self.repo), str(self.bin)])}):
-            self.assertEqual(run_scanners.find_tool("zizmor", self.repo), str(real.resolve()))
+            self.assertEqual(run_scanners.find_tool("zizmor", [self.repo.resolve()]), str(real.resolve()))
 
     def test_unreadable_path_entries_are_skipped(self) -> None:
         locked = self.bin.parent / "locked"
@@ -247,14 +250,69 @@ class HostileRepositoryTest(unittest.TestCase):
         locked.chmod(0)
         try:
             with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([str(locked / "sub"), str(self.bin)])}):
-                self.assertEqual(run_scanners.find_tool("actionlint", self.repo), str(real.resolve()))
+                self.assertEqual(run_scanners.find_tool("actionlint", [self.repo.resolve()]), str(real.resolve()))
         finally:
             locked.chmod(0o755)
+
+    def test_external_linters_are_passed_by_absolute_path(self) -> None:
+        # A shellcheck inside the reviewed repository must never run, even if
+        # its folder is on PATH before the real one.
+        support.write(self.repo / ".github/workflows/ci.yml", "name: ci\n")
+        self.executable(self.repo / "tools" / "shellcheck", f"touch {self.marker}")
+        real = self.executable(self.bin / "shellcheck", "exit 0")
+        lint = self.executable(self.bin / "actionlint", 'case "$1" in -version) echo 9.9.9;; *) printf "%s\\n" "$@" > ARGS; echo "[]";; esac')
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([str(self.repo / "tools"), str(self.bin)])}):
+            status, _ = run_scanners.run_actionlint(
+                [".github/workflows/ci.yml"], self.repo, external=True, roots=[self.repo.resolve()]
+            )
+        self.assertTrue(lint.exists())
+        self.assertIn(f"-shellcheck={real.resolve()}", status["command"])
+        self.assertTrue(status["external_linters"]["shellcheck"])
+        self.assertFalse(self.marker.exists())
+
+    def test_tools_are_found_when_only_a_subfolder_is_reviewed(self) -> None:
+        # Running from a folder that holds the tool (for example the home
+        # folder) while reviewing a project inside it must still find it.
+        real = self.executable(self.bin / "zizmor", "exit 0")
+        project = self.bin.parent / "project"
+        project.mkdir()
+        roots = run_scanners.review_roots(["project"], self.bin.parent)
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin)}):
+            self.assertEqual(run_scanners.find_tool("zizmor", roots), str(real.resolve()))
 
     def test_tools_inside_a_subfolder_of_the_repository_are_skipped(self) -> None:
         self.executable(self.repo / "tools" / "actionlint", f"touch {self.marker}")
         with mock.patch.dict(os.environ, {"PATH": str(self.repo / "tools")}):
-            self.assertIsNone(run_scanners.find_tool("actionlint", self.repo))
+            self.assertIsNone(run_scanners.find_tool("actionlint", [self.repo.resolve()]))
+
+
+class PathHandlingTest(unittest.TestCase):
+    def test_rel_gives_one_spelling(self) -> None:
+        cwd = Path("/work/repo")
+        self.assertEqual(run_scanners._rel("./.github/workflows/ci.yml", cwd), ".github/workflows/ci.yml")
+        self.assertEqual(run_scanners._rel("../repo/a/../ci.yml", cwd), "ci.yml")
+        self.assertEqual(run_scanners._rel("/work/repo/x.yml", cwd), "x.yml")
+        self.assertEqual(run_scanners._rel("../other/x.yml", cwd), "/work/other/x.yml")
+
+    def test_completed_lines_with_spaces(self) -> None:
+        log = " INFO audit: zizmor: completed ./.github/workflows/my wf.yml\n"
+        self.assertEqual(run_scanners.completed_files(log, Path("/repo")), {".github/workflows/my wf.yml"})
+
+    def test_named_files_must_be_workflows_or_actions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in (".github/labeler.yml", ".github/workflows/ci.yml", "act/action.yaml"):
+                support.write(root / rel, "x: 1\n")
+            scope = run_scanners.collect_scope([".github/labeler.yml", ".github/workflows/ci.yml", "act/action.yaml"], root)
+        self.assertEqual(scope, [".github/workflows/ci.yml", "act/action.yaml"])
+
+    def test_rust_log_is_not_passed_on(self) -> None:
+        with mock.patch.dict(os.environ, {"RUST_LOG": "warn"}):
+            self.assertNotIn("RUST_LOG", run_scanners.scanner_env())
+
+    def test_duplicate_findings_are_dropped(self) -> None:
+        finding = {"tool": "zizmor", "rule": "x", "gha_id": "GHA-OTH-001", "role": "finding", "file": "a.yml", "line": 3}
+        self.assertEqual(run_scanners.dedupe([finding, dict(finding), {**finding, "line": 4}]), [finding, {**finding, "line": 4}])
 
 
 class RunToolsTest(unittest.TestCase):

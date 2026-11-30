@@ -56,7 +56,7 @@ CONFIG_FILES = (
 )
 IGNORE_COMMENT_RE = re.compile(r"#\s*zizmor:\s*ignore\[")
 # zizmor logs one "completed <path>" line per input it audited.
-COMPLETED_RE = re.compile(r"\bcompleted (\S+)\s*$")
+COMPLETED_RE = re.compile(r"\bcompleted (.+?)\s*$")
 MESSAGE_LIMIT = 300
 
 # Roles: "finding" is reported under the GHA ID; "context" supports a
@@ -147,17 +147,15 @@ def possible_ids() -> dict[tuple[str, str], set[str]]:
 
 
 def _rel(path: str, cwd: Path) -> str:
-    """A repo-relative POSIX path for display ("./x" -> "x")."""
-    candidate = Path(path)
-    if candidate.is_absolute():
-        try:
-            candidate = candidate.resolve().relative_to(cwd.resolve())
-        except ValueError:
-            return candidate.as_posix()
-    text = candidate.as_posix()
-    while text.startswith("./"):
-        text = text[2:]
-    return text
+    """One spelling for a path, whichever form a tool printed it in: relative
+    to cwd when inside it ("./a/../b" -> "b"), else absolute. Lexical only,
+    so zizmor's, actionlint's and our own paths always compare equal."""
+    base = Path(os.path.normpath(cwd))
+    candidate = Path(os.path.normpath(Path(path) if Path(path).is_absolute() else base / path))
+    try:
+        return candidate.relative_to(base).as_posix()
+    except ValueError:
+        return candidate.as_posix()
 
 
 def is_workflow(path: Path) -> bool:
@@ -181,7 +179,7 @@ def collect_scope(paths: list[str], cwd: Path) -> list[str]:
     for raw in paths:
         base = (cwd / raw) if not Path(raw).is_absolute() else Path(raw)
         if base.is_file():
-            if base.suffix in YAML_SUFFIXES:
+            if is_workflow(base) or base.name in ACTION_NAMES:
                 found.add(_rel(str(base), cwd))
             continue
         if not base.is_dir():
@@ -226,15 +224,23 @@ def ignore_comments(scope: list[str], cwd: Path) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------- running
 
 
-def find_tool(name: str, cwd: Path) -> str | None:
-    """The executable `name` from an absolute PATH entry outside the reviewed
-    repository, or None.
+def review_roots(paths: list[str], cwd: Path) -> list[Path]:
+    """The folders under review: each folder argument, or a file's folder."""
+    roots: list[Path] = []
+    for raw in paths:
+        base = Path(raw) if Path(raw).is_absolute() else cwd / raw
+        roots.append((base if base.is_dir() else base.parent).resolve())
+    return roots
+
+
+def find_tool(name: str, roots: list[Path]) -> str | None:
+    """The executable `name` from an absolute PATH entry outside the folders
+    under review (`roots`), or None.
 
     shutil.which() is not used because on Windows it looks in the current
     directory first, so a `zizmor.cmd` planted in the repository under review
-    would run. Relative PATH entries and entries inside `cwd` are skipped.
+    would run. Relative PATH entries and entries inside a root are skipped.
     """
-    repo = cwd.resolve()
     exts = [""]
     if sys.platform == "win32":
         pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD"
@@ -244,7 +250,7 @@ def find_tool(name: str, cwd: Path) -> str | None:
             continue
         try:
             directory = Path(entry).resolve()
-            if directory == repo or repo in directory.parents:
+            if any(directory == root or root in directory.parents for root in roots):
                 continue
             for ext in exts:
                 candidate = directory / f"{name}{ext}"
@@ -258,7 +264,9 @@ def find_tool(name: str, cwd: Path) -> str | None:
 
 
 def scanner_env() -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if k not in TOKEN_VARIABLES}
+    # RUST_LOG would change zizmor's logging, and its "completed <path>"
+    # lines are how skipped files are found.
+    env = {k: v for k, v in os.environ.items() if k not in TOKEN_VARIABLES and k != "RUST_LOG"}
     env["ZIZMOR_OFFLINE"] = "1"
     env["NO_COLOR"] = "1"
     return env
@@ -316,12 +324,13 @@ def zizmor_command(paths: list[str]) -> list[str]:
     ]
 
 
-def actionlint_command(workflows: list[str], shellcheck: bool, pyflakes: bool) -> list[str]:
+def actionlint_command(workflows: list[str], shellcheck: str | None, pyflakes: str | None) -> list[str]:
+    """`shellcheck` and `pyflakes` are absolute paths from find_tool(), or
+    None to turn that linter off. Never left to actionlint's own PATH lookup,
+    which could find a copy inside the reviewed repository."""
     cmd = ["actionlint", "-format", "{{json .}}", "-no-color", "-config-file", os.devnull]
-    if not shellcheck:
-        cmd.append("-shellcheck=")
-    if not pyflakes:
-        cmd.append("-pyflakes=")
+    cmd.append(f"-shellcheck={shellcheck or ''}")
+    cmd.append(f"-pyflakes={pyflakes or ''}")
     # "--" ends the options: a reviewed repository could otherwise name a
     # folder "-shellcheck=evil" and make actionlint run a file it ships.
     return [*cmd, "--", *workflows]
@@ -337,7 +346,7 @@ def completed_files(stderr: str, cwd: Path) -> set[str]:
 
 
 def run_zizmor(paths: list[str], scope: list[str], cwd: Path) -> tuple[dict[str, Any], list[Any]]:
-    exe = find_tool("zizmor", cwd)
+    exe = find_tool("zizmor", review_roots(paths, cwd))
     if exe is None:
         return _status("not installed"), []
     cmd = zizmor_command(paths)
@@ -365,14 +374,16 @@ def run_zizmor(paths: list[str], scope: list[str], cwd: Path) -> tuple[dict[str,
     return _status("ran", version=version, command=cmd, exit_code=0, skipped_files=skipped), raw
 
 
-def run_actionlint(scope: list[str], cwd: Path, external: bool) -> tuple[dict[str, Any], list[Any]]:
-    exe = find_tool("actionlint", cwd)
+def run_actionlint(
+    scope: list[str], cwd: Path, external: bool, roots: list[Path]
+) -> tuple[dict[str, Any], list[Any]]:
+    exe = find_tool("actionlint", roots)
     if exe is None:
         return _status("not installed"), []
     workflows = [f for f in scope if is_workflow(Path(f))]
-    shellcheck = external and find_tool("shellcheck", cwd) is not None
-    pyflakes = external and find_tool("pyflakes", cwd) is not None
-    linters = {"shellcheck": shellcheck, "pyflakes": pyflakes}
+    shellcheck = find_tool("shellcheck", roots) if external else None
+    pyflakes = find_tool("pyflakes", roots) if external else None
+    linters = {"shellcheck": shellcheck is not None, "pyflakes": pyflakes is not None}
     cmd = actionlint_command(workflows, shellcheck, pyflakes)
     version = tool_version(exe, "-version", cwd)
     if not workflows:
@@ -477,6 +488,19 @@ def normalise_actionlint(raw: list[Any], cwd: Path) -> list[dict[str, Any]]:
     return findings
 
 
+def dedupe(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop repeated findings; overlapping path arguments make zizmor audit a
+    file twice."""
+    seen: set[str] = set()
+    unique: list[dict[str, Any]] = []
+    for finding in findings:
+        key = json.dumps(finding, sort_keys=True)
+        if key not in seen:
+            seen.add(key)
+            unique.append(finding)
+    return unique
+
+
 def sort_key(finding: dict[str, Any]) -> tuple[str, int, str, str]:
     line = finding.get("line")
     return (str(finding["file"]), line if isinstance(line, int) else 0, str(finding["tool"]), str(finding["rule"]))
@@ -509,10 +533,12 @@ def build_report(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
                 a_raw = data
     else:
         z_status, z_raw = run_zizmor(paths, scope, cwd)
-        a_status, a_raw = run_actionlint(scope, cwd, external=not args.no_external_linters)
+        a_status, a_raw = run_actionlint(
+            scope, cwd, external=not args.no_external_linters, roots=review_roots(paths, cwd)
+        )
         tools = {"zizmor": z_status, "actionlint": a_status}
     z_findings, dropped = normalise_zizmor(z_raw, cwd)
-    findings = sorted(z_findings + normalise_actionlint(a_raw, cwd), key=sort_key)
+    findings = sorted(dedupe(z_findings + normalise_actionlint(a_raw, cwd)), key=sort_key)
     return {
         "tools": tools,
         "scope": scope,

@@ -521,9 +521,6 @@ class SecondReviewTest(RepoTestCase):
         bench.write_text(bench.read_text().replace('"pass_rate": 1.0', '"pass_rate": 1e999', 1))
         self.assert_error("too large for a finite number")
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 PLANTED_REL = "evals/demo/expected/planted.json"
 
@@ -614,3 +611,7 @@ class FindingsCheckValidationTest(RepoTestCase):
         hashed = common.hash_files(self.root, "demo")
         self.assertIn("evals/demo/expected/ground-truth/repo/normalised.json", hashed)
         self.assertNotIn("evals/demo/expected/ground-truth/repo/raw/tool.json", hashed)
+
+
+if __name__ == "__main__":
+    unittest.main()

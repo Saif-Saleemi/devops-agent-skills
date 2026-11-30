@@ -46,7 +46,26 @@ if str(SCANNER_SCRIPTS) not in sys.path:
 import run_scanners  # noqa: E402  (the skill's own script, found via the path above)
 
 GIT_IDENTITY = ["-c", "user.name=eval", "-c", "user.email=eval@example.invalid"]
-ABSOLUTE_MARKERS = ("/home/", "/tmp/", "/Users/", "C:\\", "/mnt/")
+# Keys that hold file paths in the raw and normalised scanner output. Only
+# these are checked for absolute paths: other fields quote workflow text.
+PATH_KEYS = frozenset({"verbatim_path", "given_path", "filepath", "file"})
+
+
+def absolute_paths(data: object) -> list[str]:
+    """Values of PATH_KEYS anywhere in `data` that are absolute paths."""
+    found: list[str] = []
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key in PATH_KEYS and isinstance(value, str) and (
+                value.startswith("/") or (len(value) > 2 and value[1] == ":" and value[2] in "\\/")
+            ):
+                found.append(value)
+            else:
+                found += absolute_paths(value)
+    elif isinstance(data, list):
+        for item in data:
+            found += absolute_paths(item)
+    return found
 
 
 def planted_path(root: Path) -> Path:
@@ -85,10 +104,10 @@ def live_run(fixture: Path) -> tuple[dict[str, str], list[Any], list[Any], list[
         workflows = [f for f in scope if run_scanners.is_workflow(Path(f))]
         commands = {
             "zizmor": (run_scanners.zizmor_command(["."]), "--version", (0,)),
-            "actionlint": (run_scanners.actionlint_command(workflows, False, False), "-version", (0, 1)),
+            "actionlint": (run_scanners.actionlint_command(workflows, None, None), "-version", (0, 1)),
         }
         for tool, (cmd, version_flag, ok_codes) in commands.items():
-            exe = run_scanners.find_tool(tool, repo)
+            exe = run_scanners.find_tool(tool, [repo.resolve()])
             if exe is None:
                 problems.append(f"{tool} is not installed; --live and --update need it")
                 continue
@@ -163,9 +182,8 @@ def check(root: Path, live: bool, update: bool) -> Report:
         if not gt_path.is_file() or not (raw_dir / "zizmor.json").is_file() or not (raw_dir / "actionlint.json").is_file():
             report.error(gt_path, "ground truth is missing; run with --update")
             continue
-        for item in [gt_path, *sorted(raw_dir.iterdir())]:
-            text = item.read_text(encoding="utf-8")
-            if any(marker in text for marker in ABSOLUTE_MARKERS):
+        for item in (gt_path, raw_dir / "zizmor.json", raw_dir / "actionlint.json"):
+            if absolute_paths(load_json(item)):
                 report.error(item, "contains an absolute path; regenerate it from a relative run")
         committed = load_json(gt_path)
         again = normalise(load_json(raw_dir / "zizmor.json"), load_json(raw_dir / "actionlint.json"), fixture)

@@ -87,6 +87,20 @@ class CheckTest(unittest.TestCase):
         path.write_text(json.dumps(data))
         self.assertTrue(any("absolute path" in e for e in self.errors()))
 
+    def test_workflow_text_is_not_a_path(self) -> None:
+        path = self.root / GT / "raw" / "actionlint.json"
+        data = json.loads(path.read_text())
+        data[0]["snippet"] = "run: cp out /tmp/cache"
+        path.write_text(json.dumps(data))
+        (self.root / GT / "raw" / ".DS_Store").write_bytes(b"\x00\x01\xff")
+        self.assertEqual(self.errors(), [])
+
+    def test_absolute_path_helper(self) -> None:
+        found = check_ground_truth.absolute_paths(
+            [{"file": "a.yml", "snippet": "/tmp/x"}, {"x": {"verbatim_path": "C:\\repo\\a.yml"}}, {"filepath": "/home/u/a.yml"}]
+        )
+        self.assertEqual(found, ["C:\\repo\\a.yml", "/home/u/a.yml"])
+
     def test_missing_ground_truth(self) -> None:
         (self.root / GT / "raw" / "zizmor.json").unlink()
         self.assertTrue(any("--update" in e for e in self.errors()))

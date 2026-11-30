@@ -35,14 +35,18 @@ actionlint -format '{{json .}}' -no-color -config-file /dev/null
   pedantic or auditor persona shows are dropped and counted in `dropped`,
   except for `excessive-permissions`, `self-hosted-runner` and
   `unpinned-images`, which belong in the catalogue.
-- **Found on PATH only.** Each tool is looked up in absolute PATH entries
-  outside the reviewed repository, never in the repository itself, and the
-  file list follows `--`, so a file or folder name cannot become an option.
+- **Found on PATH only.** Each tool, including shellcheck and pyflakes,
+  is looked up in absolute PATH entries outside the folders under review,
+  never inside them. actionlint gets the absolute paths of shellcheck and
+  pyflakes, and every file list follows `--`, so a file or folder name in
+  the reviewed repository cannot become an option.
 - **Not installed.** A missing tool has status `not installed`. Never
   install one, and never run a scanner yourself in another form, especially
   not with `--fix`, `-init-config` or a token.
-- **Skipped files.** zizmor skips files it cannot parse; they are listed in
-  `skipped_files`. Read them anyway; invalid YAML is a GHA-HYG-002 finding.
+- **Skipped files.** `skipped_files` lists the files in scope that zizmor
+  did not audit: it could not parse them, or, in a git repository, they are
+  ignored by `.gitignore`. Read them anyway; invalid YAML is a GHA-HYG-002
+  finding.
 
 ## Rule mapping
 

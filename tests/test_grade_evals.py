@@ -537,9 +537,6 @@ class MainTest(unittest.TestCase):
         self.assertIn("grade_evals: ", err.getvalue())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 GHA_REPORT = """## GitHub Actions review: .github/
 
@@ -597,3 +594,7 @@ class FindingsCheckRunTest(unittest.TestCase):
         data = self.check(1, None)
         failed = [item for item in data["scripted"] if not item["passed"]]
         self.assertTrue(any("response.md is missing" in item["evidence"] for item in failed))
+
+
+if __name__ == "__main__":
+    unittest.main()

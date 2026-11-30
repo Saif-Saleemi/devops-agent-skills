@@ -28,6 +28,7 @@ Matching rules:
 
 from __future__ import annotations
 
+import posixpath
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -53,6 +54,11 @@ VERDICT_RE = re.compile(r"verdict\s*\**\s*:\s*\**\s*([A-Za-z][A-Za-z ]*?)\s*\**\
 SCANNERS_RE = re.compile(r"^\s*[*_]*scanners[*_]*\s*:\s*(.*)$", re.I)
 NO_FINDINGS_RE = re.compile(r"^\s*[*_`]*no findings\.?[*_`]*\s*$", re.I)
 HEADER_NAMES = ("id", "severity", "location", "finding", "source")
+# A findings table needs at least these columns; other tables are ignored.
+REQUIRED_HEADER = ("id", "severity", "location")
+# Tables under these headings list things that are not findings.
+NOT_FINDINGS_RE = re.compile(r"not raised|suspicious", re.I)
+HEADING_LINE_RE = re.compile(r"^ {0,3}#{1,6}\s+(.*?)\s*#*\s*$")
 # "confirmed by zizmor (template-injection)" is read as "confirmed by zizmor".
 PAREN_TAIL_RE = re.compile(r"\s*\([^)]*\)\s*$")
 
@@ -95,6 +101,7 @@ def parse_locations(cell: str) -> list[tuple[str, int]]:
     """(path, line) pairs in a Location cell: `a.yml:3, 9` or `a.yml:3`, `b.yml:5`."""
     found: list[tuple[str, int]] = []
     for path, lines in LOCATION_RE.findall(_clean(cell)):
+        path = posixpath.normpath(path)  # "./a.yml" and "a.yml" are one file
         for part in lines.split(","):
             first = re.split(r"[-–]", part.strip())[0].strip()
             if first.isdigit():
@@ -123,7 +130,11 @@ def parse_report(text: str, id_pattern: str) -> Report:
     report = Report()
     lines = prose_lines(text)
     columns: dict[str, int] | None = None
+    excluded = False  # inside a section such as "Scanner findings not raised"
     for line in lines:
+        heading = HEADING_LINE_RE.match(line)
+        if heading:
+            excluded = bool(NOT_FINDINGS_RE.search(heading.group(1)))
         cells = _cells(line)
         if cells is None:
             columns = None
@@ -142,8 +153,11 @@ def parse_report(text: str, id_pattern: str) -> Report:
         if all(SEPARATOR_RE.match(c.replace(" ", "")) for c in cleaned if c) and any(cleaned):
             continue
         if "id" in cleaned and "location" in cleaned:
-            columns = {name: cleaned.index(name) for name in HEADER_NAMES if name in cleaned}
+            is_findings = not excluded and all(name in cleaned for name in REQUIRED_HEADER)
+            columns = {name: cleaned.index(name) for name in HEADER_NAMES if name in cleaned} if is_findings else {}
             continue
+        if excluded or columns == {}:
+            continue  # a table that does not list findings
         first = _clean(cells[0]) if cells else ""
         if columns is not None:
             report.rows.append(_row_from(cells, columns))
@@ -277,6 +291,18 @@ def _fixture_problems(root: Path, fixture: str, entry: object, known: list[str],
             problems.append(f"{where}: scanners must map tool names to lists of rule names")
     for n, control in enumerate(controls):
         where = f"controls[{n}]"
+        if isinstance(control, dict) and _span_ok(control.get("span")):
+            for issue in issues:
+                if (
+                    isinstance(issue, dict)
+                    and issue.get("file") == control.get("file")
+                    and _span_ok(issue.get("span"))
+                    and issue["span"][0] <= control["span"][1]
+                    and control["span"][0] <= issue["span"][1]
+                ):
+                    problems.append(
+                        f"{where}: span overlaps issue {issue.get('id')!r}, so a correct finding would count as a false positive"
+                    )
         if not isinstance(control, dict) or set(control) - CONTROL_KEYS or not {"file", "span"} <= set(control):
             problems.append(f"{where}: needs file and span (optional note, expected_scanner)")
             continue
