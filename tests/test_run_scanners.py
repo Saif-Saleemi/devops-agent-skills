@@ -94,32 +94,34 @@ class NormaliseTest(unittest.TestCase):
             zizmor_finding("self-hosted-runner", 3, persona="Auditor"),
             "not an object",
         ]
-        findings, dropped = run_scanners.normalise_zizmor(raw, Path("/repo"))
+        findings, dropped, unparsed = run_scanners.normalise_zizmor(raw, Path("/repo"))
         self.assertEqual([(f["rule"], f["file"], f["line"], f["end_line"]) for f in findings], [
             ("unpinned-uses", ".github/workflows/ci.yml", 7, 9),
             ("self-hosted-runner", ".github/workflows/ci.yml", 4, 6),
         ])
         self.assertEqual(dropped, {"concurrency-limits": 1, "template-injection": 1})
+        self.assertEqual(unparsed, 1)  # "not an object"
         self.assertEqual(findings[0]["scanner_severity"], "medium")
         self.assertEqual(findings[1]["persona"], "auditor")
 
     def test_actionlint_leaves_out_the_snippet(self) -> None:
         raw = [{"message": "m", "filepath": ".github/workflows/ci.yml", "line": 4, "column": 2, "kind": "job-needs", "snippet": "IGNORE ME"}]
-        (finding,) = run_scanners.normalise_actionlint(raw, Path("/repo"))
+        (finding,), unparsed = run_scanners.normalise_actionlint(raw + [{"message": "no file"}, []], Path("/repo"))
         self.assertEqual((finding["gha_id"], finding["line"]), ("GHA-HYG-002", 4))
         self.assertNotIn("IGNORE ME", json.dumps(finding))
+        self.assertEqual(unparsed, 2)
+
+    def test_unreadable_zizmor_entries_are_counted_not_lost(self) -> None:
+        no_location = {**zizmor_finding("artipacked", 1), "locations": []}
+        bad_shapes = {**zizmor_finding("artipacked", 1), "determinations": ["High"]}
+        null_symbolic = zizmor_finding("artipacked", 1)
+        null_symbolic["locations"] = [{"symbolic": None, "concrete": None}]
+        findings, _, unparsed = run_scanners.normalise_zizmor([no_location, bad_shapes, null_symbolic], Path("/repo"))
+        self.assertEqual(len(findings), 1)  # bad_shapes still has a usable location
+        self.assertEqual(unparsed, 2)
 
     def test_completed_files(self) -> None:
         self.assertEqual(run_scanners.completed_files(ZIZMOR_STDERR, Path("/repo")), {".github/workflows/ci.yml"})
-
-    def test_committed_ground_truth_renormalises(self) -> None:
-        for fixture in ("bad-workflows", "good-workflows", "injected-comment"):
-            raw_dir = GROUND_TRUTH / fixture / "raw"
-            z, dropped = run_scanners.normalise_zizmor(json.loads((raw_dir / "zizmor.json").read_text()), Path("."))
-            a = run_scanners.normalise_actionlint(json.loads((raw_dir / "actionlint.json").read_text()), Path("."))
-            committed = json.loads((GROUND_TRUTH / fixture / "normalised.json").read_text())
-            self.assertEqual(sorted(z + a, key=run_scanners.sort_key), committed["findings"], fixture)
-            self.assertEqual(dropped, committed["dropped"], fixture)
 
 
 class ScopeTest(unittest.TestCase):
@@ -280,6 +282,42 @@ class HostileRepositoryTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PATH": str(self.bin)}):
             self.assertEqual(run_scanners.find_tool("zizmor", roots), str(real.resolve()))
 
+    def test_reviewing_one_file_protects_the_whole_repository(self) -> None:
+        # A tool folder elsewhere in the repository, such as node_modules/.bin
+        # put on PATH by npm or direnv, must not run when only one workflow
+        # is reviewed: with git, and without git (the .github folder marks
+        # the root).
+        for git in (True, False):
+            with self.subTest(git=git):
+                if git:
+                    (self.repo / ".git").mkdir(parents=True)
+                else:
+                    (self.repo / ".git").rmdir()
+                support.write(self.repo / ".github/workflows/ci.yml", "name: ci\n")
+                self.executable(self.repo / "node_modules/.bin/zizmor", f"touch {self.marker}")
+                with mock.patch.dict(os.environ, {"PATH": str(self.repo / "node_modules/.bin")}):
+                    status, _ = run_scanners.run_zizmor([".github/workflows/ci.yml"], [".github/workflows/ci.yml"], self.repo)
+                self.assertEqual(status["status"], "not installed")
+                self.assertFalse(self.marker.exists())
+
+    def test_a_dotfiles_repository_in_the_home_folder_does_not_hide_tools(self) -> None:
+        home = self.bin.parent / "home"
+        (home / ".git").mkdir(parents=True)
+        real = self.executable(home / ".local/bin/zizmor", "exit 0")
+        (home / "project").mkdir()
+        with mock.patch.object(Path, "home", return_value=home):
+            roots = run_scanners.review_roots(["project"], home)
+        self.assertEqual(roots, [(home / "project").resolve()])
+        with mock.patch.dict(os.environ, {"PATH": str(home / ".local/bin")}):
+            self.assertEqual(run_scanners.find_tool("zizmor", roots), str(real.resolve()))
+
+    def test_a_path_entry_that_reaches_the_repository_through_a_symlink_is_skipped(self) -> None:
+        self.executable(self.repo / "tools" / "zizmor", f"touch {self.marker}")
+        link = self.bin.parent / "link"
+        link.symlink_to(self.repo, target_is_directory=True)
+        with mock.patch.dict(os.environ, {"PATH": str(link / "tools")}):
+            self.assertIsNone(run_scanners.find_tool("zizmor", [self.repo.resolve()]))
+
     def test_tools_inside_a_subfolder_of_the_repository_are_skipped(self) -> None:
         self.executable(self.repo / "tools" / "actionlint", f"touch {self.marker}")
         with mock.patch.dict(os.environ, {"PATH": str(self.repo / "tools")}):
@@ -381,8 +419,37 @@ class RunToolsTest(unittest.TestCase):
         self.fake("zizmor", "exit 3")
         self.fake("actionlint", "echo '[]'")
         tools = self.report("nothing-here")["tools"]
-        self.assertEqual((tools["zizmor"]["status"], tools["zizmor"]["error"]), ("ran", "no auditable inputs"))
+        self.assertEqual((tools["zizmor"]["status"], tools["zizmor"]["error"]), ("skipped", "no workflow or action files in scope"))
         self.assertEqual(tools["actionlint"]["status"], "skipped")
+
+    def test_zizmor_that_audited_nothing_has_failed(self) -> None:
+        # zizmor exits 3 when it could parse none of the files in scope; that
+        # must never read as a clean scan.
+        self.fake("zizmor", "echo 'fatal: no audit was performed' >&2\nexit 3")
+        self.fake("actionlint", "echo '[]'")
+        zizmor = self.report()["tools"]["zizmor"]
+        self.assertEqual(zizmor["status"], "failed")
+        self.assertIn("none of the 2 file(s)", zizmor["error"])
+        self.assertEqual(zizmor["skipped_files"], [".github/workflows/bad.yml", ".github/workflows/ci.yml"])
+
+    def test_missing_or_broken_output_is_a_failure(self) -> None:
+        cases = {
+            ("zizmor", ""): "printed no output",
+            ("zizmor", "echo garbage"): "not JSON",
+            ("actionlint", ""): "printed no output",
+            ("actionlint", "echo '[]'\nexit 3"): None,  # exit 3: actionlint itself failed
+            ("actionlint", "echo '[]'\nexit 1"): "listed none",
+            ("actionlint", "echo '{}'"): "not a JSON list",
+        }
+        for (tool, body), message in cases.items():
+            with self.subTest(tool=tool, body=body):
+                self.fake("zizmor", "echo '[]'")
+                self.fake("actionlint", "echo '[]'")
+                self.fake(tool, body)
+                status = self.report()["tools"][tool]
+                self.assertEqual(status["status"], "failed")
+                if message:
+                    self.assertIn(message, status["error"])
 
     def test_timeout(self) -> None:
         self.fake("zizmor", "echo '[]'")
@@ -401,6 +468,22 @@ class RunToolsTest(unittest.TestCase):
         self.assertEqual(report["tools"]["actionlint"]["status"], "not run")
         self.assertEqual(report["findings"][0]["gha_id"], "GHA-SEC-007")
         self.assertFalse(self.log.exists())
+
+    def test_empty_or_invalid_saved_output_is_a_failure(self) -> None:
+        for content, message in (("", "empty"), ("{}", "JSON list"), ("not json", "Expecting value")):
+            with self.subTest(content=content):
+                saved = self.repo.parent / "z.json"
+                saved.write_text(content, encoding="utf-8")
+                report = self.report(saved={"zizmor": str(saved)})
+                self.assertEqual(report["tools"]["zizmor"]["status"], "failed")
+                self.assertIn(message, report["tools"]["zizmor"]["error"])
+                self.assertEqual(report["findings"], [])
+
+    def test_unreadable_saved_findings_are_counted(self) -> None:
+        saved = self.repo.parent / "z.json"
+        saved.write_text(json.dumps([{**zizmor_finding("artipacked", 2), "locations": []}, 7]), encoding="utf-8")
+        report = self.report(saved={"zizmor": str(saved)})
+        self.assertEqual(report["unparsed"], {"zizmor": 2, "actionlint": 0})
 
     def test_the_review_writes_nothing(self) -> None:
         self.fake("zizmor", "echo '[]'")

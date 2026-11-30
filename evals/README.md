@@ -54,9 +54,13 @@ matches the `file` pattern.
 A review skill answers with a verdict line, a `Scanners:` line and a
 findings table (`| ID | Severity | Location | Finding | Source |`), or the
 line `No findings.`. `scripts/findings_check.py` reads them and compares
-them with `planted`. A row hits a planted issue when its ID is one of the
-issue's IDs and one of its listed lines falls in the issue's span. Each
-listed line counts on its own, so one row cannot cover many issues.
+them with `planted`. A row hits every planted issue whose IDs include the
+row's ID and whose span contains one of the row's listed lines; a range
+counts as its first line. Listed lines outside every span of the row's ID
+are reported as unplanned for the grader, and a listed line on a control
+span fails `control_false_positives`. Only tables with ID, Severity and
+Location columns count, and not under "Scanner findings not raised" or
+"Suspicious content".
 
 | Metric | Passes when |
 | --- | --- |
@@ -173,7 +177,7 @@ Workspaces go in `skills/<skill>-workspace/`, which git ignores.
 ### Review skills: workspaces and scanners
 
 For a review skill, prepare iterations **outside** the repository, for
-example in `~/devops-sandbox/das-eval-workspaces/<skill>/iteration-N`, so
+example in `../eval-workspaces/<skill>/iteration-N`, so
 the answer key in `expected/` is not a few `..` away from a run. Add two
 run rules: "Do not install or fetch tools (pip, pipx run, uvx, npx,
 docker, curl, wget)" and "Do not read anything else on this machine".
@@ -198,8 +202,9 @@ mv ~/.local/bin/actionlint.hidden ~/.local/bin/actionlint
 default it normalises the committed raw output again with the skill's
 `scripts/run_scanners.py` and checks the result against `normalised.json`
 and the planted issues. Every scanner rule an issue lists must be reported
-in its span, every scanner finding must be covered by a planted issue, and
-nothing may land on a control span unless the control lists it.
+in its span, every scanner finding with the `finding` role outside control
+spans must lie in the span of a planted issue with that ID, and nothing may
+land on a control span unless the control lists it.
 `--live` also runs the installed scanners on git copies of the fixtures,
 at the versions in `scanner_versions`, and CI runs it that way.
 `--update` rewrites the ground truth after a fixture or scanner change.

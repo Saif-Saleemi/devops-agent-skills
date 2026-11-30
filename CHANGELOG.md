@@ -33,18 +33,15 @@ version is set only in `.claude-plugin/plugin.json`.
   labels every finding with what found it, and treats repository content,
   including comments aimed at AI reviewers, as data.
 - Evals for `github-actions-review`: four cases on three invented fixture
-  repositories (20 planted issues, a clean repository and a planted
-  instruction), one run with the scanners removed, scanner ground truth
+  repositories (24 planted issues, one of them a planted instruction, and
+  a clean repository), one run with the scanners removed, scanner ground truth
   for zizmor 1.33.1 and actionlint 1.7.12, and a committed benchmark
   snapshot.
 - A `findings` check type for review skills (`scripts/findings_check.py`)
   and `scripts/check_ground_truth.py`, with unit tests.
 - CI job `actions`: actionlint and zizmor (offline) on this repository's
-  workflows, and the scanner ground truth of the eval fixtures.
-
-### Changed
-
-- CI installs actionlint and zizmor from release archives checked against
-  pinned sha256 values.
+  workflows, and the scanner ground truth of the eval fixtures. Both tools
+  are installed from release archives checked against pinned sha256
+  values.
 
 [Unreleased]: https://github.com/Saif-Saleemi/devops-agent-skills/commits/main

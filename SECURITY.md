@@ -35,8 +35,9 @@ sit in the instructions as well as in code. Examples:
 - GitHub Actions are pinned to full commit SHAs, with the version in a
   comment beside each one. The tools the workflow installs are pinned too:
   skills-ref to a commit, and Claude Code, pyright, gitleaks, actionlint
-  and zizmor to exact versions. Their own dependencies are resolved at
-  install time. The gitleaks, actionlint and zizmor archives are checked
+  and zizmor to exact versions. The dependencies of skills-ref, Claude
+  Code and pyright are resolved at install time. The gitleaks, actionlint
+  and zizmor archives are checked
   against sha256 values pinned in the workflow.
 - The workflows are linted with actionlint and audited with zizmor in
   offline mode on every CI run. One low zizmor finding is accepted, with

@@ -61,9 +61,9 @@ jobs:
         run: python3 scripts/check_skills.py
 
       # A pinned Claude Code is installed only to run `claude plugin
-      # validate` (D2). Its dependencies resolve at install time, which
-      # zizmor's adhoc-packages audit reports (low). A lockfile would need a
-      # local Node toolchain, which this repo does not use (D3).
+      # validate`. Its dependencies resolve at install time, which zizmor's
+      # adhoc-packages audit reports (low). A lockfile would need a local
+      # Node toolchain, which this repository does not use.
       - name: Install Claude Code (pinned)
         run: npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" # zizmor: ignore[adhoc-packages] pinned version, see comment above
 
@@ -146,9 +146,10 @@ jobs:
       - name: Lint our workflows with actionlint
         run: actionlint -shellcheck= -pyflakes=
 
-      # Offline only: no online audits and no token.
+      # Offline only: no online audits and no token. --strict-collection
+      # fails the step when zizmor cannot read a workflow.
       - name: Audit our workflows with zizmor
-        run: zizmor --offline --no-progress --format=github .github/workflows
+        run: zizmor --offline --strict-collection --no-progress --format=github .github/workflows
 
       # Runs both scanners on git copies of the eval fixtures and compares
       # the result with the committed ground truth and the planted issues.

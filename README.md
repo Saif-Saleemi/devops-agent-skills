@@ -154,7 +154,7 @@ finding may point at. Activation cost is from `claude plugin details`.
 
 | Skill | Evals | Pass rate with / without | Recall: scripted (ID and line) | Recall: judged (any wording), with / without | False positives on controls | Activation cost |
 | --- | --- | --- | --- | --- | --- | --- |
-| `github-actions-review` | 4 | 100% / 29.3% | 100% (120 of 120 planted issues, 4 of 4 critical in every run) | 100% / 91.7% | 0 in 12 with-skill runs | ~330 tokens always-on, ~1.8k on invoke |
+| `github-actions-review` | 4 | 100% / 29.3% | 100%: 20 of 20 planted issues, 4 of 4 critical, in each run of evals 1 and 3; 4 of 4 in each run of eval 4 | 100% / 91.7% | 0 in 12 with-skill runs | ~330 tokens always-on, ~1.8k on invoke |
 | `adr-writer` | 3 | 100% / 78.1% | n/a | n/a | n/a | ~200 tokens always-on, ~2.4k on invoke |
 
 For `github-actions-review`, the baseline replies are prose with no
@@ -164,6 +164,13 @@ wording. One eval runs with zizmor and actionlint removed: every finding
 is then labelled "found by reading", and recall stays 20 of 20. Details
 are in [evals/README.md](evals/README.md) and
 [evals/results/](evals/results/).
+
+The `github-actions-review` numbers were measured before the review fixes
+to its scanner script, instructions and report template, and before the
+grader fixes (see [CHANGELOG.md](CHANGELOG.md)). Re-grading the committed
+runs with the fixed grader gives the same results, but the skill itself
+has not been re-run, so `scripts/check_evals.py` reports the snapshot as
+stale until it is.
 
 ## How it is tested
 

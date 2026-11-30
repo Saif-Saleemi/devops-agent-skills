@@ -224,7 +224,7 @@ class CheckRunTest(RunFixture):
         self.assertIn("found 2", item["evidence"])
         fixture = self.root / "evals" / "demo" / "fixtures" / "repo"
         changes = grade_evals.diff_trees(fixture, self.run_dir / "repo")
-        ctx = grade_evals.RunContext(self.run_dir, changes, None)
+        ctx = grade_evals.RunContext(self.run_dir, changes, None, self.root, "evals/demo/fixtures/repo")
         ok, _ = grade_evals.run_check(
             ctx, {"expectation": 3, "type": "headings", "required": ["Considered Options"], "file": "0002-"}
         )

@@ -7,7 +7,9 @@ For every skill in skills/ this checks:
   `files` relative to the repository root), its ids and expectation texts
   are unique and every input file it lists exists;
 - evals/<skill>/expected/checks.json, if present, is well formed and only
-  refers to real evals and expectations;
+  refers to real evals and expectations; for `findings` checks, the planted
+  file lies under evals/<skill>/expected/ and passes
+  findings_check.validate_planted();
 - evals/<skill>/trigger-queries.json, if present, is a non-empty list of
   unique {"query", "should_trigger"} items with both true and false cases;
 - evals/results/<skill>/ holds a consistent snapshot: meta.json,

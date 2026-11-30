@@ -112,10 +112,9 @@ class FindingsTestCase(unittest.TestCase):
 
 
 class ParseReportTest(unittest.TestCase):
-    def test_rows_verdict_and_scanners(self) -> None:
+    def test_rows_and_verdict(self) -> None:
         report = findings_check.parse_report(GOOD_REPORT, r"^X-")
         self.assertEqual(report.verdict, "Block")
-        self.assertEqual(report.scanners, "scan 1.0 ran")
         self.assertEqual([r.id for r in report.rows], ["X-SEC-002", "X-SEC-001", "X-REL-001"])
         self.assertEqual(report.rows[1].severity, "high")
         self.assertEqual(report.rows[1].label, "confirmed by scan")  # parenthetical dropped
@@ -154,6 +153,26 @@ class ParseReportTest(unittest.TestCase):
         report = findings_check.parse_report(text, r"^X-")
         self.assertEqual(report.rows, [])
         self.assertTrue(report.no_findings)
+
+    def test_columns_follow_the_header(self) -> None:
+        text = (
+            "| # | Source | ID | Location | Severity | Finding |\n| --- | --- | --- | --- | --- | --- |\n"
+            "| 1 | found by reading | X-SEC-001 | `ci.yml:7` | high | tag |\n"
+        )
+        (row,) = findings_check.parse_report(text, r"^X-").rows
+        self.assertEqual((row.id, row.severity, row.locations, row.label), ("X-SEC-001", "high", [("ci.yml", 7)], "found by reading"))
+
+    def test_a_later_heading_ends_the_not_raised_section(self) -> None:
+        text = (
+            "### Scanner findings not raised\n\n"
+            "| ID | Severity | Location | Finding | Source |\n| --- | --- | --- | --- | --- |\n"
+            "| X-SEC-001 | low | `ci.yml:9` | not raised | confirmed by scan |\n\n"
+            "### Findings\n\n"
+            "| ID | Severity | Location | Finding | Source |\n| --- | --- | --- | --- | --- |\n"
+            "| X-SEC-001 | high | `ci.yml:7` | tag | found by reading |\n"
+        )
+        rows = findings_check.parse_report(text, r"^X-").rows
+        self.assertEqual([(r.id, r.severity) for r in rows], [("X-SEC-001", "high")])
 
     def test_dot_slash_locations_are_the_same_file(self) -> None:
         self.assertEqual(findings_check.parse_locations("`./ci.yml:9`"), [("ci.yml", 9)])
@@ -232,6 +251,37 @@ class ValidatePlantedTest(FindingsTestCase):
         doc["fixtures"][FIXTURE]["controls"][0]["span"] = [8, 9]
         self.assertTrue(any("overlaps issue 'P2'" in p for p in self.problems(doc)))
 
+    def test_duplicate_ids_and_unknown_severities(self) -> None:
+        doc = planted_document()
+        issues = doc["fixtures"][FIXTURE]["issues"]
+        issues[1]["id"] = "P1"
+        issues[2]["severity"] = "severe"
+        doc["verdict_rules"][1]["min_severity"] = "huge"
+        problems = " | ".join(self.problems(doc))
+        for part in ("issues[1]: id must be a unique string", "issues[2]: severity", "verdict_rules[1].min_severity"):
+            self.assertIn(part, problems)
+
+    def test_verdict_rule_order(self) -> None:
+        doc = planted_document()
+        del doc["verdict_rules"][1]["min_severity"]  # would always match, hiding rules 2 and 3
+        doc["verdict_rules"][3]["id_prefixes"] = ["X-SEC-"]
+        problems = " | ".join(self.problems(doc))
+        self.assertIn("verdict_rules[1] has no min_severity", problems)
+        self.assertIn("no min_severity or id_prefixes", problems)
+
+    def test_fixture_keys_and_files_must_be_canonical(self) -> None:
+        doc = planted_document()
+        doc["fixtures"]["./" + FIXTURE] = doc["fixtures"].pop(FIXTURE)
+        self.assertTrue(any("canonical" in p for p in self.problems(doc)))
+        doc = planted_document()
+        doc["fixtures"][FIXTURE]["issues"][0]["file"] = "./ci.yml"
+        self.assertTrue(any("not a file in the fixture" in p for p in self.problems(doc)))
+
+    def test_issue_scanners_must_be_tools_a_label_names(self) -> None:
+        doc = planted_document()
+        doc["fixtures"][FIXTURE]["issues"][0]["scanners"] = {"scna": ["pin"]}
+        self.assertTrue(any("no label mentions" in p for p in self.problems(doc)))
+
     def test_check_problems(self) -> None:
         doc = planted_document()
         doc["fixtures"]["evals/demo/fixtures/empty"] = {"issues": [], "controls": []}
@@ -243,6 +293,9 @@ class ValidatePlantedTest(FindingsTestCase):
         self.assertTrue(cp({"metric": "issues_found", "issues": ["P9"]}, doc, FIXTURE))
         self.assertTrue(cp({"metric": "verdict", "verdict": "Maybe"}, doc, FIXTURE))
         self.assertTrue(cp({"metric": "labels", "scanners": ["scan"]}, doc, "evals/demo/fixtures/empty"))
+        self.assertTrue(cp({"metric": "labels", "scanners": ["scna"]}, doc, FIXTURE))
+        self.assertTrue(cp({"metric": "control_false_positives"}, doc, "evals/demo/fixtures/empty"))
+        self.assertEqual(cp({"metric": "control_false_positives"}, doc, FIXTURE), [])
 
 
 class MetricTest(FindingsTestCase):
@@ -302,6 +355,22 @@ class MetricTest(FindingsTestCase):
         self.assertFalse(ok)
         self.assertIn("give 'OK'", evidence)
 
+    def test_verdict_must_equal_the_expected_one(self) -> None:
+        # Consistent with its own rows, but the rows under-rate everything.
+        text = table("| X-SEC-001 | low | `ci.yml:7` | x | found by reading |", verdict="OK")
+        ok, evidence = self.run_metric(text, metric="verdict", verdict="Block")
+        self.assertFalse(ok)
+        self.assertIn("expected 'Block'", evidence)
+
+    def test_table_and_no_findings_line_fail_format(self) -> None:
+        text = table("| X-SEC-001 | high | `ci.yml:7` | x | found by reading |") + "\nNo findings.\n"
+        ok, evidence = self.run_metric(text, metric="format")
+        self.assertFalse(ok)
+        self.assertIn("both a findings table and 'No findings.'", evidence)
+
+    def test_unknown_metric_fails(self) -> None:
+        self.assertEqual(self.run_metric(GOOD_REPORT, metric="precision"), (False, "unknown metric 'precision'"))
+
     def test_format_problems(self) -> None:
         text = table(
             "| X-SEC-999 | severe | `ci.yml:99` | x | guessed |",
@@ -321,6 +390,37 @@ class MetricTest(FindingsTestCase):
         ok, evidence = self.run_metric(not_run, metric="labels", scanners=[])
         self.assertFalse(ok)
         self.assertIn("did not run", evidence)
+
+    def test_unknown_label_fails_labels(self) -> None:
+        text = table("| X-SEC-001 | high | `ci.yml:7` | x | spotted by scan |")
+        ok, evidence = self.run_metric(text, metric="labels", scanners=["scan"], min=0.0)
+        self.assertFalse(ok)
+        self.assertIn("unknown label", evidence)
+
+    def test_a_label_needs_its_tool_file_and_role(self) -> None:
+        doc = planted_document()
+        doc["labels"]["confirmed by scan and lint"] = ["scan", "lint"]
+        support.write_json(self.root / PLANTED, doc)
+        both = table("| X-SEC-001 | high | `ci.yml:7` | x | confirmed by scan and lint |")
+        ok, evidence = self.run_metric(both, metric="labels", scanners=["scan", "lint"], min=0.0)
+        self.assertFalse(ok)  # only scan reported it
+        self.assertIn("claims lint", evidence)
+        for change in ({"file": "other.yml"}, {"role": "not-raised"}):
+            with self.subTest(change=change):
+                gt = copy.deepcopy(GROUND_TRUTH)
+                gt["findings"][0].update(change)
+                support.write_json(self.root / "evals/demo/expected/gt.json", gt)
+                text = table("| X-SEC-001 | high | `ci.yml:7` | x | confirmed by scan |")
+                self.assertFalse(self.run_metric(text, metric="labels", scanners=["scan"], min=0.0)[0])
+
+    def test_labels_fail_when_no_scanner_flagged_issue_was_found(self) -> None:
+        # 0 of 0 is not a pass when the scanners flagged planted issues.
+        for text in ("**Verdict: OK** (rule 4)\n\nNo findings.\n", table("| X-REL-001 | low | `ci.yml:4` | x | found by reading |", verdict="OK")):
+            with self.subTest(text=text[:30]):
+                ok, evidence = self.run_metric(text, metric="labels", scanners=["scan"], min=0.9)
+                self.assertFalse(ok, evidence)
+        # Without scanners there is nothing they could confirm.
+        self.assertTrue(self.run_metric("**Verdict: OK** (rule 4)\n\nNo findings.\n", metric="labels", scanners=[])[0])
 
     def test_context_findings_back_a_row_anywhere_in_the_file(self) -> None:
         doc = planted_document()

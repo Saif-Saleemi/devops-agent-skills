@@ -10,8 +10,9 @@ default   Normalise the committed raw output again with the skill's
           the committed result matches the mapping in use. Then compare the
           planted file with it:
           - every scanner rule a planted issue lists is reported in its span;
-          - every scanner finding with the "finding" role lies in the span of
-            a planted issue with that GHA ID, so the planted list is complete;
+          - every scanner finding with the "finding" role, outside control
+            spans, lies in the span of a planted issue with that GHA ID, so
+            the planted list is complete;
           - every scanner finding on a control span is one that the control
             lists in expected_scanner.
 --live    Also copy each fixture to a temporary git repository, as an eval
@@ -73,9 +74,14 @@ def planted_path(root: Path) -> Path:
 
 
 def normalise(raw_zizmor: list[Any], raw_actionlint: list[Any], cwd: Path) -> dict[str, Any]:
-    """The part of run_scanners' output that grading and this check use."""
-    zizmor, dropped = run_scanners.normalise_zizmor(raw_zizmor, cwd)
-    findings = sorted(zizmor + run_scanners.normalise_actionlint(raw_actionlint, cwd), key=run_scanners.sort_key)
+    """The part of run_scanners' output that grading and this check use.
+    Raises ValueError if any scanner entry could not be read, so a change in
+    a scanner's output format cannot shrink the ground truth unnoticed."""
+    zizmor, dropped, z_unparsed = run_scanners.normalise_zizmor(raw_zizmor, cwd)
+    actionlint, a_unparsed = run_scanners.normalise_actionlint(raw_actionlint, cwd)
+    if z_unparsed or a_unparsed:
+        raise ValueError(f"unreadable scanner entries: zizmor {z_unparsed}, actionlint {a_unparsed}")
+    findings = sorted(run_scanners.dedupe(zizmor + actionlint), key=run_scanners.sort_key)
     return {"findings": findings, "dropped": dict(sorted(dropped.items()))}
 
 
@@ -114,14 +120,18 @@ def live_run(fixture: Path) -> tuple[dict[str, str], list[Any], list[Any], list[
             versions[tool] = run_scanners.tool_version(exe, version_flag, repo) or "unknown"
             proc = run_scanners.run_command([exe, *cmd[1:]], repo)
             if proc.returncode not in ok_codes:
-                problems.append(f"{tool} exited with {proc.returncode}")
+                tail = (proc.stderr.strip().splitlines() or [""])[-1]
+                problems.append(f"{tool} exited with {proc.returncode}: {tail[:200]}")
                 continue
             if tool == "zizmor":
                 skipped = sorted(set(scope) - run_scanners.completed_files(proc.stderr, repo))
                 if skipped:
                     problems.append(f"zizmor skipped {skipped} (could not parse them)")
-            data = json.loads(proc.stdout or "[]")
-            raw[tool] = data if isinstance(data, list) else []
+            data = json.loads(proc.stdout) if proc.stdout.strip() else None
+            if not isinstance(data, list):
+                problems.append(f"{tool} printed no JSON list")
+                continue
+            raw[tool] = data
     return versions, raw["zizmor"], raw["actionlint"], problems
 
 
@@ -156,6 +166,8 @@ def check(root: Path, live: bool, update: bool) -> Report:
     path = planted_path(root)
     planted = load_json(path)
     expected_versions: dict[str, str] = planted.get("scanner_versions", {})
+    if not any(entry.get("ground_truth") for entry in planted["fixtures"].values()):
+        report.error(path, "no fixture names a ground_truth file, so nothing is checked")
     for fixture_rel, entry in planted["fixtures"].items():
         gt_rel = entry.get("ground_truth")
         if gt_rel is None:
@@ -170,9 +182,11 @@ def check(root: Path, live: bool, update: bool) -> Report:
                 report.error(fixture, problem)
             if problems:
                 continue
-            for tool, version in versions.items():
-                if expected_versions.get(tool) != version:
-                    report.error(path, f"{tool} {version} is installed; the ground truth is for {expected_versions.get(tool)}")
+            mismatched = [t for t, v in versions.items() if expected_versions.get(t) != v]
+            for tool in mismatched:
+                report.error(path, f"{tool} {versions[tool]} is installed; the ground truth is for {expected_versions.get(tool)}")
+            if mismatched:
+                continue  # never compare with, or write, output from other versions
             live_result = normalise(raw_z, raw_a, fixture)
             if update:
                 raw_dir.mkdir(parents=True, exist_ok=True)

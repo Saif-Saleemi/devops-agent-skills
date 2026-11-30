@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from . import support  # sets up the import path for the scripts
 import check_ground_truth
@@ -48,6 +49,18 @@ class CompareTest(unittest.TestCase):
         findings = [finding("zizmor", "unpinned-uses", "GHA-SEC-001", 6), finding("actionlint", "job-needs", "GHA-HYG-002", 20)]
         problems = check_ground_truth.compare_with_planted(ENTRY, findings)
         self.assertEqual(problems, ["actionlint job-needs (GHA-HYG-002) at ci.yml:20 is not covered by a planted issue with that ID"])
+
+    def test_a_finding_must_match_the_planted_id(self) -> None:
+        # A mapping regression (the right line, the wrong ID) is not covered.
+        problems = check_ground_truth.compare_with_planted(ENTRY, [
+            finding("zizmor", "unpinned-uses", "GHA-SEC-001", 6),
+            finding("zizmor", "unpinned-uses", "GHA-SEC-007", 6),
+        ])
+        self.assertEqual(problems, ["zizmor unpinned-uses (GHA-SEC-007) at ci.yml:6 is not covered by a planted issue with that ID"])
+
+    def test_a_planted_rule_must_come_from_its_tool(self) -> None:
+        problems = check_ground_truth.compare_with_planted(ENTRY, [finding("actionlint", "unpinned-uses", "GHA-SEC-001", 6)])
+        self.assertTrue(any("P1: zizmor unpinned-uses is not reported" in p for p in problems))
 
     def test_finding_on_a_control(self) -> None:
         findings = [finding("zizmor", "unpinned-uses", "GHA-SEC-001", 6), finding("zizmor", "artipacked", "GHA-SEC-007", 11)]
@@ -104,6 +117,48 @@ class CheckTest(unittest.TestCase):
     def test_missing_ground_truth(self) -> None:
         (self.root / GT / "raw" / "zizmor.json").unlink()
         self.assertTrue(any("--update" in e for e in self.errors()))
+
+    def test_no_ground_truth_at_all_is_an_error(self) -> None:
+        path = self.root / "evals/github-actions-review/expected/planted-issues.json"
+        data = json.loads(path.read_text())
+        for entry in data["fixtures"].values():
+            entry.pop("ground_truth", None)
+        path.write_text(json.dumps(data))
+        self.assertTrue(any("nothing is checked" in e for e in self.errors()))
+
+    def live(self, versions: dict[str, str] | None = None, edit_zizmor: bool = False, update: bool = False) -> list[str]:
+        """check() in --live or --update mode, with the committed raw output
+        standing in for the scanners."""
+        planted = json.loads((self.root / "evals/github-actions-review/expected/planted-issues.json").read_text())
+        expected = planted["scanner_versions"]
+
+        def fake_live_run(fixture: Path) -> tuple[dict[str, str], list[Any], list[Any], list[str]]:
+            gt = planted["fixtures"][fixture.relative_to(self.root).as_posix()]["ground_truth"]
+            raw = (self.root / gt).parent / "raw"
+            z = json.loads((raw / "zizmor.json").read_text())
+            if edit_zizmor and z:
+                z = z[1:]
+            return versions or expected, z, json.loads((raw / "actionlint.json").read_text()), []
+
+        with mock.patch.object(check_ground_truth, "live_run", side_effect=fake_live_run):
+            report = check_ground_truth.check(self.root, live=not update, update=update)
+        return [message for _, message in report.errors]
+
+    def test_live_run_that_matches(self) -> None:
+        self.assertEqual(self.live(), [])
+
+    def test_live_run_that_differs(self) -> None:
+        self.assertTrue(any("differs from a live run" in e for e in self.live(edit_zizmor=True)))
+
+    def test_other_scanner_versions_are_an_error_and_never_written(self) -> None:
+        before = {p: p.read_bytes() for p in (self.root / GT).rglob("*.json")}
+        errors = self.live(versions={"zizmor": "0.0.1", "actionlint": "1.7.12"}, edit_zizmor=True, update=True)
+        self.assertTrue(any("zizmor 0.0.1 is installed" in e for e in errors))
+        self.assertEqual({p: p.read_bytes() for p in (self.root / GT).rglob("*.json")}, before)
+
+    def test_unreadable_raw_entries_are_an_error(self) -> None:
+        with self.assertRaises(ValueError):
+            check_ground_truth.normalise([{"ident": "x", "locations": []}], [], self.root)
 
     def test_planted_issue_without_its_scanner(self) -> None:
         path = self.root / "evals/github-actions-review/expected/planted-issues.json"

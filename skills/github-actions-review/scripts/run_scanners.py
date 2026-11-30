@@ -224,13 +224,30 @@ def ignore_comments(scope: list[str], cwd: Path) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------- running
 
 
+def _project_root(folder: Path) -> Path:
+    """The root of the project that `folder` belongs to: the nearest
+    enclosing git repository (other than the home folder, which may hold a
+    dotfiles repository), else the folder that holds a `.github` folder on
+    the way up, else `folder` itself."""
+    home = Path.home().resolve()
+    for candidate in (folder, *folder.parents):
+        if candidate != home and (candidate / ".git").exists():
+            return candidate
+    for candidate in (folder, *folder.parents):
+        if candidate.name == ".github":
+            return candidate.parent
+    return folder
+
+
 def review_roots(paths: list[str], cwd: Path) -> list[Path]:
-    """The folders under review: each folder argument, or a file's folder."""
-    roots: list[Path] = []
+    """The trees under review, which tools are never taken from: for each
+    path argument, the whole project it belongs to, so reviewing a single
+    file still protects the rest of its repository."""
+    roots: set[Path] = set()
     for raw in paths:
-        base = Path(raw) if Path(raw).is_absolute() else cwd / raw
-        roots.append((base if base.is_dir() else base.parent).resolve())
-    return roots
+        base = (Path(raw) if Path(raw).is_absolute() else cwd / raw).resolve()
+        roots.add(_project_root(base if base.is_dir() else base.parent))
+    return sorted(roots)
 
 
 def find_tool(name: str, roots: list[Path]) -> str | None:
@@ -359,14 +376,23 @@ def run_zizmor(paths: list[str], scope: list[str], cwd: Path) -> tuple[dict[str,
         return _status("failed", version=version, command=cmd, error=str(exc)), []
     audited = completed_files(proc.stderr, cwd)
     skipped = [f for f in scope if f not in audited]
-    if proc.returncode == 3:  # no auditable inputs: every file failed to parse, or none in scope
-        return _status("ran", version=version, command=cmd, exit_code=3,
-                       error="no auditable inputs", skipped_files=skipped), []
+    if proc.returncode == 3:
+        # No auditable inputs: zizmor audited nothing. With files in scope
+        # that is a failure, never a clean scan.
+        if not scope:
+            return _status("skipped", version=version, command=cmd, exit_code=3,
+                           error="no workflow or action files in scope"), []
+        return _status("failed", version=version, command=cmd, exit_code=3,
+                       error=f"zizmor audited none of the {len(scope)} file(s) in scope "
+                       "(it could not parse them, or .gitignore excludes them)",
+                       skipped_files=skipped), []
     if proc.returncode != 0:
         tail = proc.stderr.strip().splitlines()[-1:] or [""]
         return _status("failed", version=version, command=cmd, exit_code=proc.returncode, error=tail[0][:MESSAGE_LIMIT]), []
+    if not proc.stdout.strip():
+        return _status("failed", version=version, command=cmd, exit_code=0, error="zizmor printed no output"), []
     try:
-        raw = json.loads(proc.stdout or "[]")
+        raw = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         return _status("failed", version=version, command=cmd, exit_code=0, error=f"output is not JSON: {exc}"), []
     if not isinstance(raw, list):
@@ -398,48 +424,65 @@ def run_actionlint(
         tail = (proc.stderr or proc.stdout).strip().splitlines()[:1] or [""]
         return _status("failed", version=version, command=cmd, exit_code=proc.returncode,
                        error=tail[0][:MESSAGE_LIMIT], external_linters=linters), []
+    if not proc.stdout.strip():
+        return _status("failed", version=version, command=cmd, exit_code=proc.returncode,
+                       error="actionlint printed no output", external_linters=linters), []
     try:
-        raw = json.loads(proc.stdout or "[]")
+        raw = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         return _status("failed", version=version, command=cmd, exit_code=proc.returncode,
                        error=f"output is not JSON: {exc}", external_linters=linters), []
     if not isinstance(raw, list):
         return _status("failed", version=version, command=cmd, exit_code=proc.returncode,
                        error="output is not a JSON list", external_linters=linters), []
+    if proc.returncode == 1 and not raw:
+        return _status("failed", version=version, command=cmd, exit_code=1,
+                       error="actionlint reported problems but listed none", external_linters=linters), []
     return _status("ran", version=version, command=cmd, exit_code=proc.returncode, external_linters=linters), raw
 
 
 # ---------------------------------------------------------------- normalising
 
 
+def _obj(value: object) -> dict[str, Any]:
+    """`value` if it is a JSON object, else an empty one."""
+    return value if isinstance(value, dict) else {}
+
+
 def _primary_location(finding: dict[str, Any]) -> dict[str, Any] | None:
-    locations = [loc for loc in finding.get("locations", []) if isinstance(loc, dict)]
-    primary = [loc for loc in locations if loc.get("symbolic", {}).get("kind") == "Primary"]
+    raw_locations = finding.get("locations")
+    locations = [loc for loc in raw_locations if isinstance(loc, dict)] if isinstance(raw_locations, list) else []
+    primary = [loc for loc in locations if _obj(loc.get("symbolic")).get("kind") == "Primary"]
     chosen = (primary or locations)[:1]
     return chosen[0] if chosen else None
 
 
-def normalise_zizmor(raw: list[Any], cwd: Path) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Findings in the common shape, and counts of dropped findings per rule."""
+def normalise_zizmor(raw: list[Any], cwd: Path) -> tuple[list[dict[str, Any]], dict[str, int], int]:
+    """Findings in the common shape, counts of dropped findings per rule, and
+    the number of entries that could not be read (no object or no file)."""
     findings: list[dict[str, Any]] = []
     dropped: dict[str, int] = {}
+    unparsed = 0
     for item in raw:
         if not isinstance(item, dict):
+            unparsed += 1
             continue
         rule = str(item.get("ident", ""))
-        det = item.get("determinations") or {}
+        det = _obj(item.get("determinations"))
         persona = str(det.get("persona", "Regular"))
         if persona != "Regular" and rule not in KEEP_BEYOND_REGULAR:
             dropped[rule] = dropped.get(rule, 0) + 1
             continue
         location = _primary_location(item)
-        if location is None:
+        symbolic = _obj(location.get("symbolic")) if location else {}
+        local = _obj(_obj(symbolic.get("key")).get("Local"))
+        path = local.get("verbatim_path") or local.get("given_path")
+        if location is None or not isinstance(path, str):
+            unparsed += 1
             continue
-        symbolic = location.get("symbolic", {})
-        local = symbolic.get("key", {}).get("Local", {})
-        concrete = location.get("concrete", {}).get("location", {})
-        start = concrete.get("start_point", {}).get("row")
-        end = concrete.get("end_point", {}).get("row")
+        concrete = _obj(_obj(location.get("concrete")).get("location"))
+        start = _obj(concrete.get("start_point")).get("row")
+        end = _obj(concrete.get("end_point")).get("row")
         annotation = str(symbolic.get("annotation") or "")
         gha_id, role = zizmor_id(rule, annotation)
         findings.append(
@@ -448,7 +491,7 @@ def normalise_zizmor(raw: list[Any], cwd: Path) -> tuple[list[dict[str, Any]], d
                 "rule": rule,
                 "gha_id": gha_id,
                 "role": role,
-                "file": _rel(str(local.get("verbatim_path") or local.get("given_path") or "?"), cwd),
+                "file": _rel(path, cwd),
                 "line": start + 1 if isinstance(start, int) else None,
                 "end_line": end + 1 if isinstance(end, int) else None,
                 "scanner_severity": str(det.get("severity", "")).lower() or None,
@@ -457,14 +500,17 @@ def normalise_zizmor(raw: list[Any], cwd: Path) -> tuple[list[dict[str, Any]], d
                 "message": f"{item.get('desc', '')} ({annotation})"[:MESSAGE_LIMIT] if annotation else str(item.get("desc", ""))[:MESSAGE_LIMIT],
             }
         )
-    return findings, dropped
+    return findings, dropped, unparsed
 
 
-def normalise_actionlint(raw: list[Any], cwd: Path) -> list[dict[str, Any]]:
-    """Findings in the common shape. The snippet (workflow text) is left out."""
+def normalise_actionlint(raw: list[Any], cwd: Path) -> tuple[list[dict[str, Any]], int]:
+    """Findings in the common shape, and the number of entries that could not
+    be read. The snippet (workflow text) is left out."""
     findings: list[dict[str, Any]] = []
+    unparsed = 0
     for item in raw:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or not isinstance(item.get("filepath"), str):
+            unparsed += 1
             continue
         kind = str(item.get("kind", ""))
         message = str(item.get("message", ""))
@@ -476,7 +522,7 @@ def normalise_actionlint(raw: list[Any], cwd: Path) -> list[dict[str, Any]]:
                 "rule": kind,
                 "gha_id": gha_id,
                 "role": role,
-                "file": _rel(str(item.get("filepath", "?")), cwd),
+                "file": _rel(item["filepath"], cwd),
                 "line": line if isinstance(line, int) else None,
                 "end_line": line if isinstance(line, int) else None,
                 "scanner_severity": "error",
@@ -485,7 +531,7 @@ def normalise_actionlint(raw: list[Any], cwd: Path) -> list[dict[str, Any]]:
                 "message": message[:MESSAGE_LIMIT],
             }
         )
-    return findings
+    return findings, unparsed
 
 
 def dedupe(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -507,9 +553,14 @@ def sort_key(finding: dict[str, Any]) -> tuple[str, int, str, str]:
 
 
 def _load_saved(path: str) -> list[Any]:
-    data = json.loads(Path(path).read_text(encoding="utf-8") or "[]")
+    """A saved scanner output; empty or non-list output is an error, because
+    a scanner that found nothing still prints `[]`."""
+    text = Path(path).read_text(encoding="utf-8")
+    if not text.strip():
+        raise ValueError("the file is empty")
+    data = json.loads(text)
     if not isinstance(data, list):
-        raise ValueError(f"{path}: expected a JSON list")
+        raise ValueError("expected a JSON list")
     return data
 
 
@@ -525,7 +576,11 @@ def build_report(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
             if source is None:
                 tools[name] = _status("not run")
                 continue
-            data = _load_saved(source)
+            try:
+                data = _load_saved(source)
+            except (OSError, ValueError) as exc:
+                tools[name] = _status("failed", source=Path(source).name, error=str(exc)[:MESSAGE_LIMIT])
+                continue
             tools[name] = _status("from file", source=Path(source).name)
             if name == "zizmor":
                 z_raw = data
@@ -537,13 +592,15 @@ def build_report(args: argparse.Namespace, cwd: Path) -> dict[str, Any]:
             scope, cwd, external=not args.no_external_linters, roots=review_roots(paths, cwd)
         )
         tools = {"zizmor": z_status, "actionlint": a_status}
-    z_findings, dropped = normalise_zizmor(z_raw, cwd)
-    findings = sorted(dedupe(z_findings + normalise_actionlint(a_raw, cwd)), key=sort_key)
+    z_findings, dropped, z_unparsed = normalise_zizmor(z_raw, cwd)
+    a_findings, a_unparsed = normalise_actionlint(a_raw, cwd)
+    findings = sorted(dedupe(z_findings + a_findings), key=sort_key)
     return {
         "tools": tools,
         "scope": scope,
         "findings": findings,
         "dropped": dict(sorted(dropped.items())),
+        "unparsed": {"zizmor": z_unparsed, "actionlint": a_unparsed},
         "config_files_ignored": config_files(paths, cwd),
         "ignore_comments": ignore_comments(scope, cwd),
     }

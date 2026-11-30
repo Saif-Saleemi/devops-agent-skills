@@ -9,9 +9,9 @@ each `{...}` placeholder and delete the guidance in parentheses.
 
 **Verdict: {Block | Fix first | OK}** (rule {1-4}: {one-line reason})
 
-Scanners: {zizmor 1.33.1 (offline) ran | zizmor not installed}; {actionlint 1.7.12 ran | actionlint not installed} {(shellcheck not installed)}
+Scanners: {zizmor VERSION (offline) ran | zizmor not installed | zizmor failed: REASON}; {actionlint VERSION ran | actionlint not installed | actionlint failed: REASON | actionlint skipped: REASON} {(N file(s) not audited by zizmor) (shellcheck and pyflakes not run)}
 Reviewed: {each file, comma-separated}
-Not checked: {zizmor online audits (impostor-commit, ref-confusion, known-vulnerable-actions, stale-action-refs); anything else not reviewed, or "nothing else"}
+Not checked: {zizmor online audits (impostor-commit, ref-confusion, known-vulnerable-actions, stale-action-refs, ref-version-mismatch); anything else not reviewed, or "nothing else"}
 Not honoured: {scanner config files and `# zizmor: ignore` comments found, with file:line, or "none"}
 
 | ID | Severity | Location | Finding | Source |

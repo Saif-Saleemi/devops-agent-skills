@@ -52,10 +52,10 @@ python3 <path to this skill>/scripts/run_scanners.py .
 It runs zizmor offline and actionlint when they are installed, never
 changes anything, and prints JSON. Note from it:
 
-- `tools`: which scanners ran, their versions, and any that are missing,
-  failed or skipped files;
+- `tools`: each scanner's status (`ran`, `not installed`, `failed`,
+  `skipped`), version, and any `skipped_files` it did not audit;
 - `findings`: each scanner finding with file, line, GHA ID and role;
-- `dropped`, `config_files_ignored` and `ignore_comments`.
+- `dropped`, `unparsed`, `config_files_ignored` and `ignore_comments`.
 
 If python3 is missing or the script fails, say so and review by reading
 alone. Never install a scanner or run one yourself in another form.
@@ -84,8 +84,11 @@ Go through every scanner finding and read its line:
 
 - If it matches something you found, it is the same row.
 - If it is real and you missed it, add it.
-- If its role is `context` or `not-raised`, or you disagree after reading,
-  list it under "Scanner findings not raised" with a one-line reason.
+- A `context` finding supports a row with its ID in the same file (it can
+  justify a `confirmed by` label). Only when no such row exists, list it
+  under "Scanner findings not raised" with a one-line reason.
+- Always list `not-raised` findings there, and any finding you disagree
+  with after reading, each with a one-line reason.
 
 Never drop a scanner finding silently. Then give each row exactly one label
 from [references/scanner-mapping.md](references/scanner-mapping.md):

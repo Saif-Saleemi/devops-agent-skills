@@ -40,8 +40,8 @@ from actionlint; read for them yourself when it is not installed.
 ## GHA-HYG-004: shellcheck or pyflakes issue in a script
 
 - **Look for:** what actionlint reports through shellcheck or pyflakes.
-  These run only when they are installed; otherwise put "shellcheck" on the
-  `Not checked:` line.
+  They run only when `external_linters` in actionlint's status shows them
+  as true; otherwise put shellcheck and pyflakes on the `Not checked:` line.
 - **Severity:** low, unless the issue is also a security check above.
 
 ## GHA-HYG-005: Same-repository action referenced with `./`

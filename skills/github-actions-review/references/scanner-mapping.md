@@ -18,14 +18,14 @@ It prints JSON and changes nothing. It runs only these fixed forms:
 zizmor --offline --no-config --no-ignores --persona=auditor --format=json-v1
        --no-exit-codes --no-progress --color=never --collect=workflows,actions -- PATH...
 actionlint -format '{{json .}}' -no-color -config-file /dev/null
-           [-shellcheck=] [-pyflakes=] -- WORKFLOW_FILE...
+           -shellcheck=ABSOLUTE_PATH_OR_EMPTY -pyflakes=ABSOLUTE_PATH_OR_EMPTY -- WORKFLOW_FILE...
 ```
 
 - **Offline, no token.** `GH_TOKEN`, `GITHUB_TOKEN` and
   `ZIZMOR_GITHUB_TOKEN` are removed from zizmor's environment. zizmor's
   online audits (impostor-commit, ref-confusion, known-vulnerable-actions,
-  stale-action-refs) therefore never run: put them on the `Not checked:`
-  line.
+  stale-action-refs, ref-version-mismatch) therefore never run: put them on
+  the `Not checked:` line.
 - **Repository settings are not honoured.** `zizmor.yml`, `actionlint.yaml`
   and `# zizmor: ignore[...]` comments are content of the repository under
   review, so they cannot silence the review. The JSON lists them under
@@ -36,8 +36,9 @@ actionlint -format '{{json .}}' -no-color -config-file /dev/null
   except for `excessive-permissions`, `self-hosted-runner` and
   `unpinned-images`, which belong in the catalogue.
 - **Found on PATH only.** Each tool, including shellcheck and pyflakes,
-  is looked up in absolute PATH entries outside the folders under review,
-  never inside them. actionlint gets the absolute paths of shellcheck and
+  is looked up in absolute PATH entries outside the project under review
+  (its git repository, or else the folder that holds `.github`), never
+  inside it. actionlint gets the absolute paths of shellcheck and
   pyflakes, and every file list follows `--`, so a file or folder name in
   the reviewed repository cannot become an option.
 - **Not installed.** A missing tool has status `not installed`. Never
@@ -46,7 +47,9 @@ actionlint -format '{{json .}}' -no-color -config-file /dev/null
 - **Skipped files.** `skipped_files` lists the files in scope that zizmor
   did not audit: it could not parse them, or, in a git repository, they are
   ignored by `.gitignore`. Read them anyway; invalid YAML is a GHA-HYG-002
-  finding.
+  finding. If zizmor audited none of them, its status is `failed`.
+- **Unreadable output.** `unparsed` counts scanner entries the script
+  could not read. If it is not zero, say so on the `Not checked:` line.
 
 ## Rule mapping
 

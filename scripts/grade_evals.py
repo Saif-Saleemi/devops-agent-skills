@@ -78,8 +78,8 @@ class RunContext:
     run_dir: Path
     changes: Changes
     response: str | None  # None when outputs/response.md is missing
-    root: Path = REPO_ROOT
-    fixture: str | None = None  # repo-relative fixture folder of the eval
+    root: Path
+    fixture: str  # repo-relative fixture folder of the eval
 
 
 # ---------------------------------------------------------------- loading
@@ -297,8 +297,6 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
         # Grades the reply against the planted issues; a review adds no file.
         if ctx.response is None:
             return False, "outputs/response.md is missing"
-        if ctx.fixture is None:
-            return False, "the eval has no fixture to grade findings against"
         return findings_check.run_check(ctx.root, ctx.fixture, ctx.response, check)
     if kind == "regex" and check["target"] == "response":
         if ctx.response is None:

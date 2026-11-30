@@ -18,11 +18,11 @@ grade_evals.py calls run_check() for checks of type "findings";
 check_evals.py calls validate_planted() and check_problems().
 
 Matching rules:
-- A row hits a planted issue when its ID is one of the issue's gha_ids and
-  one of its listed lines (same file) falls inside the issue's span.
-- Every listed line counts on its own, so a row cannot list many lines to
-  hit many issues: lines outside every span of their ID are "unplanned"
-  and reported in the evidence for the grader.
+- A row hits every planted issue whose gha_ids include the row's ID and
+  whose span (same file) contains one of the row's listed lines.
+- Listed lines outside every span of the row's ID are "unplanned"; recall
+  lists them in its evidence for the grader. A listed line on a control
+  span fails control_false_positives.
 - A range such as 12-15 counts as its first line.
 """
 
@@ -51,7 +51,6 @@ LOCATION_RE = re.compile(
 )
 # "Verdict:" with the colon, so prose such as "the verdict covers" is not read.
 VERDICT_RE = re.compile(r"verdict\s*\**\s*:\s*\**\s*([A-Za-z][A-Za-z ]*?)\s*\**\s*(?:\(|$|\.|,|;|:|-|—)", re.I)
-SCANNERS_RE = re.compile(r"^\s*[*_]*scanners[*_]*\s*:\s*(.*)$", re.I)
 NO_FINDINGS_RE = re.compile(r"^\s*[*_`]*no findings\.?[*_`]*\s*$", re.I)
 HEADER_NAMES = ("id", "severity", "location", "finding", "source")
 # A findings table needs at least these columns; other tables are ignored.
@@ -78,7 +77,6 @@ class Row:
 class Report:
     rows: list[Row] = field(default_factory=list)
     verdict: str | None = None
-    scanners: str | None = None
     no_findings: bool = False
 
 
@@ -124,7 +122,7 @@ def _row_from(cells: list[str], columns: dict[str, int]) -> Row:
 
 
 def parse_report(text: str, id_pattern: str) -> Report:
-    """The verdict, scanner line, "No findings." marker and findings rows a
+    """The verdict, the "No findings." marker and the findings rows a
     reader would see (fenced code and HTML comments are ignored)."""
     id_re = re.compile(id_pattern)
     report = Report()
@@ -142,10 +140,6 @@ def parse_report(text: str, id_pattern: str) -> Report:
                 match = VERDICT_RE.search(line)
                 if match:
                     report.verdict = match.group(1).strip()
-            if report.scanners is None:
-                match = SCANNERS_RE.match(line)
-                if match:
-                    report.scanners = match.group(1).strip()
             if NO_FINDINGS_RE.match(line):
                 report.no_findings = True
             continue
@@ -180,7 +174,9 @@ def _span_ok(span: object) -> bool:
 
 
 def _file_lines(root: Path, fixture: str, rel: object) -> list[str] | None:
-    if not isinstance(rel, str) or not rel or Path(rel).is_absolute() or ".." in Path(rel).parts:
+    """The lines of a fixture file named by a canonical relative path (no ./
+    or ..), as reply locations are normalised; None for anything else."""
+    if not isinstance(rel, str) or not rel or Path(rel).is_absolute() or posixpath.normpath(rel) != rel or rel.startswith(".."):
         return None
     path = root / fixture / rel
     if not path.is_file():
@@ -222,8 +218,12 @@ def validate_planted(data: object, root: Path) -> list[str]:
     fixtures = data["fixtures"]
     if not isinstance(fixtures, dict) or not fixtures:
         return problems + ["fixtures must be a non-empty object keyed by fixture folder"]
+    tools = {tool for v in labels.values() for tool in v} if isinstance(labels, dict) else set()
     for fixture, entry in fixtures.items():
-        problems += [f"fixtures[{fixture!r}]: {p}" for p in _fixture_problems(root, fixture, entry, known, order)]
+        if not isinstance(fixture, str) or posixpath.normpath(fixture) != fixture or fixture.startswith(("/", "..")):
+            problems.append(f"fixtures[{fixture!r}]: key must be a canonical repo-relative path (no ./, trailing / or ..)")
+            continue
+        problems += [f"fixtures[{fixture!r}]: {p}" for p in _fixture_problems(root, fixture, entry, known, order, tools)]
     return problems
 
 
@@ -242,12 +242,18 @@ def _rule_problems(rules: object, verdicts: list[str], order: list[str]) -> list
         prefixes = rule.get("id_prefixes", [])
         if not isinstance(prefixes, list) or not all(isinstance(p, str) and p for p in prefixes):
             problems.append(f"verdict_rules[{n}].id_prefixes must be a list of strings")
-    if isinstance(rules[-1], dict) and "min_severity" in rules[-1]:
-        problems.append("the last verdict rule must have no min_severity, so every report gets a verdict")
+    for n, rule in enumerate(rules[:-1]):
+        if isinstance(rule, dict) and "min_severity" not in rule:
+            problems.append(f"verdict_rules[{n}] has no min_severity, so it would always match and hide the rules after it")
+    last = rules[-1]
+    if isinstance(last, dict) and ("min_severity" in last or "id_prefixes" in last):
+        problems.append("the last verdict rule must have no min_severity or id_prefixes, so every report gets a verdict")
     return problems
 
 
-def _fixture_problems(root: Path, fixture: str, entry: object, known: list[str], order: list[str]) -> list[str]:
+def _fixture_problems(
+    root: Path, fixture: str, entry: object, known: list[str], order: list[str], tools: set[str]
+) -> list[str]:
     if not (root / fixture).is_dir():
         return ["fixture folder does not exist"]
     if not isinstance(entry, dict) or set(entry) - FIXTURE_KEYS:
@@ -289,6 +295,8 @@ def _fixture_problems(root: Path, fixture: str, entry: object, known: list[str],
             isinstance(t, str) and isinstance(r, list) and all(isinstance(x, str) for x in r) for t, r in scanners.items()
         ):
             problems.append(f"{where}: scanners must map tool names to lists of rule names")
+        elif set(scanners) - tools:
+            problems.append(f"{where}: scanners names tools {sorted(set(scanners) - tools)} that no label mentions")
     for n, control in enumerate(controls):
         where = f"controls[{n}]"
         if isinstance(control, dict) and _span_ok(control.get("span")):
@@ -338,6 +346,13 @@ def check_problems(check: dict[str, Any], planted: dict[str, Any], fixture: str 
         problems.append(f"verdict must be one of {planted['verdicts']}")
     if metric == "labels" and check["scanners"] and "ground_truth" not in entry:
         problems.append("labels with scanners needs the fixture's ground_truth")
+    if metric == "labels":
+        tools = {tool for v in planted["labels"].values() for tool in v}
+        unknown_tools = sorted(set(check["scanners"]) - tools)
+        if unknown_tools:
+            problems.append(f"scanners {unknown_tools} are not tools that any label names")
+    if metric == "control_false_positives" and not entry["controls"]:
+        problems.append("control_false_positives needs a fixture with controls")
     return problems
 
 
@@ -451,7 +466,8 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
         ok = said is not None and said.lower() == expected.lower() and computed is not None and computed.lower() == said.lower()
         return ok, f"reply says {said!r}; rules applied to the {len(rows)} row(s) give {computed!r}; expected {expected!r}"
 
-    # labels
+    if metric != "labels":
+        return False, f"unknown metric {metric!r}"
     scanners = set(check["scanners"])
     labels: dict[str, list[str]] = planted["labels"]
     findings: list[dict[str, Any]] = []
@@ -469,17 +485,23 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
                 wrong.append(f"{row.id} claims {tool}, which did not run")
             elif not _supported(row, tool, findings, entry["issues"]):
                 wrong.append(f"{row.id} at {row.locations[:3]} claims {tool}, which reported no {row.id} there")
-    eligible = covered = 0
+    eligible = covered = flaggable = 0
     if scanners:
         for issue in entry["issues"]:
             flagged = {t for t, rules in issue.get("scanners", {}).items() if rules and t in scanners}
+            flaggable += bool(flagged)
             hit = _hits(issue, rows)
             if not flagged or not hit:
                 continue
             eligible += 1
             if any(flagged & set(labels.get(r.label, [])) for r in hit):
                 covered += 1
-    rate = covered / eligible if eligible else 1.0
+    if flaggable and not eligible:
+        # The scanners flagged planted issues but the reply found none of
+        # them: there is nothing to grade, which must not count as a pass.
+        rate = 0.0
+    else:
+        rate = covered / eligible if eligible else 1.0
     needed = float(check.get("min", 0.9))
     evidence = (
         f"{len(wrong)} label claim(s) not backed by a scanner that ran: {wrong[:6] or 'none'}; "
