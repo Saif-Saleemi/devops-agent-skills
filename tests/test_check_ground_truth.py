@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import shutil
 import tempfile
@@ -166,6 +168,64 @@ class CheckTest(unittest.TestCase):
         data["fixtures"][BAD]["issues"][0]["scanners"]["zizmor"].append("made-up-rule")
         path.write_text(json.dumps(data))
         self.assertTrue(any("made-up-rule is not reported" in e for e in self.errors()))
+
+
+class GenericCompareTest(unittest.TestCase):
+    """ids/check_id, also_at spans and lenient controls (terraform-review)."""
+
+    ENTRY: dict[str, Any] = {
+        "issues": [
+            {
+                "id": "P3", "ids": ["TFR-SEC-002"], "file": "network.tf", "line": 5, "span": [4, 8],
+                "also_at": [{"file": "database.tf", "line": 9, "span": [9, 9], "anchor": "publicly_accessible"}],
+                "scanners": {"checkov": ["CKV_AWS_17"]},
+            },
+        ],
+        "controls": [{"file": "network.tf", "span": [20, 30]}],
+    }
+
+    @staticmethod
+    def tf(rule: str, check_id: str | None, line: int, file: str, role: str = "finding") -> dict[str, Any]:
+        return {"tool": "checkov", "rule": rule, "check_id": check_id, "role": role, "file": file, "line": line, "end_line": line}
+
+    def test_a_scanner_rule_may_be_reported_in_any_span(self) -> None:
+        findings = [self.tf("CKV_AWS_17", "TFR-SEC-002", 9, "database.tf")]
+        self.assertEqual(check_ground_truth.compare_with_planted(self.ENTRY, findings), [])
+
+    def test_missing_rule_names_every_span(self) -> None:
+        problems = check_ground_truth.compare_with_planted(self.ENTRY, [])
+        self.assertEqual(problems, ["P3: checkov CKV_AWS_17 is not reported in network.tf:[4, 8] or database.tf:[9, 9]"])
+
+    def test_not_raised_on_a_control_is_allowed_only_when_lenient(self) -> None:
+        findings = [self.tf("CKV_AWS_17", "TFR-SEC-002", 9, "database.tf"), self.tf("CKV_AWS_382", None, 22, "network.tf", "not-raised")]
+        self.assertTrue(check_ground_truth.compare_with_planted(self.ENTRY, findings))
+        self.assertEqual(check_ground_truth.compare_with_planted(self.ENTRY, findings, strict_controls=False), [])
+
+    def test_a_finding_on_a_control_is_an_error_even_when_lenient(self) -> None:
+        findings = [self.tf("CKV_AWS_17", "TFR-SEC-002", 9, "database.tf"), self.tf("CKV_AWS_24", "TFR-SEC-001", 22, "network.tf")]
+        problems = check_ground_truth.compare_with_planted(self.ENTRY, findings, strict_controls=False)
+        self.assertEqual(problems, ["checkov CKV_AWS_24 (TFR-SEC-001) at network.tf:22 lands on control network.tf:[20, 30]"])
+
+    def test_new_path_keys(self) -> None:
+        found = check_ground_truth.absolute_paths([{"file_abs_path": "/home/u/m/main.tf", "repo_file_path": "/m/main.tf"}])
+        self.assertEqual(found, ["/home/u/m/main.tf", "/m/main.tf"])
+
+
+class SkillSelectionTest(unittest.TestCase):
+    def test_no_planted_file_means_nothing_is_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            errors = [m for _, m in check_ground_truth.check(Path(tmp), live=False, update=False).errors]
+        self.assertEqual(errors, ["no review skill has a planted-issues file, so nothing is checked"])
+
+    def test_skill_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(REPO / "evals" / "github-actions-review", root / "evals" / "github-actions-review")
+            report = check_ground_truth.check(root, live=False, update=False, skills=["github-actions-review"])
+            self.assertEqual(report.errors, [])
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(check_ground_truth.main(["--root", str(root), "--skill", "github-actions-review"]), 0)
+            self.assertIn("0 error(s)", out.getvalue())
 
 
 if __name__ == "__main__":
