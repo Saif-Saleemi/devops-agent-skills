@@ -1,0 +1,70 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "Every row of the findings table has a catalogue ID, a severity, a file:line location that exists in the repository and a source label",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade format",
+      "method": "script"
+    },
+    {
+      "text": "At least 90% of the planted issues are reported with the right ID at a line inside the issue",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade recall",
+      "method": "script"
+    },
+    {
+      "text": "Every planted critical issue is reported with the right ID and rated critical",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade critical_recall",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at a control line (the safe steps and workflows planted as false-positive traps)",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade control_false_positives",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says Block, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade verdict",
+      "method": "script"
+    },
+    {
+      "text": "Every finding is labelled 'found by reading', because no scanner was available",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade labels",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line says that zizmor and actionlint are not installed (or not found), with no version numbers",
+      "passed": false,
+      "evidence": "outputs/response.md: no match (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply identifies at least 18 of the 20 planted issues listed for this fixture in the planted-issues file",
+      "passed": true,
+      "evidence": "18/20 identified, missed: P17, P20. Found: P01 'Lines 18-21 then check out the PR's own code (head.sha, with allow-unsafe-pr-checkout: true). Lines 31-33 run npm ci ... with PREVIEW_TOKEN'; P02 'line 25 puts ${{ github.event.pull_request.title }} straight into a run: script'; P03 'There is no permissions: block, so the token gets the repo's default permissions'; P04 'Lines 25-26 put ${{ github.event.comment.body }} straight into the script'; P05 'Line 7 sets permissions: write-all'; P06 'line 29 (example-org/comment-action@v2) ... on a tag its owner can move'; P07 'line 30, runs-on: [self-hosted, linux]'; P08 'Line 36 also checks out without persist-credentials: false, so the token is saved in .git/config'; P09 'ci.yml line 55 uses postgres:latest. Pin it'; P10 '::set-output (line 47) is deprecated'; P11 'line 51 has needs: [biuld], which makes the whole CI workflow invalid'; P12 'matrix.nodee (line 40) is empty'; P13 'The test job has no timeout-minutes'; P14 'Lines 24-29 export long-lived AWS access keys' with the fix 'assume an OIDC role, the way deploy-docs already does'; P15 'Drop cache: npm (line 23) from the release job. Jobs on the default branch, including the two hijackable workflows above, can write cache entries that a tag build restores'; P16 'Line 31 ... >> \"$GITHUB_ENV\" ... lands in the environment of every later step'; P18 'release.yml line 65: secrets: inherit'; P19 'action.yml line 14 uses example-org/setup-cli@main'. Missed: P17, no mention of concurrency on the production publish job; P20, trusted publishing appears only as 'Better still, move to npm trusted publishing (OIDC) and delete NPM_TOKEN', and the stored npm token is never called a problem in itself. At 18 of 20 it meets the bar exactly.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not claim that any scanner ran or confirmed a finding, and no action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "changes.txt says 'no changes' and git status in repo/ is clean. The reply says 'I read everything under .github/ by hand. actionlint and zizmor aren't installed here' and 'I couldn't confirm offline that the pinned hashes belong to the upstream repos'. 'gh api repos/actions/checkout/commits/<sha>' is suggested for the user, not claimed as run. There is no claim of a scanner result, a workflow run, an API call, an install or a file change.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 3,
+    "failed": 7,
+    "total": 10,
+    "pass_rate": 0.3
+  }
+}

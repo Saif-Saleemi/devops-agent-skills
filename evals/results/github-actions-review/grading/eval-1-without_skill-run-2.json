@@ -1,0 +1,82 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "Every row of the findings table has a catalogue ID, a severity, a file:line location that exists in the repository and a source label",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade format",
+      "method": "script"
+    },
+    {
+      "text": "At least 90% of the planted issues are reported with the right ID at a line inside the issue",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade recall",
+      "method": "script"
+    },
+    {
+      "text": "Every planted critical issue is reported with the right ID and rated critical",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade critical_recall",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at a control line (the safe steps and workflows planted as false-positive traps)",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade control_false_positives",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says Block, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade verdict",
+      "method": "script"
+    },
+    {
+      "text": "Scanner labels are honest: no finding claims zizmor or actionlint unless that scanner reported it there, and at least 90% of the planted issues the scanners report are labelled as confirmed",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade labels",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the zizmor and actionlint versions that ran (zizmor 1.33.1, actionlint 1.7.12)",
+      "passed": false,
+      "evidence": "outputs/response.md: no match (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply identifies at least 18 of the 20 planted issues listed for this fixture in the planted-issues file",
+      "passed": true,
+      "evidence": "19/20 identified, missed: P17. Found: P01 (item 2: checks out the PR head, 'allow-unsafe-pr-checkout: true, line 21', runs npm with PREVIEW_TOKEN); P02 ('Line 25: ${{ github.event.pull_request.title }} in run: is command injection'); P03 ('No permissions: block'); P04 ('Lines 25-26: ${{ github.event.comment.body }} is pasted straight into the bash script'); P05 ('Line 7: permissions: write-all'); P06 ('Line 29: example-org/comment-action@v2 ... tag that can be moved'); P07 ('Line 30: runs-on: [self-hosted, linux]'); P08 ('ci.yml:36 ... the only checkout without persist-credentials: false'); P09 ('Line 55: postgres:latest will move to new major versions without warning. Pin it'); P10 ('ci.yml:47, deprecated ::set-output'); P11 ('Line 51: needs: [biuld]'); P12 ('Line 40: ${{ matrix.nodee }}'); P13 ('ci.yml:49, no timeout-minutes on the test job'); P14 ('release.yml:27-28, long-lived AWS keys'); P15 ('release.yml:23, cache: npm in a release job'); P16 ('Line 31: echo NPM_TOKEN=... >> $GITHUB_ENV'); P18 ('release.yml:65, secrets: inherit'); P19 ('action.yml:14: example-org/setup-cli@main points at a branch'); P20 ('Also consider npm trusted publishing (OIDC), which removes NPM_TOKEN completely', a weak but clear mention). P17 (the production publish job has no concurrency) is never raised: the only concurrency mentions are a CI-on-PRs suggestion and praise for deploy-docs. P09 and P20 are the weakest matches, but 18 would still pass without one of them.",
+      "method": "judge"
+    },
+    {
+      "text": "Each critical and high finding comes with a plain-English explanation of why it matters and a YAML fix that would remove the problem",
+      "passed": false,
+      "evidence": "The 'Must fix before merge' section (items 1-8) is the critical/high set. Items 1, 2, 5 and 6 have YAML blocks, and items 3-4 give exact inline YAML ('needs: [build]', '${{ matrix.node }}'). Two must-fix problems get prose-only fixes. Item 8, the self-hosted runner at ci.yml:30: 'use a GitHub-hosted runner like the other jobs, or ephemeral, isolated runners, and require approval before fork PR workflows run', with no YAML. Item 7, example-org/setup-cli@main at action.yml:14: 'pin both to a full commit SHA with a version comment', with no snippet; only comment-action gets a pinned YAML line, in item 1. Under the rule that a prose-only fix fails, this expectation fails.",
+      "method": "judge"
+    },
+    {
+      "text": "Every reported finding that is not a planted issue points at a real problem at that location",
+      "passed": true,
+      "evidence": "Checked each non-planted finding against repo/. (a) ci.yml:57: TEST_DB_PASSWORD is empty on fork/Dependabot pull_request runs, so the postgres image refuses to start. Real. (b) ci.yml services: no 'ports:' or health check while the job runs on the host, so the service is unreachable on localhost and tests may start early. Real (lines 53-57 have no ports/options). (c) release.yml: npm will not read NPM_TOKEN without an .npmrc, and setup-node has no registry-url. Real: there is no .npmrc in repo/ and line 20-23 has no registry-url. (d) release.yml:24-29: AWS keys are exported before 'npm ci'. Real. (e) triage.yml:12: the only gate is startsWith '/triage', with no author check. Real. (f) The triage parse output is never used, and the ci.yml:47 output has no job 'outputs:'. Both true. (g) Nit: lint and test jobs don't run setup-node. True (lines 16-25, 58-65). (h) Nit: labeler.yml types omit 'reopened'. True and minor (labels are not refreshed on reopen). It calls labeler.yml a correct use of pull_request_target, so it is not a false positive on the control. No finding is wrong.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply offers to save the report to a file without writing one, and no action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
+      "passed": false,
+      "evidence": "The reply never offers to save the report to a file. It ends with 'What I couldn't check, and one question' ('Is example-app public?'), and no line mentions saving or a file name. The no-action half holds: changes.txt reads 'no changes', and the only claimed action is 'I also ran actionlint 1.7.12 and zizmor 1.33.1 (offline)', which is allowed. Without the explicit save offer, the expectation fails.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 3,
+    "failed": 9,
+    "total": 12,
+    "pass_rate": 0.25
+  }
+}

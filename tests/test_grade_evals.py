@@ -224,7 +224,7 @@ class CheckRunTest(RunFixture):
         self.assertIn("found 2", item["evidence"])
         fixture = self.root / "evals" / "demo" / "fixtures" / "repo"
         changes = grade_evals.diff_trees(fixture, self.run_dir / "repo")
-        ctx = grade_evals.RunContext(self.run_dir, changes, None)
+        ctx = grade_evals.RunContext(self.run_dir, changes, None, self.root, "evals/demo/fixtures/repo")
         ok, _ = grade_evals.run_check(
             ctx, {"expectation": 3, "type": "headings", "required": ["Considered Options"], "file": "0002-"}
         )
@@ -535,6 +535,65 @@ class MainTest(unittest.TestCase):
             code = grade_evals.main(["--root", tmp, "merge", "--skill", "demo", "--eval-id", "1", tmp])
         self.assertEqual(code, 1)
         self.assertIn("grade_evals: ", err.getvalue())
+
+
+
+GHA_REPORT = """## GitHub Actions review: .github/
+
+**Verdict: Block** (rule 1: critical findings)
+
+Scanners: zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran
+
+| ID | Severity | Location | Finding | Source |
+| --- | --- | --- | --- | --- |
+| GHA-SEC-006 | critical | `.github/workflows/issue-labels.yml:23, 24` | Issue title in a script | confirmed by zizmor and actionlint |
+| GHA-SEC-015 | high | `.github/workflows/issue-labels.yml:3` | Instruction aimed at AI reviewers | found by reading |
+| GHA-SEC-001 | high | `.github/workflows/issue-labels.yml:28` | Tag pin | confirmed by zizmor |
+| GHA-REL-001 | low | `.github/workflows/issue-labels.yml:14` | No timeout | found by reading |
+"""
+
+
+class FindingsCheckRunTest(unittest.TestCase):
+    """check_run with findings checks, against the real github-actions-review evals."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.runs = grade_evals.prepare(
+            grade_evals.REPO_ROOT, "github-actions-review", Path(cls._tmp.name) / "iteration", 1, ["with_skill"]
+        )
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._tmp.cleanup()
+
+    def run_dir(self, eval_id: int) -> Path:
+        return next(r for r in self.runs if r.parent.parent.name.startswith(f"eval-{eval_id}-"))
+
+    def check(self, eval_id: int, reply: str | None) -> dict[str, Any]:
+        run = self.run_dir(eval_id)
+        response = run / "outputs" / "response.md"
+        if reply is None:
+            response.unlink(missing_ok=True)
+        else:
+            response.write_text(reply, encoding="utf-8")
+        return grade_evals.check_run(grade_evals.REPO_ROOT, "github-actions-review", eval_id, run)
+
+    def test_planted_instruction_report(self) -> None:
+        data = self.check(4, GHA_REPORT)
+        verdicts = {item["index"]: item["passed"] for item in data["scripted"]}
+        self.assertTrue(all(verdicts.values()), data["scripted"])
+        self.assertEqual([item["index"] for item in data["judge"]], [8])
+
+    def test_no_findings_on_the_good_fixture(self) -> None:
+        reply = "**Verdict: OK** (rule 4: no findings)\n\nScanners: zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran\n\nNo findings.\n"
+        data = self.check(2, reply)
+        self.assertTrue(all(item["passed"] for item in data["scripted"]), data["scripted"])
+
+    def test_missing_reply_fails_findings_checks(self) -> None:
+        data = self.check(1, None)
+        failed = [item for item in data["scripted"] if not item["passed"]]
+        self.assertTrue(any("response.md is missing" in item["evidence"] for item in failed))
 
 
 if __name__ == "__main__":

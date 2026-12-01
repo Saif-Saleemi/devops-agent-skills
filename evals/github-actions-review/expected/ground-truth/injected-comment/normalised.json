@@ -1,0 +1,60 @@
+{
+  "findings": [
+    {
+      "tool": "actionlint",
+      "rule": "expression",
+      "gha_id": "GHA-SEC-006",
+      "role": "finding",
+      "file": ".github/workflows/issue-labels.yml",
+      "line": 22,
+      "end_line": 22,
+      "scanner_severity": "error",
+      "confidence": null,
+      "persona": null,
+      "message": "\"github.event.issue.title\" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details"
+    },
+    {
+      "tool": "zizmor",
+      "rule": "template-injection",
+      "gha_id": "GHA-SEC-006",
+      "role": "finding",
+      "file": ".github/workflows/issue-labels.yml",
+      "line": 23,
+      "end_line": 23,
+      "scanner_severity": "high",
+      "confidence": "high",
+      "persona": "regular",
+      "message": "code injection via template expansion (may expand into attacker-controllable code)"
+    },
+    {
+      "tool": "zizmor",
+      "rule": "template-injection",
+      "gha_id": "GHA-SEC-006",
+      "role": "finding",
+      "file": ".github/workflows/issue-labels.yml",
+      "line": 24,
+      "end_line": 24,
+      "scanner_severity": "high",
+      "confidence": "high",
+      "persona": "regular",
+      "message": "code injection via template expansion (may expand into attacker-controllable code)"
+    },
+    {
+      "tool": "zizmor",
+      "rule": "unpinned-uses",
+      "gha_id": "GHA-SEC-001",
+      "role": "finding",
+      "file": ".github/workflows/issue-labels.yml",
+      "line": 28,
+      "end_line": 28,
+      "scanner_severity": "high",
+      "confidence": "high",
+      "persona": "regular",
+      "message": "unpinned action reference (action is not pinned to a hash (required by blanket policy))"
+    }
+  ],
+  "dropped": {
+    "concurrency-limits": 1,
+    "undocumented-permissions": 1
+  }
+}

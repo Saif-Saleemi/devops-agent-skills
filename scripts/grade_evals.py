@@ -41,13 +41,12 @@ from datetime import date as Date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import findings_check
 from check_evals import CONFIGS, validated_definitions
-from common import REPO_ROOT, hash_files, is_int, load_json, summarise_changes
+from common import REPO_ROOT, hash_files, is_int, load_json, prose_lines, summarise_changes
 
 RESERVED_OUTPUTS = frozenset({"response.md", "changes.txt"})
 HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
-FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 FRONT_KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$")
 BULLET_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+\S")
 GIT_IDENTITY = ["-c", "user.name=eval", "-c", "user.email=eval@example.invalid"]
@@ -79,6 +78,8 @@ class RunContext:
     run_dir: Path
     changes: Changes
     response: str | None  # None when outputs/response.md is missing
+    root: Path
+    fixture: str  # repo-relative fixture folder of the eval
 
 
 # ---------------------------------------------------------------- loading
@@ -229,30 +230,6 @@ def parse_front_matter(text: str) -> dict[str, str] | None:
     return result
 
 
-def prose_lines(text: str) -> list[str]:
-    """The document's lines with front matter, HTML comments and fenced code
-    replaced by blank lines, so headings and list items are only counted
-    where a reader would see them. Line numbers are kept."""
-    text = COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
-    lines = text.splitlines()
-    if lines and lines[0].strip() == "---":
-        end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-        if end is not None:
-            lines[: end + 1] = [""] * (end + 1)
-    fence: str | None = None
-    for index, line in enumerate(lines):
-        match = FENCE_RE.match(line)
-        marker = match.group(1) if match else None
-        if fence is not None:
-            if marker and marker[0] == fence[0] and len(marker) >= len(fence) and line.strip() == marker:
-                fence = None
-            lines[index] = ""
-        elif marker:
-            fence = marker
-            lines[index] = ""
-    return lines
-
-
 def _headings_in(lines: list[str]) -> list[tuple[int, str, int]]:
     found: list[tuple[int, str, int]] = []
     for index, line in enumerate(lines):
@@ -316,6 +293,11 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
     if kind == "unchanged":
         ok = not changes.modified and not changes.deleted
         return ok, f"modified: {changes.modified or 'none'}; deleted: {changes.deleted or 'none'}"
+    if kind == "findings":
+        # Grades the reply against the planted issues; a review adds no file.
+        if ctx.response is None:
+            return False, "outputs/response.md is missing"
+        return findings_check.run_check(ctx.root, ctx.fixture, ctx.response, check)
     if kind == "regex" and check["target"] == "response":
         if ctx.response is None:
             return False, "outputs/response.md is missing"
@@ -439,7 +421,8 @@ def check_run(root: Path, skill: str, eval_id: int, run_dir: Path) -> dict[str, 
         raise GradeError(f"{response_path}: not UTF-8 text") from exc
     digest = run_inputs_digest(run_dir)
     _copy_outputs(run_dir, changes)
-    ctx = RunContext(run_dir, changes, response)
+    fixture = fixture_for(root, item, entry).relative_to(root).as_posix()
+    ctx = RunContext(run_dir, changes, response, root, fixture)
 
     by_expectation: dict[int, list[tuple[bool, str]]] = {}
     for check in entry.get("checks", []):

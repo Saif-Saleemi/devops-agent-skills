@@ -521,5 +521,97 @@ class SecondReviewTest(RepoTestCase):
         bench.write_text(bench.read_text().replace('"pass_rate": 1.0', '"pass_rate": 1e999', 1))
         self.assert_error("too large for a finite number")
 
+
+PLANTED_REL = "evals/demo/expected/planted.json"
+
+
+def demo_planted() -> dict[str, Any]:
+    return {
+        "id_pattern": r"^D-\d{3}$",
+        "known_ids": ["D-001"],
+        "severity_order": ["critical", "low"],
+        "labels": {"found by reading": []},
+        "verdicts": ["Block", "OK"],
+        "verdict_rules": [{"verdict": "Block", "min_severity": "critical"}, {"verdict": "OK"}],
+        "fixtures": {
+            "evals/demo/fixtures/repo": {
+                "issues": [
+                    {"id": "P1", "gha_ids": ["D-001"], "severity": "critical", "file": "README.md",
+                     "line": 1, "span": [1, 1], "anchor": "Fixture"}
+                ],
+                "controls": [],
+            },
+            "evals/demo/fixtures/empty": {"issues": [], "controls": []},
+        },
+    }
+
+
+class FindingsCheckValidationTest(RepoTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        support.write(self.root / "evals/demo/fixtures/empty/README.md", "# Empty\n")
+        support.write_json(self.root / PLANTED_REL, demo_planted())
+
+    def add_check(self, **check: Any) -> None:
+        full = {"expectation": 1, "type": "findings", "planted": PLANTED_REL, **check}
+        self.edit_json(self.checks_json, lambda d: d["evals"][0]["checks"].append(full))
+
+    def test_valid_findings_checks(self) -> None:
+        for check in (
+            {"metric": "recall", "min": 0.9},
+            {"metric": "critical_recall"},
+            {"metric": "issues_found", "issues": ["P1"]},
+            {"metric": "control_false_positives", "max": 0},
+            {"metric": "verdict", "verdict": "Block"},
+            {"metric": "labels", "scanners": []},
+            {"metric": "format"},
+        ):
+            with self.subTest(check=check):
+                self.assertEqual(common.validate_check({"expectation": 0, "type": "findings", "planted": "x.json", **check}, 2), [])
+        self.add_check(metric="recall", min=0.9)
+        errors, _ = self.run_checks()
+        self.assertFalse([e for e in errors if "checks.json" in e or "planted" in e], errors)
+
+    def test_shape_problems(self) -> None:
+        for check, expected in (
+            ({"metric": "nonsense"}, "metric must be one of"),
+            ({"metric": "recall", "max": 1}, "max does not apply"),
+            ({"metric": "recall", "min": 2}, "min must be a number from 0 to 1"),
+            ({"metric": "control_false_positives", "max": -1}, "max must be an integer"),
+            ({"metric": "verdict"}, "needs a verdict"),
+            ({"metric": "labels"}, "needs scanners"),
+            ({"metric": "issues_found", "issues": []}, "non-empty list"),
+            ({"metric": "format", "planted": "x.txt"}, "path of a .json file"),
+        ):
+            with self.subTest(expected=expected):
+                full = {"expectation": 0, "type": "findings", "planted": "x.json", **check}
+                problems = common.validate_check(full, 2)
+                self.assertTrue(any(expected in p for p in problems), problems)
+
+    def test_planted_must_be_in_expected(self) -> None:
+        self.add_check(metric="format", planted="evals/demo/fixtures/planted.json")
+        self.assert_error("planted must be inside evals/demo/expected/")
+
+    def test_invalid_planted_file_is_reported_once(self) -> None:
+        self.edit_json(self.root / PLANTED_REL, lambda d: d.pop("labels"))
+        self.add_check(metric="format")
+        self.add_check(metric="recall")
+        errors, _ = self.run_checks()
+        self.assertEqual(sum("missing key 'labels'" in e for e in errors), 1, errors)
+
+    def test_fixture_and_metric_rules(self) -> None:
+        self.edit_json(self.checks_json, lambda d: d["evals"][0].update(fixture="evals/demo/fixtures/empty"))
+        self.edit_json(self.evals_json, lambda d: d["evals"][0]["files"].append("evals/demo/fixtures/empty"))
+        self.add_check(metric="recall")
+        self.assert_error("recall needs a fixture with planted issues")
+
+    def test_raw_ground_truth_is_not_hashed(self) -> None:
+        support.write(self.root / "evals/demo/expected/ground-truth/repo/raw/tool.json", "[]\n")
+        support.write(self.root / "evals/demo/expected/ground-truth/repo/normalised.json", "{}\n")
+        hashed = common.hash_files(self.root, "demo")
+        self.assertIn("evals/demo/expected/ground-truth/repo/normalised.json", hashed)
+        self.assertNotIn("evals/demo/expected/ground-truth/repo/raw/tool.json", hashed)
+
+
 if __name__ == "__main__":
     unittest.main()

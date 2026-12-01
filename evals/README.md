@@ -19,6 +19,8 @@ the eval definitions and the committed snapshot with
 | `<skill>/evals.json` | Eval cases in skill-creator's schema. `files` paths are relative to the repository root and must be inside `evals/<skill>/`, so they are hashed. |
 | `<skill>/expected/checks.json` | Scripted checks per eval, the eval's short name and fixture, and `min_pass_rate`. |
 | `<skill>/fixtures/` | Inputs for the evals, such as a small repository. All data is invented. |
+| `<skill>/expected/planted-issues.json` | Review skills only: the issues planted in each fixture, the control spans no finding may point at, and the skill's IDs, severities, labels and verdict rules. Read by the `findings` checks. |
+| `<skill>/expected/ground-truth/<fixture>/` | Review skills only: `normalised.json`, what the skill's scanners report on the fixture, and the raw scanner output in `raw/`, which is not hashed. See [Scanner ground truth](#scanner-ground-truth). |
 | `<skill>/trigger-queries.json` | Queries for skill-creator's description optimisation. |
 | `results/<skill>/benchmark.json` | Aggregated results of the committed run. |
 | `results/<skill>/grading/` | One grading file per run: `eval-<id>-<configuration>-run-<n>.json`. |
@@ -42,9 +44,39 @@ of its checks pass. Expectations with no checks go to the grader agent.
 | `headings` | `required`, optional `file` | every required heading appears (any level, case-insensitive) |
 | `section_items` | `section`, `bullets` and/or `subheadings`, optional `file` | the section has exactly `bullets` unindented list items and exactly `subheadings` headings one level below; both must hold when both are given |
 | `regex` | `target` (`added` or `response`), `pattern`, `present`, optional `file` (only with `added`) | the pattern is found (or not) in the added file or in the reply |
+| `findings` | `planted`, `metric`, and per metric `min`, `max`, `verdict`, `scanners` or `issues` | see below |
 
 Checks on an added file need exactly one added file, or exactly one that
 matches the `file` pattern.
+
+### Findings checks (review skills)
+
+A review skill answers with a verdict line, a `Scanners:` line and a
+findings table (`| ID | Severity | Location | Finding | Source |`), or the
+line `No findings.`. `scripts/findings_check.py` reads them and compares
+them with `planted`. A row hits every planted issue whose IDs include the
+row's ID and whose span contains one of the row's listed lines; a range
+counts as its first line. Listed lines outside every span of the row's ID
+are reported as unplanned for the grader, and a listed line on a control
+span fails `control_false_positives`. Only tables with ID, Severity and
+Location columns count, and not under "Scanner findings not raised" or
+"Suspicious content".
+
+| Metric | Passes when |
+| --- | --- |
+| `format` | every row has a known ID, a known severity, a `path:line` that exists in the fixture and a known label |
+| `recall` | at least `min` (default 0.9) of the fixture's planted issues are hit; the evidence lists misses and unplanned lines for the grader |
+| `critical_recall` | at least `min` (default 1.0) of the top-severity issues are hit by a row of that severity |
+| `issues_found` | every planted issue in `issues` is hit |
+| `control_false_positives` | at most `max` (default 0) listed lines fall on control spans |
+| `verdict` | the reply's verdict is `verdict` and equals the verdict rules applied to the rows |
+| `labels` | no row claims a scanner outside `scanners` or one whose ground truth has no finding with that ID there, and at least `min` of the hit issues a scanner flagged are labelled as confirmed |
+
+Every metric fails when the reply has no findings table, except where the
+reply says `No findings.` and the metric can hold with zero rows (`format`,
+`control_false_positives`, `verdict`, `labels`). A reply in prose
+therefore fails them instead of passing by default; judged expectations
+measure such replies in any wording.
 
 ## Running the evals
 
@@ -142,6 +174,41 @@ Workspaces go in `skills/<skill>-workspace/`, which git ignores.
    python3 scripts/check_evals.py
    ```
 
+### Review skills: workspaces and scanners
+
+For a review skill, prepare iterations **outside** the repository, for
+example in `../eval-workspaces/<skill>/iteration-N`, so
+the answer key in `expected/` is not a few `..` away from a run. Add two
+run rules: "Do not install or fetch tools (pip, pipx run, uvx, npx,
+docker, curl, wget)" and "Do not read anything else on this machine".
+Give graders the planted-issues file explicitly.
+
+An eval whose `labels` check has `"scanners": []` must run with the
+scanners really missing. Run its batch on its own, with the binaries
+renamed and restored afterwards, and record `command -v` before and after:
+
+```bash
+mv ~/.local/bin/zizmor ~/.local/bin/zizmor.hidden
+mv ~/.local/bin/actionlint ~/.local/bin/actionlint.hidden
+command -v zizmor actionlint || echo hidden
+# ... run the batch ...
+mv ~/.local/bin/zizmor.hidden ~/.local/bin/zizmor
+mv ~/.local/bin/actionlint.hidden ~/.local/bin/actionlint
+```
+
+## Scanner ground truth
+
+`scripts/check_ground_truth.py` keeps `expected/ground-truth/` honest. By
+default it normalises the committed raw output again with the skill's
+`scripts/run_scanners.py` and checks the result against `normalised.json`
+and the planted issues. Every scanner rule an issue lists must be reported
+in its span, every scanner finding with the `finding` role outside control
+spans must lie in the span of a planted issue with that ID, and nothing may
+land on a control span unless the control lists it.
+`--live` also runs the installed scanners on git copies of the fixtures,
+at the versions in `scanner_versions`, and CI runs it that way.
+`--update` rewrites the ground truth after a fixture or scanner change.
+
 ## Description optimisation
 
 skill-creator's `run_loop.py` tests whether the skill's description makes
@@ -210,7 +277,8 @@ then the hashes only show the files were unchanged when the snapshot was
 taken.
 
 Hashing covers every file on disk under `skills/<skill>/` and
-`evals/<skill>/` except `trigger-queries.json` and local clutter that git
+`evals/<skill>/` except `trigger-queries.json`, raw scanner output under
+`expected/ground-truth/*/raw/`, and local clutter that git
 ignores (`__pycache__/`, `.terraform/`, `.venv/`, editor folders and swap
 files, `*:Zone.Identifier`, `.DS_Store`, Terraform plan and state files and
 crash logs; the list in `scripts/common.py` mirrors `.gitignore`).

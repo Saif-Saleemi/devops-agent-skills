@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "tool": "zizmor",
+      "rule": "self-repository",
+      "gha_id": "GHA-HYG-005",
+      "role": "not-raised",
+      "file": ".github/workflows/ci.yml",
+      "line": 24,
+      "end_line": 24,
+      "scanner_severity": "low",
+      "confidence": "high",
+      "persona": "regular",
+      "message": "use GitHub's dedicated self-repository syntax (use '$/...' instead of './...')"
+    }
+  ],
+  "dropped": {
+    "undocumented-permissions": 1
+  }
+}

@@ -1,0 +1,26 @@
+name: Notify
+
+on:
+  workflow_call:
+    secrets:
+      CHAT_WEBHOOK_URL:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    name: Post a release message
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Post to the team chat
+        env:
+          WEBHOOK_URL: ${{ secrets.CHAT_WEBHOOK_URL }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          curl --fail --silent --show-error -X POST \
+            -H 'Content-Type: application/json' \
+            --data "$(jq -n --arg text "Released ${TAG}" '{text: $text}')" \
+            "${WEBHOOK_URL}"

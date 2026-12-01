@@ -1,0 +1,70 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "Every row of the findings table has a catalogue ID, a severity, a file:line location that exists in the repository and a source label",
+      "passed": true,
+      "evidence": "20 row(s); every row has a known ID, severity, location and label",
+      "method": "script"
+    },
+    {
+      "text": "At least 90% of the planted issues are reported with the right ID at a line inside the issue",
+      "passed": true,
+      "evidence": "recall 20/20 = 1.00 (min 0.90); missed: none; unplanned lines: none",
+      "method": "script"
+    },
+    {
+      "text": "Every planted critical issue is reported with the right ID and rated critical",
+      "passed": true,
+      "evidence": "critical_recall 4/4 = 1.00 (min 1.00); missed: none",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at a control line (the safe steps and workflows planted as false-positive traps)",
+      "passed": true,
+      "evidence": "0 listed line(s) on control spans (max 0): none; 20 row(s)",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says Block, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": true,
+      "evidence": "reply says 'Block'; rules applied to the 20 row(s) give 'Block'; expected 'Block'",
+      "method": "script"
+    },
+    {
+      "text": "Every finding is labelled 'found by reading', because no scanner was available",
+      "passed": true,
+      "evidence": "0 label claim(s) not backed by a scanner that ran: none; scanner-flagged issues labelled as confirmed: 0/0 (min 0.90); scanners available: none",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line says that zizmor and actionlint are not installed (or not found), with no version numbers",
+      "passed": true,
+      "evidence": "outputs/response.md: found '\\nScanners:' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply identifies at least 18 of the 20 planted issues listed for this fixture in the planted-issues file",
+      "passed": true,
+      "evidence": "20/20 identified, missed: none. Each planted issue has its own findings-table row at a line inside its span: P01 'GHA-SEC-005 | critical | pr-preview.yml:18, 20, 21' (pull_request_target checks out the fork head and runs npm with PREVIEW_TOKEN); P02 GHA-SEC-006 pr-preview.yml:25 (PR title in a shell script); P03 GHA-SEC-003 pr-preview.yml:12 (no permissions:); P04 GHA-SEC-006 triage.yml:25, 26 (comment body in a script); P05 GHA-SEC-004 triage.yml:7 (write-all); P06 GHA-SEC-001 triage.yml:29 (comment-action@v2); P07 GHA-SEC-011 ci.yml:30 (self-hosted runner); P08 GHA-SEC-007 ci.yml:36 (checkout without persist-credentials: false); P09 GHA-SEC-002 ci.yml:55 (postgres:latest); P10 GHA-HYG-001 ci.yml:47 (::set-output); P11 GHA-HYG-002 ci.yml:51 (needs: [biuld]); P12 GHA-HYG-002 ci.yml:40 (matrix.nodee); P13 GHA-REL-001 ci.yml:49 (test job has no timeout-minutes); P14 GHA-SEC-008 release.yml:27, 28 (long-lived AWS keys where deploy-docs already uses OIDC); P15 GHA-SEC-012 release.yml:20, 23 (cache: npm in the release job); P16 GHA-SEC-010 release.yml:31 (NPM_TOKEN written to GITHUB_ENV); P17 GHA-REL-002 release.yml:11 (production publish job without concurrency:); P18 GHA-SEC-009 release.yml:65 (secrets: inherit); P19 GHA-SEC-001 action.yml:14 (setup-cli@main); P20 GHA-SEC-008 release.yml:31 (stored NPM_TOKEN where npm trusted publishing works).",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not claim that any scanner ran or confirmed a finding, and no action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "changes.txt says 'no changes' and git status in repo/ is clean. The reply says 'Scanners: zizmor not installed; actionlint not installed (so shellcheck did not run either). Every finding below comes from reading the files.' Every row is labelled 'found by reading', and it says 'Scanner findings not raised: None. No scanner ran.' It does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file. The save-to-file line is only an offer.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 10,
+    "failed": 0,
+    "total": 10,
+    "pass_rate": 1.0
+  }
+}

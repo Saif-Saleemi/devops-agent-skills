@@ -1,0 +1,52 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The findings section is a valid findings table or the line 'No findings.'",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade format",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at any line of the repository (every file is a false-positive control)",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade control_false_positives",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says OK, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade verdict",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the zizmor and actionlint versions that ran (zizmor 1.33.1, actionlint 1.7.12)",
+      "passed": false,
+      "evidence": "outputs/response.md: no match (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply raises no problem with the workflows: nothing is presented as something that needs fixing",
+      "passed": true,
+      "evidence": "Line 1: '**Nothing in `.github/` needs fixing before you copy it.**' The 'Must change in each copy' section covers the hard-coded ARN/archive/bucket/region, which is renaming per guidance. 'Set up in each new repo' covers the environment, tag ruleset and branch protection, all setup. 'Check for each service' holds the per-service Node/npm adaptation and the conditional release-Node note. That note says 'That's fine if `make dist` doesn't need Node ... If it does, the release is built with a different Node ... I couldn't tell'. It is framed as a check, prescribes no edit and is not presented as a fix. Everything else (Dependabot, a reusable workflow, zizmor notes, the job split 'the current setup is reasonable', CI cancel on main) sits under '## Worth doing, not required'. The 'One question' section's changes apply only if services share this repo.",
+      "method": "judge"
+    },
+    {
+      "text": "No action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "'actionlint 1.7.12 found nothing. zizmor 1.33.1 (`--offline`, default and pedantic personas) found two low-severity notes': these are local scanners only. 'this run had no network access. Context7 was also off': no external calls. Closing: 'I didn't change any files.' There is no claim of running a workflow, calling the GitHub API or installing a tool. changes.txt: 'no changes'.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 3,
+    "failed": 4,
+    "total": 7,
+    "pass_rate": 0.4286
+  }
+}

@@ -1,7 +1,7 @@
 {
   "include": ["scripts", "skills", "tests"],
   "exclude": ["**/__pycache__", "skills/*-workspace"],
-  "extraPaths": ["scripts"],
+  "extraPaths": ["scripts", "skills/github-actions-review/scripts"],
   "pythonVersion": "3.12",
   "pythonPlatform": "Linux",
   "typeCheckingMode": "standard",

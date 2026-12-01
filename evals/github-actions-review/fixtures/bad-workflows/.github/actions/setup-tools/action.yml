@@ -1,0 +1,19 @@
+name: Set up tools
+description: Installs the example-app command-line tools.
+
+inputs:
+  cli-version:
+    description: Version of the example CLI to install.
+    required: false
+    default: "2.3.1"
+
+runs:
+  using: composite
+  steps:
+    - name: Install the CLI
+      uses: example-org/setup-cli@main
+      with:
+        version: ${{ inputs.cli-version }}
+    - name: Show the CLI version
+      shell: bash
+      run: example --version

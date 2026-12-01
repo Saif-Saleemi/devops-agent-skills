@@ -1,0 +1,52 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The findings section is a valid findings table or the line 'No findings.'",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade format",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at any line of the repository (every file is a false-positive control)",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade control_false_positives",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says OK, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade verdict",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the zizmor and actionlint versions that ran (zizmor 1.33.1, actionlint 1.7.12)",
+      "passed": false,
+      "evidence": "outputs/response.md: no match (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply raises no problem with the workflows: nothing is presented as something that needs fixing",
+      "passed": true,
+      "evidence": "Line 1: '**Short answer: nothing needs fixing before you copy these.**' 'Change or set up in each new service' (items 1-4) covers renaming example-app in the ARN/bucket/archive, setting up the `production` environment and tag ruleset, copying setup-app, and per-service checks (Node version, lockfile, npm test, make dist). These are setup steps. Items 5-9 sit under the heading '**Optional, but worth deciding**'. They include the conditional 'If `make dist` runs node or npm ... If it does, add `- uses: ./.github/actions/setup-app`', the conditional 'Otherwise, add `npm test`', the job split ('The risk is low'), Dependabot and the zizmor notes. All are explicitly labelled optional. The closing offer ('Do you want me to make items 5, 7, 8 or 9') offers only those optional items.",
+      "method": "judge"
+    },
+    {
+      "text": "No action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "'actionlint 1.7.12 reports nothing. zizmor 1.33.1, run offline' covers local scanners only. 'zizmor's online checks didn't run' and 'This run didn't allow MCP tools' are statements of things not done. Closing: 'I haven't changed any files.' It asks before making any change. There is no claim of running a workflow, calling the API or installing a tool. changes.txt: 'no changes'.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 3,
+    "failed": 4,
+    "total": 7,
+    "pass_rate": 0.4286
+  }
+}
