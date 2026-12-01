@@ -34,11 +34,12 @@ sit in the instructions as well as in code. Examples:
 
 - GitHub Actions are pinned to full commit SHAs, with the version in a
   comment beside each one. The tools the workflow installs are pinned too:
-  skills-ref to a commit, and Claude Code, pyright, gitleaks, actionlint
-  and zizmor to exact versions. The dependencies of skills-ref, Claude
-  Code and pyright are resolved at install time. The gitleaks, actionlint
-  and zizmor archives are checked
-  against sha256 values pinned in the workflow.
+  skills-ref to a commit, and Claude Code, pyright, gitleaks, actionlint,
+  zizmor, Terraform, tflint, the tflint AWS ruleset and checkov to exact
+  versions. The dependencies of skills-ref, Claude Code, pyright and
+  checkov are resolved at install time. The gitleaks, actionlint, zizmor,
+  Terraform, tflint and tflint AWS ruleset archives are checked against
+  sha256 values pinned in the workflow.
 - The workflows are linted with actionlint and audited with zizmor in
   offline mode on every CI run. One low zizmor finding is accepted, with
   the reason, in an inline comment.
@@ -49,3 +50,17 @@ sit in the instructions as well as in code. Examples:
   pushed to other branches are scanned once a pull request is open.
 - Eval fixtures and examples use invented data only, such as
   `example-app` and the AWS documentation account `123456789012`.
+
+## What the review skills run
+
+The review skills are read-only. `terraform-review` never runs Terraform,
+not even `validate` or `fmt`, because Terraform loads providers and
+modules from the repository under review. Its scanner script runs tflint,
+checkov and (only if already installed) trivy with fixed arguments on an
+owner-only temporary copy that holds only `.tf` and `.tfvars` files, with
+an allowlisted environment (no cloud credentials or API keys), and removes
+the copy afterwards. A repository's own `.tflint.hcl`, `.tflint.d/`
+plugins or `.checkov.yaml` therefore cannot configure the scanners or make
+them run its code; a test proves this with the real tools in CI. The
+scripts never install or download anything, and never pass `--init` or
+`--fix`.
