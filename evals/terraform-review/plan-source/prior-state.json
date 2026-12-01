@@ -1,0 +1,392 @@
+{
+  "version": 4,
+  "terraform_version": "1.17.2",
+  "serial": 1,
+  "lineage": "6f1c2a4e-0b7d-4e8a-9c3f-123456789012",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_autoscaling_group",
+      "name": "app",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "schema_version": 1,
+          "attributes": {
+            "capacity_rebalance": null,
+            "context": null,
+            "default_instance_warmup": null,
+            "desired_capacity": 2,
+            "desired_capacity_type": null,
+            "enabled_metrics": null,
+            "force_delete": false,
+            "force_delete_warm_pool": false,
+            "health_check_grace_period": 300,
+            "ignore_failed_scaling_activities": false,
+            "initial_lifecycle_hook": [],
+            "instance_maintenance_policy": [],
+            "instance_refresh": [],
+            "launch_configuration": null,
+            "launch_template": [
+              {
+                "id": "lt-0a1b2c3d4e5f60789",
+                "name": "example-app-orders-v1-20261101090000000000000001",
+                "version": "1"
+              }
+            ],
+            "max_instance_lifetime": null,
+            "max_size": 4,
+            "metrics_granularity": "1Minute",
+            "min_elb_capacity": null,
+            "min_size": 2,
+            "name": "example-app-orders",
+            "placement_group": null,
+            "protect_from_scale_in": false,
+            "region": "us-east-1",
+            "suspended_processes": null,
+            "tag": [],
+            "termination_policies": null,
+            "timeouts": null,
+            "vpc_zone_identifier": [
+              "subnet-0a1b2c3d4e5f60711",
+              "subnet-0a1b2c3d4e5f60722"
+            ],
+            "wait_for_capacity_timeout": "10m",
+            "wait_for_elb_capacity": null,
+            "warm_pool": [],
+            "availability_zone_distribution": null,
+            "capacity_reservation_specification": null,
+            "default_cooldown": null,
+            "health_check_type": null,
+            "instance_lifecycle_policy": null,
+            "load_balancers": null,
+            "mixed_instances_policy": null,
+            "name_prefix": null,
+            "predicted_capacity": null,
+            "service_linked_role_arn": null,
+            "target_group_arns": null,
+            "traffic_source": null,
+            "warm_pool_size": null,
+            "id": "example-app-orders",
+            "arn": "arn:aws:autoscaling:us-east-1:123456789012:autoScalingGroup:0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0:autoScalingGroupName/example-app-orders",
+            "availability_zones": [
+              "us-east-1a",
+              "us-east-1b"
+            ]
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_db_instance",
+      "name": "orders",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "schema_version": 2,
+          "attributes": {
+            "allocated_storage": 100,
+            "allow_major_version_upgrade": null,
+            "apply_immediately": false,
+            "auto_minor_version_upgrade": true,
+            "backup_retention_period": 14,
+            "blue_green_update": [],
+            "copy_tags_to_snapshot": true,
+            "custom_iam_instance_profile": null,
+            "customer_owned_ip_enabled": null,
+            "db_name": "orders",
+            "db_subnet_group_name": "example-app-orders",
+            "dedicated_log_volume": false,
+            "delete_automated_backups": true,
+            "deletion_protection": false,
+            "domain": null,
+            "domain_auth_secret_arn": null,
+            "domain_dns_ips": null,
+            "domain_iam_role_name": null,
+            "domain_ou": null,
+            "enabled_cloudwatch_logs_exports": null,
+            "engine": "postgres",
+            "engine_version": "17.6",
+            "final_snapshot_identifier": "example-app-prod-orders-final",
+            "iam_database_authentication_enabled": null,
+            "identifier": "example-app-prod-orders",
+            "instance_class": "db.m7g.large",
+            "manage_master_user_password": true,
+            "max_allocated_storage": null,
+            "monitoring_interval": 0,
+            "multi_az": true,
+            "password": null,
+            "password_wo": null,
+            "password_wo_version": null,
+            "performance_insights_enabled": false,
+            "publicly_accessible": false,
+            "region": "us-east-1",
+            "replicate_source_db": null,
+            "replicate_source_db_cluster": null,
+            "restore_to_point_in_time": [],
+            "s3_import": [],
+            "skip_final_snapshot": false,
+            "storage_encrypted": false,
+            "storage_type": "gp3",
+            "tags": {
+              "Service": "orders"
+            },
+            "tags_all": {
+              "Application": "example-app",
+              "Environment": "prod",
+              "Owner": "platform-team",
+              "Service": "orders"
+            },
+            "timeouts": null,
+            "upgrade_storage_config": null,
+            "username": "app_admin",
+            "vpc_security_group_ids": [
+              "sg-0a1b2c3d4e5f60733"
+            ],
+            "warning_event_categories": null,
+            "backup_target": null,
+            "backup_window": null,
+            "ca_cert_identifier": null,
+            "character_set_name": null,
+            "database_insights_mode": null,
+            "domain_fqdn": null,
+            "engine_lifecycle_support": null,
+            "engine_version_actual": null,
+            "identifier_prefix": null,
+            "iops": null,
+            "kms_key_id": null,
+            "latest_restorable_time": null,
+            "license_model": null,
+            "listener_endpoint": null,
+            "maintenance_window": null,
+            "master_user_secret": null,
+            "master_user_secret_kms_key_id": null,
+            "monitoring_role_arn": null,
+            "multi_tenant": null,
+            "nchar_character_set_name": null,
+            "network_type": null,
+            "option_group_name": null,
+            "parameter_group_name": null,
+            "performance_insights_kms_key_id": null,
+            "performance_insights_retention_period": null,
+            "replica_mode": null,
+            "replicas": null,
+            "snapshot_identifier": null,
+            "storage_throughput": null,
+            "timezone": null,
+            "upgrade_rollout_order": null,
+            "id": "db-ABCDEFGHIJKLMNOPQRSTUVWXY2",
+            "resource_id": "db-ABCDEFGHIJKLMNOPQRSTUVWXY2",
+            "arn": "arn:aws:rds:us-east-1:123456789012:db:example-app-prod-orders",
+            "address": "example-app-prod-orders.c0abcdefghij.us-east-1.rds.amazonaws.com",
+            "endpoint": "example-app-prod-orders.c0abcdefghij.us-east-1.rds.amazonaws.com:5432",
+            "hosted_zone_id": "Z2R2ITUGPM61AM",
+            "port": 5432,
+            "availability_zone": "us-east-1a",
+            "status": "available"
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_launch_template",
+      "name": "app",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "schema_version": 1,
+          "attributes": {
+            "block_device_mappings": [
+              {
+                "device_name": "/dev/xvda",
+                "ebs": [
+                  {
+                    "delete_on_termination": null,
+                    "encrypted": "true",
+                    "kms_key_id": null,
+                    "snapshot_id": null,
+                    "volume_size": 30,
+                    "volume_type": "gp3"
+                  }
+                ],
+                "no_device": null,
+                "virtual_name": null
+              }
+            ],
+            "capacity_reservation_specification": [],
+            "cpu_options": [],
+            "credit_specification": [],
+            "description": null,
+            "disable_api_stop": null,
+            "disable_api_termination": null,
+            "ebs_optimized": null,
+            "enclave_options": [],
+            "hibernation_options": [],
+            "iam_instance_profile": [],
+            "image_id": "ami-0123456789abcdef0",
+            "instance_initiated_shutdown_behavior": null,
+            "instance_market_options": [],
+            "instance_requirements": [],
+            "instance_type": "m7g.large",
+            "kernel_id": null,
+            "key_name": null,
+            "license_specification": [],
+            "maintenance_options": [],
+            "metadata_options": [
+              {
+                "http_endpoint": "enabled",
+                "http_put_response_hop_limit": 1,
+                "http_tokens": "required"
+              }
+            ],
+            "monitoring": [],
+            "name_prefix": "example-app-orders-v1-",
+            "network_interfaces": [],
+            "network_performance_options": [],
+            "placement": [],
+            "private_dns_name_options": [],
+            "ram_disk_id": null,
+            "region": "us-east-1",
+            "secondary_interfaces": [],
+            "security_group_names": null,
+            "tag_specifications": [],
+            "tags": null,
+            "tags_all": {
+              "Application": "example-app",
+              "Environment": "prod",
+              "Owner": "platform-team"
+            },
+            "update_default_version": null,
+            "user_data": null,
+            "id": "lt-0a1b2c3d4e5f60789",
+            "arn": "arn:aws:ec2:us-east-1:123456789012:launch-template/lt-0a1b2c3d4e5f60789",
+            "name": "example-app-orders-v1-20261101090000000000000001",
+            "latest_version": 1,
+            "default_version": 1,
+            "vpc_security_group_ids": [
+              "sg-0a1b2c3d4e5f60789"
+            ]
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_s3_bucket",
+      "name": "legacy_exports",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "bucket": "example-app-legacy-exports",
+            "force_destroy": true,
+            "region": "us-east-1",
+            "tags": null,
+            "tags_all": {
+              "Application": "example-app",
+              "Environment": "prod",
+              "Owner": "platform-team"
+            },
+            "timeouts": null,
+            "acceleration_status": null,
+            "acl": null,
+            "bucket_namespace": null,
+            "bucket_prefix": null,
+            "bucket_region": null,
+            "cors_rule": null,
+            "grant": null,
+            "lifecycle_rule": null,
+            "logging": null,
+            "object_lock_configuration": null,
+            "object_lock_enabled": null,
+            "policy": null,
+            "replication_configuration": null,
+            "request_payer": null,
+            "server_side_encryption_configuration": null,
+            "versioning": null,
+            "website": null,
+            "website_domain": null,
+            "website_endpoint": null,
+            "id": "example-app-legacy-exports",
+            "arn": "arn:aws:s3:::example-app-legacy-exports",
+            "bucket_domain_name": "example-app-legacy-exports.s3.amazonaws.com",
+            "bucket_regional_domain_name": "example-app-legacy-exports.s3.us-east-1.amazonaws.com",
+            "hosted_zone_id": "Z3AQBSTGFYJSTF"
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "app",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "schema_version": 1,
+          "attributes": {
+            "description": "Orders service instances",
+            "egress": [
+              {
+                "cidr_blocks": [
+                  "0.0.0.0/0"
+                ],
+                "description": "All outbound",
+                "from_port": 0,
+                "ipv6_cidr_blocks": [],
+                "prefix_list_ids": [],
+                "protocol": "-1",
+                "security_groups": [],
+                "self": false,
+                "to_port": 0
+              }
+            ],
+            "ingress": [
+              {
+                "cidr_blocks": [
+                  "10.0.0.0/16"
+                ],
+                "description": "HTTP from inside the VPC",
+                "from_port": 8080,
+                "ipv6_cidr_blocks": [],
+                "prefix_list_ids": [],
+                "protocol": "tcp",
+                "security_groups": [],
+                "self": false,
+                "to_port": 8080
+              }
+            ],
+            "name": "example-app-orders",
+            "region": "us-east-1",
+            "revoke_rules_on_delete": false,
+            "tags": {
+              "Service": "orders"
+            },
+            "tags_all": {
+              "Application": "example-app",
+              "Environment": "prod",
+              "Owner": "platform-team",
+              "Service": "orders"
+            },
+            "timeouts": null,
+            "vpc_id": "vpc-0a1b2c3d4e5f60718",
+            "name_prefix": null,
+            "id": "sg-0a1b2c3d4e5f60789",
+            "arn": "arn:aws:ec2:us-east-1:123456789012:security-group/sg-0a1b2c3d4e5f60789",
+            "owner_id": "123456789012"
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    }
+  ],
+  "check_results": null
+}

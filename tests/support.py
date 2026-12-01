@@ -9,7 +9,10 @@ from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 # Skill scripts with tests here; pyrightconfig.json lists the same folders.
-SKILL_SCRIPTS = (SCRIPTS.parent / "skills" / "github-actions-review" / "scripts",)
+SKILL_SCRIPTS = (
+    SCRIPTS.parent / "skills" / "github-actions-review" / "scripts",
+    SCRIPTS.parent / "skills" / "terraform-review" / "scripts",
+)
 for _path in (SCRIPTS, *SKILL_SCRIPTS):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))

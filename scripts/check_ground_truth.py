@@ -53,11 +53,21 @@ if str(SCANNER_SCRIPTS) not in sys.path:
 
 import run_scanners  # noqa: E402  (the skill's own script, found via the path above)
 
+TF_SCANNER_SCRIPTS = REPO_ROOT / "skills" / "terraform-review" / "scripts"
+if str(TF_SCANNER_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(TF_SCANNER_SCRIPTS))
+
+import run_tf_scanners  # noqa: E402  (terraform-review's script, found via the path above)
+
 GIT_IDENTITY = ["-c", "user.name=eval", "-c", "user.email=eval@example.invalid"]
 # Keys that hold file paths in the raw and normalised scanner output. Only
 # these are checked for absolute paths: other fields quote repository text.
+# checkov's file_path is not one: it is relative to the scanned folder but
+# starts with "/" ("/main.tf"). Its file_abs_path and repo_file_path hold
+# real absolute paths; run_tf_scanners drops them, and this check makes
+# sure they stay dropped.
 PATH_KEYS = frozenset(
-    {"verbatim_path", "given_path", "filepath", "file", "filename", "file_path", "file_abs_path", "repo_file_path"}
+    {"verbatim_path", "given_path", "filepath", "file", "filename", "file_abs_path", "repo_file_path"}
 )
 
 
@@ -205,8 +215,59 @@ def _gha_normalise(raw: dict[str, Any], fixture: Path) -> dict[str, Any]:
     return normalise(raw["zizmor.json"], raw["actionlint.json"], fixture)
 
 
+def tf_live_run(fixture: Path) -> tuple[dict[str, str], dict[str, Any], list[str]]:
+    """(versions, raw output by file name, problems) from running
+    terraform-review's scanner script on a git copy of the fixture. The
+    AWS ruleset counts as a tool: its version is part of the ground truth."""
+    problems: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = _git_copy(fixture, Path(tmp))
+        report, raw = run_tf_scanners.scan(["."], repo)
+    versions: dict[str, str] = {}
+    for tool in ("checkov", "tflint"):
+        status = report["tools"][tool]
+        if status["status"] != "ran":
+            problems.append(f"{tool} {status['status']}: {status.get('error') or 'needed by --live and --update'}")
+            continue
+        versions[tool] = status.get("version") or "unknown"
+    aws = report["tools"]["tflint"].get("aws_ruleset")
+    if report["tools"]["tflint"]["status"] == "ran":
+        if aws is None:
+            problems.append("the tflint AWS ruleset is not installed; --live and --update need it")
+        else:
+            versions["tflint-ruleset-aws"] = str(aws)
+    unparsed = {tool: n for tool, n in report["unparsed"].items() if n}
+    if unparsed:
+        problems.append(f"unreadable scanner entries: {unparsed}")
+    if report["skipped_paths"]:
+        problems.append(f"paths skipped: {report['skipped_paths']}")
+    return versions, raw, problems
+
+
+def tf_normalise(raw: dict[str, Any], fixture: Path) -> dict[str, Any]:
+    """The part of run_tf_scanners' output that grading and this check use.
+    Raises ValueError if any scanner entry could not be read."""
+    del fixture  # paths in the raw output are already relative
+    tflint, t_unparsed = run_tf_scanners.normalise_tflint(raw["tflint.json"])
+    checkov, c_unparsed = run_tf_scanners.normalise_checkov(raw["checkov.json"])
+    if t_unparsed or c_unparsed:
+        raise ValueError(f"unreadable scanner entries: tflint {t_unparsed}, checkov {c_unparsed}")
+    return {"findings": sorted(tflint + checkov, key=run_tf_scanners.sort_key)}
+
+
+def _tf_live(fixture: Path) -> tuple[dict[str, str], dict[str, Any], list[str]]:
+    return tf_live_run(fixture)
+
+
+def _tf_normalise(raw: dict[str, Any], fixture: Path) -> dict[str, Any]:
+    return tf_normalise(raw, fixture)
+
+
 ADAPTERS: dict[str, Adapter] = {
     "github-actions-review": Adapter(("zizmor.json", "actionlint.json"), _gha_live, _gha_normalise),
+    # checkov reports dozens of checks outside the catalogue on any real
+    # module; as "not-raised" they may land on controls.
+    "terraform-review": Adapter(("checkov.json", "tflint.json"), _tf_live, _tf_normalise, strict_controls=False),
 }
 
 

@@ -1,0 +1,113 @@
+[
+  {
+    "check_type": "terraform",
+    "results": {
+      "failed_checks": [
+        {
+          "check_id": "CKV_AWS_382",
+          "check_name": "Ensure no security groups allow egress from 0.0.0.0:0 to port -1",
+          "file_path": "/main.tf",
+          "file_line_range": [
+            1,
+            26
+          ],
+          "resource": "aws_security_group.app",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_153",
+          "check_name": "Autoscaling groups should supply tags to launch configurations",
+          "file_path": "/main.tf",
+          "file_line_range": [
+            55,
+            66
+          ],
+          "resource": "aws_autoscaling_group.app",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_161",
+          "check_name": "Ensure RDS database has IAM authentication enabled",
+          "file_path": "/main.tf",
+          "file_line_range": [
+            68,
+            93
+          ],
+          "resource": "aws_db_instance.orders",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_118",
+          "check_name": "Ensure that enhanced monitoring is enabled for Amazon RDS instances",
+          "file_path": "/main.tf",
+          "file_line_range": [
+            68,
+            93
+          ],
+          "resource": "aws_db_instance.orders",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_226",
+          "check_name": "Ensure DB instance gets all minor upgrades automatically",
+          "file_path": "/main.tf",
+          "file_line_range": [
+            68,
+            93
+          ],
+          "resource": "aws_db_instance.orders",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_353",
+          "check_name": "Ensure that RDS instances have performance insights enabled",
+          "file_path": "/main.tf",
+          "file_line_range": [
+            68,
+            93
+          ],
+          "resource": "aws_db_instance.orders",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_129",
+          "check_name": "Ensure that respective logs of Amazon Relational Database Service (Amazon RDS) are enabled",
+          "file_path": "/main.tf",
+          "file_line_range": [
+            68,
+            93
+          ],
+          "resource": "aws_db_instance.orders",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_30",
+          "check_name": "Ensure Postgres RDS as aws_db_instance has Query Logging enabled",
+          "file_path": "/main.tf",
+          "file_line_range": [
+            68,
+            93
+          ],
+          "resource": "aws_db_instance.orders",
+          "check_result": {
+            "result": "FAILED"
+          }
+        }
+      ]
+    }
+  }
+]

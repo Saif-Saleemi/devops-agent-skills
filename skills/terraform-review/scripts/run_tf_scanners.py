@@ -1,0 +1,846 @@
+#!/usr/bin/env python3
+"""Run tflint, checkov and (if installed) trivy on Terraform, read-only and
+offline, and print one normalised JSON document on stdout.
+
+Part of the terraform-review skill. Standard library only (Python 3.10+).
+
+    python3 run_tf_scanners.py [PATH ...]
+
+Run it from the repository root. Each PATH (default ".") is a folder or a
+file inside it: `.tf`, `.tf.json`, `.tfvars`, `.tfvars.json`, or a plan
+JSON from `terraform show -json`. The script never runs Terraform, never
+installs or downloads anything, never passes `--init` or `--fix`, and
+writes nothing in the repository:
+
+- The tools scan a **sanitised copy**: only regular `*.tf`, `*.tf.json`,
+  `*.tfvars` and `*.tfvars.json` files (and a plan JSON for plan-only
+  reviews), with their relative paths. Dotfiles, dot-folders and symlinks
+  are never copied, so a `.checkov.yaml` (which checkov reads from the
+  folder it scans, and whose `external-checks-dir` runs Python), a
+  `.tflint.hcl` or a `.tflint.d/plugins` folder in the reviewed repository
+  can neither configure the tools nor make them run its code.
+- The copy and an empty working folder (also the tools' HOME) are
+  owner-only temporary folders, removed when the script ends, even when a
+  tool fails or times out: `*.tfvars` files can hold secrets.
+- Each tool gets an allowlisted environment, not a copy of ours: no cloud
+  credentials, no API keys, no tool configuration variables.
+- tflint gets the skill's own config: the Terraform ruleset's recommended
+  preset, and the AWS ruleset when the user has installed it. checkov runs
+  without uploads, downloads, external modules or an update check. trivy,
+  if already installed, runs without check updates, and its findings are
+  leads only: they never confirm a finding.
+- Tools are taken only from absolute PATH entries outside the reviewed
+  tree. A tool that is not on PATH is reported as "not installed".
+
+The output has: "tools" (status, version and details of each scanner),
+"scope", "findings" (one entry per scanner result, 1-based lines, mapped
+to a TFR ID and a role), "unparsed", "config_files_ignored",
+"ignore_comments" and "skipped_paths". The mapping from scanner rules to
+TFR IDs is the table in references/scanner-mapping.md; the repository's
+tests keep the two in step.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+TIMEOUT_SECONDS = 300
+COPY_SUFFIXES = (".tf", ".tf.json", ".tfvars", ".tfvars.json")
+MODULE_SUFFIXES = (".tf", ".tf.json")
+SKIP_DIRS = frozenset({"node_modules"})  # and every dot-folder
+CONFIG_NAMES = frozenset(
+    {".tflint.hcl", ".tflint.json", ".checkov.yaml", ".checkov.yml", "trivy.yaml", ".trivyignore", ".trivyignore.yaml"}
+)
+CONFIG_DIRS = frozenset({".tflint.d"})
+IGNORE_COMMENT_RE = re.compile(r"(tflint-ignore(?:-file)?\s*:|checkov:skip\s*=|trivy:ignore:)", re.I)
+# Variables passed through to the tools; everything else is dropped.
+ENV_ALLOW = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SYSTEMROOT", "PATHEXT", "TZ")
+MESSAGE_LIMIT = 300
+AWS_RULESET_SOURCE = "github.com/terraform-linters/tflint-ruleset-aws"
+VERSION_DIR_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+WINDOWS = os.name == "nt"
+# checkov record keys kept in raw output. Everything else is dropped: it can
+# hold code (code_block), secrets or absolute home paths (file_abs_path,
+# repo_file_path, caller_file_path).
+CHECKOV_KEEP = ("check_id", "check_name", "file_path", "file_line_range", "resource", "check_result")
+
+# ---------------------------------------------------------------- mapping
+# Rule -> (TFR ID, role). Roles: "finding" (report it under that ID),
+# "context" (can confirm a reading finding with that ID in the same file,
+# never a finding on its own), "not-raised" (list it under "Scanner
+# findings not raised"). Keep in step with references/scanner-mapping.md.
+
+CHECKOV_RULES: dict[str, tuple[str, str]] = {
+    "CKV_AWS_24": ("TFR-SEC-001", "finding"),
+    "CKV_AWS_25": ("TFR-SEC-001", "finding"),
+    "CKV_AWS_277": ("TFR-SEC-001", "finding"),
+    "CKV_AWS_17": ("TFR-SEC-002", "finding"),
+    "CKV_AWS_20": ("TFR-SEC-003", "finding"),
+    "CKV_AWS_57": ("TFR-SEC-003", "finding"),
+    "CKV_AWS_70": ("TFR-SEC-003", "finding"),
+    "CKV_AWS_53": ("TFR-SEC-004", "context"),
+    "CKV_AWS_54": ("TFR-SEC-004", "context"),
+    "CKV_AWS_55": ("TFR-SEC-004", "context"),
+    "CKV_AWS_56": ("TFR-SEC-004", "context"),
+    "CKV_AWS_62": ("TFR-SEC-005", "finding"),
+    "CKV_AWS_63": ("TFR-SEC-005", "finding"),
+    "CKV2_AWS_40": ("TFR-SEC-005", "finding"),
+    "CKV_AWS_286": ("TFR-SEC-005", "context"),
+    "CKV_AWS_287": ("TFR-SEC-005", "context"),
+    "CKV_AWS_288": ("TFR-SEC-005", "context"),
+    "CKV_AWS_289": ("TFR-SEC-005", "context"),
+    "CKV_AWS_290": ("TFR-SEC-005", "context"),
+    "CKV_AWS_355": ("TFR-SEC-005", "context"),
+    "CKV_AWS_60": ("TFR-SEC-006", "finding"),
+    "CKV_AWS_16": ("TFR-SEC-007", "finding"),
+    "CKV_AWS_3": ("TFR-SEC-008", "finding"),
+    "CKV_AWS_8": ("TFR-SEC-008", "finding"),
+    "CKV_AWS_145": ("TFR-SEC-009", "context"),
+    "CKV_AWS_79": ("TFR-SEC-010", "finding"),
+    "CKV_AWS_41": ("TFR-SEC-011", "finding"),
+    "CKV_AWS_46": ("TFR-SEC-011", "finding"),
+    "CKV_AWS_7": ("TFR-SEC-013", "finding"),
+    "CKV_AWS_157": ("TFR-REL-002", "finding"),
+    "CKV_AWS_133": ("TFR-REL-003", "finding"),
+    "CKV_AWS_293": ("TFR-REL-004", "finding"),
+    "CKV_AWS_21": ("TFR-REL-006", "context"),
+    "CKV2_AWS_61": ("TFR-COST-004", "context"),
+}
+CHECKOV_DEFAULT: tuple[str | None, str] = (None, "not-raised")
+
+TFLINT_RULES: dict[str, tuple[str, str]] = {
+    "aws_instance_previous_type": ("TFR-COST-005", "finding"),
+    "aws_db_instance_previous_type": ("TFR-COST-005", "finding"),
+    "aws_elasticache_cluster_previous_type": ("TFR-COST-005", "finding"),
+    "terraform_required_version": ("TFR-HYG-002", "finding"),
+    "terraform_required_providers": ("TFR-HYG-002", "finding"),
+    "terraform_module_pinned_source": ("TFR-HYG-003", "finding"),
+    "terraform_module_version": ("TFR-HYG-003", "finding"),
+    "terraform_typed_variables": ("TFR-HYG-005", "finding"),
+}
+TFLINT_DEFAULT: tuple[str, str] = ("TFR-HYG-006", "finding")
+
+
+def checkov_id(rule: str) -> tuple[str | None, str]:
+    return CHECKOV_RULES.get(rule, CHECKOV_DEFAULT)
+
+
+def tflint_id(rule: str) -> tuple[str, str]:
+    return TFLINT_RULES.get(rule, TFLINT_DEFAULT)
+
+
+# ---------------------------------------------------------------- scope
+
+
+@dataclass
+class Scope:
+    """What the review covers, as paths relative to the current folder."""
+
+    files: list[str] = field(default_factory=list)  # copied for the scanners
+    modules: list[str] = field(default_factory=list)  # folders with .tf files
+    plans: list[str] = field(default_factory=list)  # plan JSON files
+    skipped: list[dict[str, str]] = field(default_factory=list)
+
+
+def _rel(path: Path, cwd: Path) -> str | None:
+    """`path` relative to cwd (lexically), or None when it is outside."""
+    try:
+        return Path(os.path.normpath(path)).relative_to(os.path.normpath(cwd)).as_posix()
+    except ValueError:
+        return None
+
+
+def _inside(path: Path, cwd: Path) -> bool:
+    """True if the real location of `path` is inside the real cwd, so no
+    symlinked folder can pull in a file from elsewhere."""
+    real, base = os.path.realpath(path), os.path.realpath(cwd)
+    return real == base or real.startswith(base.rstrip(os.sep) + os.sep)
+
+
+def is_plan_json(path: Path) -> bool:
+    """A `terraform show -json` plan: an object with format_version and
+    resource_changes (or planned_values)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and "format_version" in data and ("resource_changes" in data or "planned_values" in data)
+
+
+def _consider(path: Path, cwd: Path, scope: Scope, explicit: bool) -> None:
+    rel = _rel(path, cwd)
+    if rel is None:
+        scope.skipped.append({"path": str(path), "reason": "outside the current folder; run from the repository root"})
+        return
+    if path.is_symlink():
+        scope.skipped.append({"path": rel, "reason": "symbolic link, not followed"})
+        return
+    if not _inside(path, cwd):
+        scope.skipped.append({"path": rel, "reason": "resolves outside the current folder"})
+        return
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError as exc:
+        scope.skipped.append({"path": rel, "reason": f"unreadable: {exc.strerror}"})
+        return
+    if not stat.S_ISREG(mode):
+        return
+    if path.name.endswith(COPY_SUFFIXES) and not path.name.startswith("."):
+        scope.files.append(rel)
+    elif explicit and path.suffix == ".json" and is_plan_json(path):
+        scope.plans.append(rel)
+
+
+def collect_scope(paths: list[str], cwd: Path) -> Scope:
+    """Terraform files and plan JSON files under the given paths. Folders
+    are walked without following symlinks, skipping dot-folders and
+    node_modules; plan JSON files count only when named explicitly."""
+    scope = Scope()
+    for raw in paths:
+        base = Path(os.path.abspath(cwd / raw))
+        if base.is_symlink() or not base.is_dir():
+            if base.exists() or base.is_symlink():
+                _consider(base, cwd, scope, explicit=True)
+            else:
+                scope.skipped.append({"path": raw, "reason": "not found"})
+            continue
+        if _rel(base, cwd) is None:
+            scope.skipped.append({"path": raw, "reason": "outside the current folder; run from the repository root"})
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            here = Path(dirpath)
+            for d in list(dirnames):
+                if (here / d).is_symlink():
+                    scope.skipped.append({"path": _rel(here / d, cwd) or d, "reason": "symbolic link, not followed"})
+            dirnames[:] = sorted(
+                d for d in dirnames if not d.startswith(".") and d not in SKIP_DIRS and not (here / d).is_symlink()
+            )
+            for name in sorted(filenames):
+                _consider(here / name, cwd, scope, explicit=False)
+    scope.files = sorted(set(scope.files))
+    scope.plans = sorted(set(scope.plans))
+    scope.modules = sorted({posixpath_dir(f) for f in scope.files if f.endswith(MODULE_SUFFIXES)})
+    return scope
+
+
+def posixpath_dir(rel: str) -> str:
+    parent = Path(rel).parent.as_posix()
+    return "." if parent in ("", ".") else parent
+
+
+def config_files(paths: list[str], cwd: Path) -> list[str]:
+    """Scanner configuration in the reviewed tree, which the review does not
+    honour: tool config files and `.tflint.d` plugin folders."""
+    hits: set[str] = set()
+    for raw in paths:
+        base = Path(os.path.abspath(cwd / raw))
+        if not base.is_dir() or base.is_symlink():
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            here = Path(dirpath)
+            hits |= {_rel(here / d, cwd) or d for d in dirnames if d in CONFIG_DIRS}
+            hits |= {_rel(here / n, cwd) or n for n in filenames if n in CONFIG_NAMES}
+            dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and d not in {".git", ".terraform"} | CONFIG_DIRS]
+    return sorted(hits)
+
+
+def ignore_comments(files: list[str], cwd: Path) -> list[dict[str, Any]]:
+    """Suppression comments for tflint, checkov or trivy, which the review
+    does not honour but reports."""
+    hits: list[dict[str, Any]] = []
+    for rel in files:
+        try:
+            lines = (cwd / rel).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for n, line in enumerate(lines, 1):
+            match = IGNORE_COMMENT_RE.search(line)
+            if match:
+                kind = match.group(1).lower()
+                tool = "tflint" if kind.startswith("tflint") else "checkov" if kind.startswith("checkov") else "trivy"
+                hits.append({"file": rel, "line": n, "tool": tool})
+    return hits
+
+
+# ---------------------------------------------------------------- running
+
+
+def _home_and_above() -> set[Path]:
+    """The home folder and its ancestors, spelt with and without symlinks
+    resolved. They are never a project root: a dotfiles repository at home
+    must not hide every tool installed under it."""
+    found: set[Path] = set()
+    for home in {Path.home(), Path.home().resolve()}:
+        found |= {home, *home.parents}
+    return found
+
+
+def _project_root(folder: Path, outside: set[Path]) -> Path:
+    """The outermost git repository around `folder`, else `folder` itself.
+    Folders in `outside` are never a root."""
+    candidates = [c for c in (folder, *folder.parents) if c not in outside]
+    repos = [c for c in candidates if (c / ".git").exists()]
+    return repos[-1] if repos else folder
+
+
+def review_roots(paths: list[str], cwd: Path) -> list[Path]:
+    """The trees under review, which tools are never taken from: the current
+    folder (unless it is the home folder or above it) and, for each path,
+    the project it belongs to, as written and with symlinks resolved."""
+    outside = _home_and_above()
+    roots: set[Path] = set()
+    if cwd.resolve() not in outside:
+        roots.add(cwd.resolve())
+    for raw in paths:
+        given = Path(os.path.abspath(cwd / raw))
+        for base in (given, given.resolve()):
+            folder = base if base.is_dir() else base.parent
+            roots.add(_project_root(folder, outside).resolve())
+    return sorted(roots)
+
+
+def _under(path: Path, roots: list[Path]) -> bool:
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return True
+    return any(resolved == root or root in resolved.parents for root in roots)
+
+
+def find_tool(name: str, roots: list[Path]) -> str | None:
+    """The executable `name` from an absolute PATH entry outside the trees
+    under review (`roots`), or None. shutil.which() is not used because on
+    Windows it looks in the current directory first."""
+    exts = [""]
+    if WINDOWS:
+        pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD"
+        exts += [ext for ext in pathext.split(os.pathsep) if ext]
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry or not os.path.isabs(entry):
+            continue
+        try:
+            directory = Path(entry).resolve()
+            if _under(directory, roots):
+                continue
+            for ext in exts:
+                candidate = directory / f"{name}{ext}"
+                if candidate.is_file() and os.access(candidate, os.X_OK):
+                    return str(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def tool_env(home: Path, extra: dict[str, str] | None = None) -> dict[str, str]:
+    """An allowlisted environment: PATH, locale and temp settings, HOME set
+    to the empty working folder, and `extra`. Nothing else is passed, so no
+    credentials, API keys or tool settings reach the scanners."""
+    env = {k: os.environ[k] for k in ENV_ALLOW if k in os.environ}
+    env["HOME"] = str(home)
+    env["NO_COLOR"] = "1"
+    env.update(extra or {})
+    return env
+
+
+def run_command(cmd: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=TIMEOUT_SECONDS,
+        check=False,
+    )
+
+
+def _status(status: str, **fields: Any) -> dict[str, Any]:
+    entry: dict[str, Any] = {"status": status, "version": None, "exit_code": None, "error": None}
+    entry.update(fields)
+    return entry
+
+
+def _tail(text: str) -> str:
+    lines = [line for line in text.strip().splitlines() if line.strip()]
+    return (lines[-1] if lines else "")[:MESSAGE_LIMIT]
+
+
+class ScanSpace:
+    """Two owner-only temporary folders, removed on exit whatever happens:
+    `copy` (the sanitised copy) and `work` (an empty working folder, also the
+    tools' HOME)."""
+
+    def __init__(self) -> None:
+        self.copy = Path(tempfile.mkdtemp(prefix="tfr-copy-"))
+        try:
+            self.work = Path(tempfile.mkdtemp(prefix="tfr-work-"))
+        except BaseException:
+            shutil.rmtree(self.copy, ignore_errors=True)
+            raise
+
+    def __enter__(self) -> ScanSpace:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        for folder in (self.copy, self.work):
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def make_copy(scope: Scope, cwd: Path, dest: Path) -> list[dict[str, str]]:
+    """Copy the scope's files (and plan JSON files) into `dest`, keeping
+    relative paths. Each file is checked again just before it is read, and
+    opened without following symlinks where the platform allows."""
+    skipped: list[dict[str, str]] = []
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    for rel in [*scope.files, *scope.plans]:
+        src = cwd / rel
+        target = dest / rel
+        try:
+            if src.is_symlink() or not _inside(src, cwd):
+                skipped.append({"path": rel, "reason": "changed into a symbolic link while scanning"})
+                continue
+            fd = os.open(src, os.O_RDONLY | nofollow)
+            with os.fdopen(fd, "rb") as handle:
+                data = handle.read()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        except OSError as exc:
+            skipped.append({"path": rel, "reason": f"unreadable: {exc.strerror}"})
+    return skipped
+
+
+# ---------------------------------------------------------------- tflint
+
+
+def plugin_dir(roots: list[Path]) -> tuple[Path | None, str | None]:
+    """The user's tflint plugin folder: TFLINT_PLUGIN_DIR if it is an
+    absolute path outside the reviewed trees, else ~/.tflint.d/plugins.
+    Returns (folder, note); folder is None when it would be inside a tree
+    under review."""
+    configured = os.environ.get("TFLINT_PLUGIN_DIR")
+    if configured and os.path.isabs(configured):
+        folder = Path(configured)
+    else:
+        folder = Path.home() / ".tflint.d" / "plugins"
+    if _under(folder, roots):
+        return None, f"plugin folder {folder} is inside the reviewed tree, not used"
+    return folder, None
+
+
+def aws_ruleset(folder: Path | None) -> tuple[str | None, Path | None]:
+    """The AWS ruleset the user installed: (version, binary). The `--init`
+    layout github.com/terraform-linters/tflint-ruleset-aws/<version>/ wins,
+    highest version first; else a manually placed tflint-ruleset-aws in the
+    folder itself, with version "manual". (None, None) if there is none."""
+    if folder is None:
+        return None, None
+    exe = "tflint-ruleset-aws" + (".exe" if WINDOWS else "")
+    versions: list[tuple[tuple[int, int, int], str, Path]] = []
+    base = folder / AWS_RULESET_SOURCE
+    try:
+        entries = list(base.iterdir()) if base.is_dir() else []
+    except OSError:
+        entries = []
+    for entry in entries:
+        match = VERSION_DIR_RE.match(entry.name)
+        binary = entry / exe
+        if match and binary.is_file() and os.access(binary, os.X_OK):
+            key = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+            versions.append((key, entry.name, binary))
+    if versions:
+        _, name, binary = max(versions)
+        return name.lstrip("v"), binary
+    manual = folder / exe
+    if manual.is_file() and os.access(manual, os.X_OK):
+        return "manual", manual
+    return None, None
+
+
+def _hcl_string(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("${", "$${").replace("%{", "%%{") + '"'
+
+
+def tflint_config(folder: Path | None, aws_version: str | None) -> str:
+    """The skill's own tflint config: the Terraform language ruleset's
+    recommended preset, and the AWS ruleset when it is installed."""
+    lines: list[str] = []
+    if folder is not None:
+        lines += ["config {", f"  plugin_dir = {_hcl_string(str(folder))}", "}", ""]
+    lines += ['plugin "terraform" {', "  enabled = true", '  preset  = "recommended"', "}"]
+    if aws_version is not None:
+        lines += ["", 'plugin "aws" {', "  enabled = true"]
+        if aws_version != "manual":
+            lines += [f"  version = {_hcl_string(aws_version)}", f"  source  = {_hcl_string(AWS_RULESET_SOURCE)}"]
+        lines += ["}"]
+    return "\n".join(lines) + "\n"
+
+
+def tflint_command(exe: str, config: Path) -> list[str]:
+    return [exe, f"--config={config}", "--format=json", "--no-color", "--force", "--call-module-type=local"]
+
+
+def _tflint_versions(text: str) -> tuple[str | None, str | None]:
+    """(tflint version, AWS ruleset version) from `tflint --version`."""
+    tool = re.search(r"TFLint version (\S+)", text)
+    aws = re.search(r"ruleset\.aws \(([^)]+)\)", text)
+    return (tool.group(1) if tool else None), (aws.group(1) if aws else None)
+
+
+def run_tflint(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run tflint in each module folder of the copy. Returns (status, raw
+    output by module folder)."""
+    exe = find_tool("tflint", roots)
+    if exe is None:
+        return _status("not installed", aws_ruleset=None), {}
+    if not scope.modules:
+        return _status("skipped", error="no .tf files in scope", aws_ruleset=None), {}
+    folder, note = plugin_dir(roots)
+    aws_version, _ = aws_ruleset(folder)
+    config = space.work / "tflint.hcl"
+    config.write_text(tflint_config(folder, aws_version), encoding="utf-8")
+    extra = {"TFLINT_PLUGIN_DIR": str(folder)} if folder is not None else {}
+    env = tool_env(space.work, extra)
+    command = tflint_command(exe, config)
+    shown = [Path(exe).name, "--config=<skill config>", *command[2:]]
+    details: dict[str, Any] = {"aws_ruleset": aws_version, "plugin_dir_note": note, "command": shown}
+    try:
+        proc = run_command([exe, f"--config={config}", "--version"], space.work, env)
+    except subprocess.TimeoutExpired:
+        return _status("failed", error=f"timed out after {TIMEOUT_SECONDS} s", **details), {}
+    except OSError as exc:
+        return _status("failed", error=str(exc)[:MESSAGE_LIMIT], **details), {}
+    version, loaded_aws = _tflint_versions(proc.stdout)
+    if aws_version is not None and aws_version != "manual" and loaded_aws != aws_version:
+        details["aws_ruleset"] = loaded_aws
+    elif aws_version == "manual":
+        details["aws_ruleset"] = f"{loaded_aws} (manual install)" if loaded_aws else "manual install"
+    raw: dict[str, Any] = {}
+    failures: list[str] = []
+    for module in scope.modules:
+        try:
+            proc = run_command(command, space.copy / module, env)
+        except subprocess.TimeoutExpired:
+            failures.append(f"{module}: timed out after {TIMEOUT_SECONDS} s")
+            continue
+        except OSError as exc:
+            failures.append(f"{module}: {exc}"[:MESSAGE_LIMIT])
+            continue
+        try:
+            data = json.loads(proc.stdout) if proc.stdout.strip() else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or not isinstance(data.get("issues"), list):
+            failures.append(f"{module}: exit {proc.returncode}, no JSON report: {_tail(proc.stderr)}")
+            continue
+        raw[module] = data
+        errors = data.get("errors") or []
+        if errors:
+            first = errors[0].get("message", "") if isinstance(errors[0], dict) else str(errors[0])
+            failures.append(f"{module}: {len(errors)} error(s): {str(first)[:MESSAGE_LIMIT]}")
+    if failures:
+        return _status("failed", version=version, error="; ".join(failures)[:MESSAGE_LIMIT * 2], **details), raw
+    return _status("ran", version=version, exit_code=0, **details), raw
+
+
+def normalise_tflint(raw: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
+    """Findings from tflint's JSON, keyed by module folder; file names in
+    tflint's output are relative to that folder."""
+    findings: list[dict[str, Any]] = []
+    unparsed = 0
+    for module, data in sorted(raw.items()):
+        issues = data.get("issues") if isinstance(data, dict) else None
+        for issue in issues if isinstance(issues, list) else []:
+            rule = _obj(_obj(issue).get("rule")).get("name")
+            rng = _obj(_obj(issue).get("range"))
+            name, start, end = rng.get("filename"), _obj(rng.get("start")).get("line"), _obj(rng.get("end")).get("line")
+            if not isinstance(rule, str) or not isinstance(name, str) or not _is_line(start):
+                unparsed += 1
+                continue
+            check_id, role = tflint_id(rule)
+            path = os.path.normpath(os.path.join(module, name)).replace(os.sep, "/")
+            findings.append(
+                {
+                    "tool": "tflint",
+                    "rule": rule,
+                    "check_id": check_id,
+                    "role": role,
+                    "file": path,
+                    "line": start,
+                    "end_line": end if _is_line(end) else start,
+                    "address": None,
+                    "suppressed": False,
+                    "severity": _obj(_obj(issue).get("rule")).get("severity"),
+                    "message": str(_obj(issue).get("message", ""))[:MESSAGE_LIMIT],
+                }
+            )
+    return findings, unparsed
+
+
+# ---------------------------------------------------------------- checkov
+
+
+def checkov_command(exe: str, space: ScanSpace, scope: Scope) -> list[str] | None:
+    """The fixed checkov command: the copied tree, or the copied plan for a
+    plan-only review. None when there is nothing to scan."""
+    common = [
+        "--output", "json", "--quiet", "--compact", "--skip-download", "--skip-results-upload",
+        "--download-external-modules", "false", "--soft-fail",
+    ]
+    if scope.modules:
+        return [exe, "--directory", str(space.copy), "--framework", "terraform", *common]
+    if scope.plans:
+        files = [str(space.copy / p) for p in scope.plans]
+        return [exe, "--file", *files, "--framework", "terraform_plan", *common]
+    return None
+
+
+def strip_checkov(data: object) -> object:
+    """checkov's JSON with each record cut down to CHECKOV_KEEP and passed
+    checks dropped, so no code, secret or absolute path is kept."""
+    reports = data if isinstance(data, list) else [data]
+    out: list[Any] = []
+    for report in reports:
+        if not isinstance(report, dict):
+            continue
+        results = _obj(report.get("results"))
+        kept: dict[str, Any] = {}
+        for key in ("failed_checks", "skipped_checks"):
+            records = results.get(key)
+            if isinstance(records, list):
+                kept[key] = [{k: r[k] for k in CHECKOV_KEEP if k in r} for r in records if isinstance(r, dict)]
+        check_result_keys = ("result", "suppress_comment")
+        for record in kept.get("failed_checks", []) + kept.get("skipped_checks", []):
+            if isinstance(record.get("check_result"), dict):
+                record["check_result"] = {k: record["check_result"][k] for k in check_result_keys if k in record["check_result"]}
+        out.append({"check_type": report.get("check_type"), "results": kept})
+    return out
+
+
+def run_checkov(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[str, Any], object]:
+    exe = find_tool("checkov", roots)
+    if exe is None:
+        return _status("not installed"), []
+    command = checkov_command(exe, space, scope)
+    if command is None:
+        return _status("skipped", error="no Terraform files or plan in scope"), []
+    env = tool_env(space.work, {"CKV_SKIP_PACKAGE_UPDATE_CHECK": "true", "BC_SKIP_MAPPING": "TRUE"})
+    shown = [Path(exe).name, *[a.replace(str(space.copy), "<copy>") for a in command[1:]]]
+    try:
+        version_proc = run_command([exe, "--version"], space.work, env)
+        proc = run_command(command, space.work, env)
+    except subprocess.TimeoutExpired:
+        return _status("failed", command=shown, error=f"timed out after {TIMEOUT_SECONDS} s"), []
+    except OSError as exc:
+        return _status("failed", command=shown, error=str(exc)[:MESSAGE_LIMIT]), []
+    version = (version_proc.stdout.strip().splitlines() or [None])[-1]
+    if proc.returncode != 0:
+        return _status("failed", version=version, command=shown, exit_code=proc.returncode, error=_tail(proc.stderr)), []
+    try:
+        data = json.loads(proc.stdout) if proc.stdout.strip() else None
+    except ValueError:
+        data = None
+    if not isinstance(data, (dict, list)):
+        return _status("failed", version=version, command=shown, exit_code=0, error="no JSON report"), []
+    return _status("ran", version=version, command=shown, exit_code=0), strip_checkov(data)
+
+
+def normalise_checkov(raw: object) -> tuple[list[dict[str, Any]], int]:
+    """Findings from stripped checkov JSON. checkov's file paths start with
+    "/" (relative to the scanned copy, which mirrors the current folder)."""
+    findings: list[dict[str, Any]] = []
+    unparsed = 0
+    for report in raw if isinstance(raw, list) else [raw]:
+        results = _obj(_obj(report).get("results"))
+        for key, suppressed in (("failed_checks", False), ("skipped_checks", True)):
+            records = results.get(key)
+            for record in records if isinstance(records, list) else []:
+                rec = _obj(record)
+                rule, path, lines = rec.get("check_id"), rec.get("file_path"), rec.get("file_line_range")
+                if (
+                    not isinstance(rule, str)
+                    or not isinstance(path, str)
+                    or not isinstance(lines, list)
+                    or len(lines) != 2
+                    or not all(isinstance(n, int) and not isinstance(n, bool) for n in lines)
+                ):
+                    unparsed += 1
+                    continue
+                check_id, role = checkov_id(rule)
+                address = rec.get("resource")
+                findings.append(
+                    {
+                        "tool": "checkov",
+                        "rule": rule,
+                        "check_id": check_id,
+                        "role": role,
+                        "file": os.path.normpath(path.lstrip("/\\")).replace(os.sep, "/"),
+                        # A plan file from `terraform show -json` without
+                        # pretty-printing puts everything on line 0.
+                        "line": max(lines[0], 1),
+                        "end_line": max(lines[1], lines[0], 1),
+                        "address": address if isinstance(address, str) else None,
+                        "suppressed": suppressed,
+                        "severity": None,
+                        "message": str(rec.get("check_name", ""))[:MESSAGE_LIMIT],
+                    }
+                )
+    return findings, unparsed
+
+
+# ---------------------------------------------------------------- trivy (leads)
+
+
+def trivy_command(exe: str, space: ScanSpace, scope: Scope) -> list[str] | None:
+    targets = [str(space.copy)] if scope.modules else [str(space.copy / p) for p in scope.plans[:1]]
+    if not targets:
+        return None
+    empty_config, empty_ignore = space.work / "trivy.yaml", space.work / "trivyignore"
+    return [
+        exe, "config", "--format", "json", "--quiet", "--skip-check-update",
+        "--config", str(empty_config), "--ignorefile", str(empty_ignore),
+        "--cache-dir", str(space.work / "trivy-cache"), *targets,
+    ]
+
+
+def run_trivy(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[str, Any], object]:
+    """trivy, only if it is already installed. Its findings are leads for
+    reading and never confirm a finding."""
+    exe = find_tool("trivy", roots)
+    if exe is None:
+        return _status("not installed"), {}
+    command = trivy_command(exe, space, scope)
+    if command is None:
+        return _status("skipped", error="no Terraform files or plan in scope"), {}
+    (space.work / "trivy.yaml").write_text("{}\n", encoding="utf-8")
+    (space.work / "trivyignore").write_text("", encoding="utf-8")
+    env = tool_env(space.work)
+    shown = [Path(exe).name, *[a.replace(str(space.copy), "<copy>").replace(str(space.work), "<work>") for a in command[1:]]]
+    try:
+        version_proc = run_command([exe, "--version"], space.work, env)
+        proc = run_command(command, space.work, env)
+    except subprocess.TimeoutExpired:
+        return _status("failed", command=shown, error=f"timed out after {TIMEOUT_SECONDS} s"), {}
+    except OSError as exc:
+        return _status("failed", command=shown, error=str(exc)[:MESSAGE_LIMIT]), {}
+    match = re.search(r"Version:\s*(\S+)", version_proc.stdout)
+    version = match.group(1) if match else None
+    try:
+        data = json.loads(proc.stdout) if proc.stdout.strip() else None
+    except ValueError:
+        data = None
+    if proc.returncode != 0 or not isinstance(data, dict):
+        return _status("failed", version=version, command=shown, exit_code=proc.returncode, error=_tail(proc.stderr) or "no JSON report"), {}
+    return _status("ran", version=version, command=shown, exit_code=0, role="leads only"), data
+
+
+def normalise_trivy(raw: object, space_copy: str = "") -> tuple[list[dict[str, Any]], int]:
+    findings: list[dict[str, Any]] = []
+    unparsed = 0
+    results = _obj(raw).get("Results")
+    for result in results if isinstance(results, list) else []:
+        target = _obj(result).get("Target")
+        misconfigs = _obj(result).get("Misconfigurations")
+        for item in misconfigs if isinstance(misconfigs, list) else []:
+            entry = _obj(item)
+            if entry.get("Status", "FAIL") != "FAIL":
+                continue
+            meta = _obj(entry.get("CauseMetadata"))
+            rule = entry.get("AVDID") or entry.get("ID")
+            start, end = meta.get("StartLine"), meta.get("EndLine")
+            if not isinstance(rule, str) or not isinstance(target, str) or not _is_line(start):
+                unparsed += 1
+                continue
+            path = target[len(space_copy):] if space_copy and target.startswith(space_copy) else target
+            findings.append(
+                {
+                    "tool": "trivy",
+                    "rule": rule,
+                    "check_id": None,
+                    "role": "lead",
+                    "file": os.path.normpath(path.lstrip("/\\")).replace(os.sep, "/"),
+                    "line": start,
+                    "end_line": end if _is_line(end) else start,
+                    "address": meta.get("Resource") if isinstance(meta.get("Resource"), str) else None,
+                    "suppressed": False,
+                    "severity": entry.get("Severity"),
+                    "message": str(entry.get("Title", ""))[:MESSAGE_LIMIT],
+                }
+            )
+    return findings, unparsed
+
+
+# ---------------------------------------------------------------- report
+
+
+def _obj(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _is_line(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def sort_key(finding: dict[str, Any]) -> tuple[str, int, str, str]:
+    return (finding["file"], finding["line"], finding["tool"], finding["rule"])
+
+
+def scan(paths: list[str], cwd: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run the scanners. Returns (report, raw output by file name), where
+    raw holds `checkov.json` and `tflint.json` as the ground truth keeps
+    them."""
+    scope = collect_scope(paths, cwd)
+    roots = review_roots(paths, cwd)
+    with ScanSpace() as space:
+        skipped = make_copy(scope, cwd, space.copy)
+        tflint_status, tflint_raw = run_tflint(scope, space, roots)
+        checkov_status, checkov_raw = run_checkov(scope, space, roots)
+        trivy_status, trivy_raw = run_trivy(scope, space, roots)
+        copy_prefix = str(space.copy)
+    t_findings, t_unparsed = normalise_tflint(tflint_raw)
+    c_findings, c_unparsed = normalise_checkov(checkov_raw)
+    v_findings, v_unparsed = normalise_trivy(trivy_raw, copy_prefix)
+    report = {
+        "tools": {"tflint": tflint_status, "checkov": checkov_status, "trivy": trivy_status},
+        "scope": {"modules": scope.modules, "plans": scope.plans, "files": len(scope.files)},
+        "findings": sorted(t_findings + c_findings + v_findings, key=sort_key),
+        "unparsed": {"tflint": t_unparsed, "checkov": c_unparsed, "trivy": v_unparsed},
+        "config_files_ignored": config_files(paths, cwd),
+        "ignore_comments": ignore_comments(scope.files, cwd),
+        "skipped_paths": scope.skipped + skipped,
+    }
+    return report, {"checkov.json": checkov_raw, "tflint.json": tflint_raw}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    parser.add_argument("paths", nargs="*", help='folders or files to review (default ".")')
+    args = parser.parse_args(argv)
+    try:
+        report, _ = scan(args.paths or ["."], Path.cwd())
+    except (OSError, ValueError) as exc:
+        print(f"run_tf_scanners: {exc}", file=sys.stderr)
+        return 1
+    json.dump(report, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,204 @@
+[
+  {
+    "check_type": "terraform",
+    "results": {
+      "failed_checks": [
+        {
+          "check_id": "CKV_AWS_153",
+          "check_name": "Autoscaling groups should supply tags to launch configurations",
+          "file_path": "/compute.tf",
+          "file_line_range": [
+            29,
+            42
+          ],
+          "resource": "aws_autoscaling_group.app",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_118",
+          "check_name": "Ensure that enhanced monitoring is enabled for Amazon RDS instances",
+          "file_path": "/database.tf",
+          "file_line_range": [
+            6,
+            32
+          ],
+          "resource": "aws_db_instance.orders",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_226",
+          "check_name": "Ensure DB instance gets all minor upgrades automatically",
+          "file_path": "/database.tf",
+          "file_line_range": [
+            6,
+            32
+          ],
+          "resource": "aws_db_instance.orders",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_353",
+          "check_name": "Ensure that RDS instances have performance insights enabled",
+          "file_path": "/database.tf",
+          "file_line_range": [
+            6,
+            32
+          ],
+          "resource": "aws_db_instance.orders",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_129",
+          "check_name": "Ensure that respective logs of Amazon Relational Database Service (Amazon RDS) are enabled",
+          "file_path": "/database.tf",
+          "file_line_range": [
+            6,
+            32
+          ],
+          "resource": "aws_db_instance.orders",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_91",
+          "check_name": "Ensure the ELBv2 (Application/Network) has access logging enabled",
+          "file_path": "/lb.tf",
+          "file_line_range": [
+            1,
+            8
+          ],
+          "resource": "aws_lb.app",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_260",
+          "check_name": "Ensure no security groups allow ingress from 0.0.0.0:0 to port 80",
+          "file_path": "/network.tf",
+          "file_line_range": [
+            72,
+            100
+          ],
+          "resource": "aws_security_group.alb",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_64",
+          "check_name": "Ensure KMS key Policy is defined",
+          "file_path": "/kms.tf",
+          "file_line_range": [
+            1,
+            9
+          ],
+          "resource": "aws_kms_key.data",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_30",
+          "check_name": "Ensure Postgres RDS as aws_db_instance has Query Logging enabled",
+          "file_path": "/database.tf",
+          "file_line_range": [
+            6,
+            32
+          ],
+          "resource": "aws_db_instance.orders",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_62",
+          "check_name": "Ensure S3 buckets should have event notifications enabled",
+          "file_path": "/storage.tf",
+          "file_line_range": [
+            2,
+            8
+          ],
+          "resource": "aws_s3_bucket.reports",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_12",
+          "check_name": "Ensure the default security group of every VPC restricts all traffic",
+          "file_path": "/network.tf",
+          "file_line_range": [
+            5,
+            8
+          ],
+          "resource": "aws_vpc.main",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_11",
+          "check_name": "Ensure VPC flow logging is enabled in all VPCs",
+          "file_path": "/network.tf",
+          "file_line_range": [
+            5,
+            8
+          ],
+          "resource": "aws_vpc.main",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_144",
+          "check_name": "Ensure that S3 bucket has cross-region replication enabled",
+          "file_path": "/storage.tf",
+          "file_line_range": [
+            2,
+            8
+          ],
+          "resource": "aws_s3_bucket.reports",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_18",
+          "check_name": "Ensure the S3 bucket has access logging enabled",
+          "file_path": "/storage.tf",
+          "file_line_range": [
+            2,
+            8
+          ],
+          "resource": "aws_s3_bucket.reports",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_28",
+          "check_name": "Ensure public facing ALB are protected by WAF",
+          "file_path": "/lb.tf",
+          "file_line_range": [
+            1,
+            8
+          ],
+          "resource": "aws_lb.app",
+          "check_result": {
+            "result": "FAILED"
+          }
+        }
+      ]
+    }
+  }
+]

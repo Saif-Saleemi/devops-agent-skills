@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Summarise what applying a Terraform plan would do, from the JSON that
+`terraform show -json PLANFILE` prints. Standard library only (3.10+).
+
+    python3 plan_impact.py tfplan.json
+
+Part of the terraform-review skill. It reads one file and prints JSON:
+counts of creates, updates, replaces, deletes (and forgets and data source
+reads), Terraform's own add/change/destroy numbers for cross-checking, and
+one entry per change that is not a no-op, with the address, the actions,
+Terraform's action_reason, the attribute paths that forced a replacement,
+and whether the resource type holds data (STATEFUL_TYPES).
+
+It never prints an attribute value: plan files hold every value in plain
+text, secrets included, so only addresses, types, action names, reasons,
+attribute names and a few booleans (skip_final_snapshot, force_destroy,
+deletion_protection) leave this script. It never runs Terraform.
+
+Exit status: 0 on success; 1 when the file cannot be read or is not a
+plan in format_version 1.x (Terraform promises that 1.x stays
+compatible; a new major version is refused rather than misread).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+# Resource types whose replacement or deletion loses data that code cannot
+# recreate. Keep in step with the table in references/plan-impact.md (a
+# test compares them).
+STATEFUL_TYPES = frozenset(
+    {
+        # Databases
+        "aws_db_instance",
+        "aws_rds_cluster",
+        "aws_docdb_cluster",
+        "aws_neptune_cluster",
+        "aws_redshift_cluster",
+        # Caches and search
+        "aws_elasticache_replication_group",
+        "aws_elasticache_cluster",
+        "aws_memorydb_cluster",
+        "aws_opensearch_domain",
+        "aws_elasticsearch_domain",
+        # Tables
+        "aws_dynamodb_table",
+        "aws_keyspaces_table",
+        "aws_timestreamwrite_table",
+        # Buckets and vaults
+        "aws_s3_bucket",
+        "aws_s3_directory_bucket",
+        "aws_glacier_vault",
+        "aws_backup_vault",
+        # Volumes, file systems and snapshots
+        "aws_ebs_volume",
+        "aws_ebs_snapshot",
+        "aws_efs_file_system",
+        "aws_fsx_lustre_file_system",
+        "aws_fsx_windows_file_system",
+        "aws_fsx_ontap_file_system",
+        "aws_fsx_openzfs_file_system",
+        "aws_db_snapshot",
+        "aws_db_cluster_snapshot",
+        # Streams and queues
+        "aws_kinesis_stream",
+        "aws_msk_cluster",
+        "aws_sqs_queue",
+        "aws_mq_broker",
+        # Keys and secrets
+        "aws_kms_key",
+        "aws_kms_replica_key",
+        "aws_secretsmanager_secret",
+        "aws_acmpca_certificate_authority",
+        # Other
+        "aws_cognito_user_pool",
+        "aws_ecr_repository",
+        "aws_eks_cluster",
+        "aws_route53_zone",
+        "aws_cloudwatch_log_group",
+    }
+)
+
+# Booleans copied from `before` for stateful entries; they say whether a
+# delete takes a final snapshot, empties a bucket, or is blocked.
+SAFETY_FLAGS = ("skip_final_snapshot", "force_destroy", "deletion_protection")
+
+ACTIONS: dict[tuple[str, ...], str] = {
+    ("create",): "create",
+    ("update",): "update",
+    ("delete", "create"): "replace",
+    ("create", "delete"): "replace",
+    ("delete",): "delete",
+    ("forget",): "forget",
+    ("read",): "read",
+    ("no-op",): "no-op",
+}
+COUNT_KEYS = ("create", "update", "replace", "delete", "forget", "read", "no-op", "other")
+
+
+class PlanError(ValueError):
+    """The input is not a plan this script can read."""
+
+
+def _path_names(paths: object) -> list[str]:
+    """replace_paths as dotted attribute names ("ebs_block_device.0.size").
+    Path steps are attribute names and indexes, never values."""
+    names: list[str] = []
+    for path in paths if isinstance(paths, list) else []:
+        if isinstance(path, list):
+            names.append(".".join(str(step) for step in path if isinstance(step, (str, int))))
+    return names
+
+
+def summarise(plan: object) -> dict[str, Any]:
+    """The impact summary of a parsed plan JSON document."""
+    if not isinstance(plan, dict):
+        raise PlanError("not a JSON object")
+    version = plan.get("format_version")
+    if not isinstance(version, str) or not version.split(".")[0].isdigit():
+        raise PlanError("no format_version: this is not `terraform show -json` output of a plan")
+    if version.split(".")[0] != "1":
+        raise PlanError(f"format_version {version} is not supported (only 1.x)")
+    changes = plan.get("resource_changes", [])
+    if not isinstance(changes, list):
+        raise PlanError("resource_changes is not a list")
+    counts: dict[str, int] = {key: 0 for key in COUNT_KEYS}
+    entries: list[dict[str, Any]] = []
+    for rc in changes:
+        if not isinstance(rc, dict):
+            counts["other"] += 1
+            continue
+        change: dict[str, Any] = rc["change"] if isinstance(rc.get("change"), dict) else {}
+        raw_actions = change.get("actions")
+        actions = tuple(a for a in raw_actions if isinstance(a, str)) if isinstance(raw_actions, list) else ()
+        action = ACTIONS.get(actions, "other")
+        importing = isinstance(change.get("importing"), dict)
+        counts[action] += 1
+        if action == "no-op" and not importing and not rc.get("previous_address"):
+            continue
+        rtype = rc.get("type") if isinstance(rc.get("type"), str) else ""
+        stateful = rc.get("mode") == "managed" and rtype in STATEFUL_TYPES
+        entry: dict[str, Any] = {
+            "address": rc.get("address"),
+            "type": rtype,
+            "mode": rc.get("mode"),
+            "actions": list(actions),
+            "action": action,
+            "action_reason": rc.get("action_reason"),
+            "replace_paths": _path_names(change.get("replace_paths")),
+            "importing": importing,
+            "previous_address": rc.get("previous_address"),
+            "stateful": stateful,
+        }
+        before = change.get("before")
+        if stateful and isinstance(before, dict):
+            entry["before_flags"] = {k: before[k] for k in SAFETY_FLAGS if isinstance(before.get(k), bool)}
+        entries.append(entry)
+    deferred = plan.get("deferred_changes")
+    return {
+        "format_version": version,
+        "terraform_version": plan.get("terraform_version"),
+        "applyable": plan.get("applyable"),
+        "complete": plan.get("complete"),
+        "errored": plan.get("errored"),
+        "deferred_changes": len(deferred) if isinstance(deferred, list) else 0,
+        "counts": counts,
+        # What `terraform plan` itself would print: a replace counts as one
+        # add and one destroy.
+        "terraform_summary": {
+            "add": counts["create"] + counts["replace"],
+            "change": counts["update"],
+            "destroy": counts["delete"] + counts["replace"],
+            "import": sum(1 for e in entries if e["importing"]),
+        },
+        "stateful_impacts": [e["address"] for e in entries if e["stateful"] and e["action"] in ("replace", "delete")],
+        "changes": entries,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) != 1 or args[0].startswith("-"):
+        print("usage: plan_impact.py PLAN.json  (the output of `terraform show -json PLANFILE`)", file=sys.stderr)
+        return 1
+    try:
+        text = Path(args[0]).read_text(encoding="utf-8")
+        summary = summarise(json.loads(text))
+    except (OSError, ValueError) as exc:
+        # json.JSONDecodeError and PlanError are ValueErrors. The message
+        # names the problem, never the file's content.
+        reason = exc.strerror if isinstance(exc, OSError) else exc.msg if isinstance(exc, json.JSONDecodeError) else str(exc)
+        print(f"plan_impact: {args[0]}: {reason}", file=sys.stderr)
+        return 1
+    json.dump(summary, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
