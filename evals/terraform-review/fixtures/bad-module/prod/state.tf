@@ -1,4 +1,4 @@
-# Remote state for this stack. The backend block is added once these exist.
+# Remote state storage shared by the example-app stacks.
 resource "aws_s3_bucket" "tfstate" {
   bucket = "example-app-terraform-state"
 }

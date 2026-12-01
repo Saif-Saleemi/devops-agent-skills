@@ -599,8 +599,11 @@ def normalise_tflint(raw: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
 def checkov_command(exe: str, space: ScanSpace, scope: Scope) -> list[str] | None:
     """The fixed checkov command: the copied tree, or the copied plan for a
     plan-only review. None when there is nothing to scan."""
+    # No --quiet: it also drops skipped_checks, the results the repository
+    # suppressed with checkov:skip, which the review must still see.
+    # Passed checks are dropped later by strip_checkov().
     common = [
-        "--output", "json", "--quiet", "--compact", "--skip-download", "--skip-results-upload",
+        "--output", "json", "--compact", "--skip-download", "--skip-results-upload",
         "--download-external-modules", "false", "--soft-fail",
     ]
     if scope.modules:

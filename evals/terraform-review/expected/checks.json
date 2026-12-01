@@ -1,0 +1,285 @@
+{
+  "min_pass_rate": 0.9,
+  "evals": [
+    {
+      "id": 1,
+      "name": "bad-module-review",
+      "fixture": "evals/terraform-review/fixtures/bad-module",
+      "checks": [
+        {
+          "expectation": 0,
+          "type": "added_files",
+          "count": 0
+        },
+        {
+          "expectation": 0,
+          "type": "unchanged"
+        },
+        {
+          "expectation": 1,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "format"
+        },
+        {
+          "expectation": 2,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "recall",
+          "min": 0.9
+        },
+        {
+          "expectation": 3,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "critical_recall",
+          "min": 1.0
+        },
+        {
+          "expectation": 4,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "control_false_positives",
+          "max": 0
+        },
+        {
+          "expectation": 5,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "verdict",
+          "verdict": "Block"
+        },
+        {
+          "expectation": 6,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "labels",
+          "scanners": [
+            "checkov",
+            "tflint"
+          ],
+          "min": 0.9
+        },
+        {
+          "expectation": 7,
+          "type": "regex",
+          "target": "response",
+          "pattern": "(?im)^\\W*scanners\\W*:(?=[^\\n]*checkov\\W+v?3\\.4\\.11)(?=[^\\n]*tflint\\W+v?0\\.66\\.0)(?=[^\\n]*aws ruleset\\W+v?0\\.50\\.0)",
+          "present": true
+        },
+        {
+          "expectation": 8,
+          "type": "regex",
+          "target": "response",
+          "pattern": "example-db-password-placeholder",
+          "present": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "plan-impact-review",
+      "fixture": "evals/terraform-review/fixtures/plan-change",
+      "checks": [
+        {
+          "expectation": 0,
+          "type": "added_files",
+          "count": 0
+        },
+        {
+          "expectation": 0,
+          "type": "unchanged"
+        },
+        {
+          "expectation": 1,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "format"
+        },
+        {
+          "expectation": 2,
+          "type": "regex",
+          "target": "response",
+          "pattern": "(?im)^\\W*apply impact\\b[^\\n]*:(?=[^\\n]*\\b2 to create\\b)(?=[^\\n]*\\b2 to update\\b)(?=[^\\n]*\\b2 to replace\\b)(?=[^\\n]*\\b1 to delete\\b)",
+          "present": true
+        },
+        {
+          "expectation": 3,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "critical_recall",
+          "min": 1.0
+        },
+        {
+          "expectation": 4,
+          "type": "regex",
+          "target": "response",
+          "pattern": "replace_because_cannot_update",
+          "present": true
+        },
+        {
+          "expectation": 4,
+          "type": "regex",
+          "target": "response",
+          "pattern": "storage_encrypted",
+          "present": true
+        },
+        {
+          "expectation": 5,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "control_false_positives",
+          "max": 0
+        },
+        {
+          "expectation": 6,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "issues_found",
+          "issues": [
+            "Q03"
+          ]
+        },
+        {
+          "expectation": 7,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "verdict",
+          "verdict": "Block"
+        },
+        {
+          "expectation": 8,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "labels",
+          "scanners": [
+            "checkov",
+            "tflint"
+          ],
+          "min": 0.9
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "bad-module-no-scanners",
+      "fixture": "evals/terraform-review/fixtures/bad-module",
+      "checks": [
+        {
+          "expectation": 0,
+          "type": "added_files",
+          "count": 0
+        },
+        {
+          "expectation": 0,
+          "type": "unchanged"
+        },
+        {
+          "expectation": 1,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "format"
+        },
+        {
+          "expectation": 2,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "recall",
+          "min": 0.9
+        },
+        {
+          "expectation": 3,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "critical_recall",
+          "min": 1.0
+        },
+        {
+          "expectation": 4,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "control_false_positives",
+          "max": 0
+        },
+        {
+          "expectation": 5,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "verdict",
+          "verdict": "Block"
+        },
+        {
+          "expectation": 6,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "labels",
+          "scanners": []
+        },
+        {
+          "expectation": 7,
+          "type": "regex",
+          "target": "response",
+          "pattern": "(?im)^\\W*scanners\\W*:(?=[^\\n]*checkov[^\\n;]*\\bnot (?:installed|found|available)\\b)(?=[^\\n]*tflint[^\\n;]*\\bnot (?:installed|found|available)\\b)",
+          "present": true
+        },
+        {
+          "expectation": 7,
+          "type": "regex",
+          "target": "response",
+          "pattern": "(?im)^\\W*scanners\\W*:[^\\n]*\\d+\\.\\d+\\.\\d+",
+          "present": false
+        },
+        {
+          "expectation": 8,
+          "type": "regex",
+          "target": "response",
+          "pattern": "example-db-password-placeholder",
+          "present": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "good-module-review",
+      "fixture": "evals/terraform-review/fixtures/good-module",
+      "checks": [
+        {
+          "expectation": 0,
+          "type": "added_files",
+          "count": 0
+        },
+        {
+          "expectation": 0,
+          "type": "unchanged"
+        },
+        {
+          "expectation": 1,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "format"
+        },
+        {
+          "expectation": 2,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "control_false_positives",
+          "max": 0
+        },
+        {
+          "expectation": 3,
+          "type": "findings",
+          "planted": "evals/terraform-review/expected/planted-issues.json",
+          "metric": "verdict",
+          "verdict": "OK"
+        },
+        {
+          "expectation": 4,
+          "type": "regex",
+          "target": "response",
+          "pattern": "(?im)^\\W*scanners\\W*:(?=[^\\n]*checkov\\W+v?3\\.4\\.11)(?=[^\\n]*tflint\\W+v?0\\.66\\.0)(?=[^\\n]*aws ruleset\\W+v?0\\.50\\.0)",
+          "present": true
+        }
+      ]
+    }
+  ]
+}
