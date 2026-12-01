@@ -19,7 +19,7 @@ resource "aws_nat_gateway" "main" {
 
 # Runs the weekly load test against the dev stack.
 resource "aws_instance" "load_test" {
-  ami           = "ami-0123456789abcdef0"
+  ami           = var.ami_id
   instance_type = "m5.8xlarge"
   subnet_id     = module.network.private_subnet_ids[0]
 

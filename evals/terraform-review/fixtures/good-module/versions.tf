@@ -10,7 +10,7 @@ terraform {
 
   backend "s3" {
     bucket       = "example-app-terraform-state"
-    key          = "prod/terraform.tfstate"
+    key          = "example-app/prod/terraform.tfstate"
     region       = "us-east-1"
     encrypt      = true
     use_lockfile = true

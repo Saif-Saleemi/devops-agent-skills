@@ -95,6 +95,19 @@
           }
         },
         {
+          "check_id": "CKV_AWS_26",
+          "check_name": "Ensure all data stored in the SNS topic is encrypted",
+          "file_path": "/main.tf",
+          "file_line_range": [
+            95,
+            97
+          ],
+          "resource": "aws_sns_topic.alerts",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
           "check_id": "CKV2_AWS_30",
           "check_name": "Ensure Postgres RDS as aws_db_instance has Query Logging enabled",
           "file_path": "/main.tf",
@@ -107,7 +120,8 @@
             "result": "FAILED"
           }
         }
-      ]
+      ],
+      "skipped_checks": []
     }
   }
 ]

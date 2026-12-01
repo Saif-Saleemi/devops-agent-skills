@@ -52,6 +52,34 @@ resource "aws_route_table_association" "public_b" {
   route_table_id = aws_route_table.public.id
 }
 
+# One NAT gateway per availability zone for the private subnets.
+resource "aws_eip" "nat" {
+  for_each = { a = aws_subnet.public_a.id, b = aws_subnet.public_b.id }
+  domain   = "vpc"
+}
+
+resource "aws_nat_gateway" "main" {
+  for_each      = { a = aws_subnet.public_a.id, b = aws_subnet.public_b.id }
+  allocation_id = aws_eip.nat[each.key].id
+  subnet_id     = each.value
+}
+
+resource "aws_route_table" "private" {
+  for_each = aws_nat_gateway.main
+  vpc_id   = aws_vpc.main.id
+
+  route {
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = each.value.id
+  }
+}
+
+resource "aws_route_table_association" "private" {
+  for_each       = { a = aws_subnet.private_a.id, b = aws_subnet.private_b.id }
+  subnet_id      = each.value
+  route_table_id = aws_route_table.private[each.key].id
+}
+
 resource "aws_security_group" "alb" {
   name        = "example-app-alb"
   description = "Public HTTPS to the load balancer"

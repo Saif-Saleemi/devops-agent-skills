@@ -67,7 +67,8 @@ confirm a reading finding with that ID in the same file, but is never a
 finding on its own: checkov flags it more broadly than the catalogue
 does. **not-raised** means list it under "Scanner findings not raised"
 with a short reason. checkov checks not in this table are not-raised
-(checkov has about a thousand checks, many of them opinions); group them
+(checkov has about a thousand checks, many of them opinions); the script
+prints them grouped by rule under `not_raised`, and the report lists them
 briefly. tflint rules not in this table map to TFR-HYG-006 as findings.
 
 | Tool | Rule | TFR ID | Role |

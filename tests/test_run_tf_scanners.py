@@ -358,6 +358,7 @@ class FakeToolTest(ScanTestCase):
         text = json.dumps([report, raw])
         self.assertNotIn("example-secret-value", text)
         self.assertNotIn("/home/someone", text)
+        self.assertEqual(report["not_raised"], [])  # both canned checkov results are mapped
         rows = {(f["tool"], f["rule"], f["file"], f["line"], f["check_id"], f["role"], f["suppressed"]) for f in report["findings"]}
         self.assertIn(("checkov", "CKV_AWS_24", "main.tf", 5, "TFR-SEC-001", "finding", False), rows)
         self.assertIn(("checkov", "CKV_AWS_25", "main.tf", 5, "TFR-SEC-001", "finding", True), rows)
@@ -543,9 +544,31 @@ class NormaliseTest(unittest.TestCase):
         finding = rts.normalise_checkov(raw)[0][0]
         self.assertEqual((finding["file"], finding["line"], finding["end_line"], finding["address"]), ("tfplan.json", 1, 1, "aws_s3_bucket.a"))
 
+    def test_not_raised_results_are_grouped(self) -> None:
+        def f(rule: str, file: str, line: int, role: str = "not-raised", suppressed: bool = False) -> dict[str, Any]:
+            return {"tool": "checkov", "rule": rule, "file": file, "line": line, "role": role, "suppressed": suppressed, "message": rule.lower()}
+
+        grouped = rts.group_not_raised([
+            f("CKV_AWS_18", "a.tf", 2), f("CKV_AWS_144", "a.tf", 2), f("CKV_AWS_18", "b.tf", 9, suppressed=True),
+            f("CKV_AWS_24", "a.tf", 5, role="finding"),
+        ])
+        self.assertEqual(grouped, [
+            {"tool": "checkov", "rule": "CKV_AWS_144", "message": "ckv_aws_144", "locations": ["a.tf:2"], "suppressed": 0},
+            {"tool": "checkov", "rule": "CKV_AWS_18", "message": "ckv_aws_18", "locations": ["a.tf:2", "b.tf:9"], "suppressed": 1},
+        ])
+
     def test_unmapped_rules(self) -> None:
         self.assertEqual(rts.checkov_id("CKV_AWS_144"), (None, "not-raised"))
         self.assertEqual(rts.tflint_id("aws_instance_invalid_type"), ("TFR-HYG-006", "finding"))
+
+
+class OutputTest(unittest.TestCase):
+    def test_compact_json_round_trips(self) -> None:
+        report = {"tools": {"checkov": {"status": "ran", "version": "3.4.11"}}, "findings": [{"a": 1}, {"b": [1, 2]}],
+                  "not_raised": [], "unparsed": {"tflint": 0}, "scope": {}}
+        text = rts.compact_json(report)
+        self.assertEqual(json.loads(text), report)
+        self.assertIn('  {"a":1},', text)
 
 
 class MappingDocTest(unittest.TestCase):
@@ -587,6 +610,7 @@ class HostileConfigTest(unittest.TestCase):
         tools = report["tools"]
         self.assertEqual((tools["tflint"]["status"], tools["checkov"]["status"]), ("ran", "ran"), tools)
         rules = {(f["tool"], f["rule"], f["suppressed"]) for f in report["findings"]}
+        rules |= {(g["tool"], g["rule"], bool(g["suppressed"])) for g in report["not_raised"]}
         # The repository's .tflint.hcl switched these off; its config is ignored.
         self.assertIn(("tflint", "terraform_required_version", False), rules)
         self.assertIn(("tflint", "terraform_required_providers", False), rules)

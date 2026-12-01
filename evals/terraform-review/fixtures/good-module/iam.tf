@@ -28,6 +28,11 @@ resource "aws_iam_role_policy" "app" {
         Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
         Resource = aws_kms_key.data.arn
       },
+      {
+        Effect   = "Allow"
+        Action   = ["secretsmanager:GetSecretValue"]
+        Resource = aws_db_instance.orders.master_user_secret[0].secret_arn
+      },
     ]
   })
 }

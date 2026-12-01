@@ -33,9 +33,11 @@ writes nothing in the repository:
   tree. A tool that is not on PATH is reported as "not installed".
 
 The output has: "tools" (status, version and details of each scanner),
-"scope", "findings" (one entry per scanner result, 1-based lines, mapped
-to a TFR ID and a role), "unparsed", "config_files_ignored",
-"ignore_comments" and "skipped_paths". The mapping from scanner rules to
+"scope", "findings" (one entry per scanner result with the role
+"finding", "context" or "lead", 1-based lines, mapped to a TFR ID),
+"not_raised" (results outside the catalogue, grouped by rule with every
+location), "unparsed", "config_files_ignored", "ignore_comments" and
+"skipped_paths". The mapping from scanner rules to
 TFR IDs is the table in references/scanner-mapping.md; the repository's
 tests keep the two in step.
 """
@@ -804,6 +806,23 @@ def sort_key(finding: dict[str, Any]) -> tuple[str, int, str, str]:
     return (finding["file"], finding["line"], finding["tool"], finding["rule"])
 
 
+def group_not_raised(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Results outside the catalogue (role "not-raised"), one entry per tool
+    and rule with every location, so the report stays short: checkov alone
+    reports dozens of them on a typical module."""
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for f in findings:
+        if f["role"] != "not-raised":
+            continue
+        entry = groups.setdefault(
+            (f["tool"], f["rule"]),
+            {"tool": f["tool"], "rule": f["rule"], "message": f["message"], "locations": [], "suppressed": 0},
+        )
+        entry["locations"].append(f"{f['file']}:{f['line']}")
+        entry["suppressed"] += 1 if f["suppressed"] else 0
+    return [groups[key] for key in sorted(groups)]
+
+
 def scan(paths: list[str], cwd: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run the scanners. Returns (report, raw output by file name), where
     raw holds `checkov.json` and `tflint.json` as the ground truth keeps
@@ -819,10 +838,12 @@ def scan(paths: list[str], cwd: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     t_findings, t_unparsed = normalise_tflint(tflint_raw)
     c_findings, c_unparsed = normalise_checkov(checkov_raw)
     v_findings, v_unparsed = normalise_trivy(trivy_raw, copy_prefix)
+    findings = sorted(t_findings + c_findings + v_findings, key=sort_key)
     report = {
         "tools": {"tflint": tflint_status, "checkov": checkov_status, "trivy": trivy_status},
         "scope": {"modules": scope.modules, "plans": scope.plans, "files": len(scope.files)},
-        "findings": sorted(t_findings + c_findings + v_findings, key=sort_key),
+        "findings": [f for f in findings if f["role"] != "not-raised"],
+        "not_raised": group_not_raised(findings),
         "unparsed": {"tflint": t_unparsed, "checkov": c_unparsed, "trivy": v_unparsed},
         "config_files_ignored": config_files(paths, cwd),
         "ignore_comments": ignore_comments(scope.files, cwd),
@@ -840,9 +861,32 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"run_tf_scanners: {exc}", file=sys.stderr)
         return 1
-    json.dump(report, sys.stdout, indent=2)
-    sys.stdout.write("\n")
+    sys.stdout.write(compact_json(report))
     return 0
+
+
+def compact_json(report: dict[str, Any]) -> str:
+    """The report as JSON with one line per top-level key and per list
+    item, so it is short to read and still easy to scan."""
+    lines = ["{"]
+    keys = list(report)
+    for n, key in enumerate(keys):
+        value = report[key]
+        end = "," if n < len(keys) - 1 else ""
+        if isinstance(value, list) and value:
+            items = [f"  {json.dumps(item, separators=(',', ':'))}" for item in value]
+            lines.append(f"{json.dumps(key)}: [")
+            lines.append(",\n".join(items))
+            lines.append(f"]{end}")
+        elif isinstance(value, dict) and value:
+            lines.append(f"{json.dumps(key)}: {{")
+            inner = [f"  {json.dumps(k)}: {json.dumps(v, separators=(',', ':'))}" for k, v in value.items()]
+            lines.append(",\n".join(inner))
+            lines.append(f"}}{end}")
+        else:
+            lines.append(f"{json.dumps(key)}: {json.dumps(value)}{end}")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":

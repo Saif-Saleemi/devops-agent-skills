@@ -121,7 +121,7 @@ class SummariseTest(unittest.TestCase):
         self.assertEqual(summary["format_version"], "1.2")
         self.assertEqual(
             {k: v for k, v in summary["counts"].items() if v},
-            {"create": 2, "update": 2, "replace": 2, "delete": 1},
+            {"create": 3, "update": 2, "replace": 2, "delete": 1},
         )
         self.assertEqual(summary["stateful_impacts"], ["aws_db_instance.orders", "aws_s3_bucket.legacy_exports"])
         by = {e["address"]: e for e in summary["changes"]}

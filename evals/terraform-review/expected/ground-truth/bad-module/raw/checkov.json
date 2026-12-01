@@ -4,6 +4,32 @@
     "results": {
       "failed_checks": [
         {
+          "check_id": "CKV_TF_1",
+          "check_name": "Ensure Terraform module sources use a commit hash",
+          "file_path": "/dev/main.tf",
+          "file_line_range": [
+            1,
+            7
+          ],
+          "resource": "network",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_TF_2",
+          "check_name": "Ensure Terraform module sources use a tag with a version number",
+          "file_path": "/dev/main.tf",
+          "file_line_range": [
+            1,
+            7
+          ],
+          "resource": "network",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
           "check_id": "CKV_AWS_126",
           "check_name": "Ensure that detailed monitoring is enabled for EC2 instances",
           "file_path": "/dev/main.tf",
@@ -116,32 +142,6 @@
             52
           ],
           "resource": "aws_db_instance.orders",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV_TF_1",
-          "check_name": "Ensure Terraform module sources use a commit hash",
-          "file_path": "/dev/main.tf",
-          "file_line_range": [
-            1,
-            7
-          ],
-          "resource": "network",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV_TF_2",
-          "check_name": "Ensure Terraform module sources use a tag with a version number",
-          "file_path": "/dev/main.tf",
-          "file_line_range": [
-            1,
-            7
-          ],
-          "resource": "network",
           "check_result": {
             "result": "FAILED"
           }
@@ -359,8 +359,8 @@
           "check_name": "Ensure IAM role allows only specific services or principals to assume it",
           "file_path": "/prod/iam.tf",
           "file_line_range": [
-            34,
-            45
+            41,
+            52
           ],
           "resource": "aws_iam_role.deploy",
           "check_result": {
@@ -372,8 +372,8 @@
           "check_name": "Ensure IAM policies that allow full \"*-*\" administrative privileges are not created",
           "file_path": "/prod/iam.tf",
           "file_line_range": [
-            47,
-            59
+            54,
+            66
           ],
           "resource": "aws_iam_role_policy.deploy",
           "check_result": {
@@ -385,8 +385,8 @@
           "check_name": "Ensure IAM policies does not allow write access without constraints",
           "file_path": "/prod/iam.tf",
           "file_line_range": [
-            47,
-            59
+            54,
+            66
           ],
           "resource": "aws_iam_role_policy.deploy",
           "check_result": {
@@ -398,8 +398,8 @@
           "check_name": "Ensure IAM policies does not allow data exfiltration",
           "file_path": "/prod/iam.tf",
           "file_line_range": [
-            47,
-            59
+            54,
+            66
           ],
           "resource": "aws_iam_role_policy.deploy",
           "check_result": {
@@ -411,8 +411,8 @@
           "check_name": "Ensure IAM policies does not allow privilege escalation",
           "file_path": "/prod/iam.tf",
           "file_line_range": [
-            47,
-            59
+            54,
+            66
           ],
           "resource": "aws_iam_role_policy.deploy",
           "check_result": {
@@ -424,8 +424,8 @@
           "check_name": "Ensure no IAM policies documents allow \"*\" as a statement's actions",
           "file_path": "/prod/iam.tf",
           "file_line_range": [
-            47,
-            59
+            54,
+            66
           ],
           "resource": "aws_iam_role_policy.deploy",
           "check_result": {
@@ -437,8 +437,8 @@
           "check_name": "Ensure IAM policies does not allow credentials exposure",
           "file_path": "/prod/iam.tf",
           "file_line_range": [
-            47,
-            59
+            54,
+            66
           ],
           "resource": "aws_iam_role_policy.deploy",
           "check_result": {
@@ -450,8 +450,8 @@
           "check_name": "Ensure no IAM policies documents allow \"*\" as a statement's resource for restrictable actions",
           "file_path": "/prod/iam.tf",
           "file_line_range": [
-            47,
-            59
+            54,
+            66
           ],
           "resource": "aws_iam_role_policy.deploy",
           "check_result": {
@@ -463,8 +463,8 @@
           "check_name": "Ensure IAM policies does not allow permissions management / resource exposure without constraints",
           "file_path": "/prod/iam.tf",
           "file_line_range": [
-            47,
-            59
+            54,
+            66
           ],
           "resource": "aws_iam_role_policy.deploy",
           "check_result": {
@@ -528,8 +528,8 @@
           "check_name": "Ensure no security groups allow egress from 0.0.0.0:0 to port -1",
           "file_path": "/prod/network.tf",
           "file_line_range": [
-            55,
-            75
+            83,
+            103
           ],
           "resource": "aws_security_group.alb",
           "check_result": {
@@ -541,8 +541,8 @@
           "check_name": "Ensure no security groups allow egress from 0.0.0.0:0 to port -1",
           "file_path": "/prod/network.tf",
           "file_line_range": [
-            77,
-            97
+            105,
+            125
           ],
           "resource": "aws_security_group.app",
           "check_result": {
@@ -554,8 +554,8 @@
           "check_name": "Ensure no security groups allow ingress from 0.0.0.0:0 to port 22",
           "file_path": "/prod/network.tf",
           "file_line_range": [
-            99,
-            119
+            127,
+            147
           ],
           "resource": "aws_security_group.admin",
           "check_result": {
@@ -567,8 +567,8 @@
           "check_name": "Ensure no security groups allow ingress from 0.0.0.0:0 to port 3389",
           "file_path": "/prod/network.tf",
           "file_line_range": [
-            99,
-            119
+            127,
+            147
           ],
           "resource": "aws_security_group.admin",
           "check_result": {
@@ -649,19 +649,6 @@
             20
           ],
           "resource": "aws_s3_bucket_public_access_block.assets",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV_AWS_300",
-          "check_name": "Ensure S3 lifecycle configuration sets period for aborting failed uploads",
-          "file_path": "/prod/storage.tf",
-          "file_line_range": [
-            80,
-            97
-          ],
-          "resource": "aws_s3_bucket_lifecycle_configuration.exports",
           "check_result": {
             "result": "FAILED"
           }
@@ -765,6 +752,19 @@
             48,
             50
           ],
+          "resource": "aws_s3_bucket.documents",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_62",
+          "check_name": "Ensure S3 buckets should have event notifications enabled",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            71,
+            73
+          ],
           "resource": "aws_s3_bucket.exports",
           "check_result": {
             "result": "FAILED"
@@ -797,8 +797,34 @@
           }
         },
         {
+          "check_id": "CKV2_AWS_40",
+          "check_name": "Ensure AWS IAM policy does not allow full IAM privileges",
+          "file_path": "/prod/iam.tf",
+          "file_line_range": [
+            54,
+            66
+          ],
+          "resource": "aws_iam_role_policy.deploy",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
           "check_id": "CKV2_AWS_12",
           "check_name": "Ensure the default security group of every VPC restricts all traffic",
+          "file_path": "/prod/network.tf",
+          "file_line_range": [
+            1,
+            4
+          ],
+          "resource": "aws_vpc.main",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_11",
+          "check_name": "Ensure VPC flow logging is enabled in all VPCs",
           "file_path": "/prod/network.tf",
           "file_line_range": [
             1,
@@ -818,32 +844,6 @@
             12
           ],
           "resource": "aws_s3_bucket_ownership_controls.assets",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV2_AWS_11",
-          "check_name": "Ensure VPC flow logging is enabled in all VPCs",
-          "file_path": "/prod/network.tf",
-          "file_line_range": [
-            1,
-            4
-          ],
-          "resource": "aws_vpc.main",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV2_AWS_40",
-          "check_name": "Ensure AWS IAM policy does not allow full IAM privileges",
-          "file_path": "/prod/iam.tf",
-          "file_line_range": [
-            47,
-            59
-          ],
-          "resource": "aws_iam_role_policy.deploy",
           "check_result": {
             "result": "FAILED"
           }
@@ -895,27 +895,27 @@
             48,
             50
           ],
+          "resource": "aws_s3_bucket.documents",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_144",
+          "check_name": "Ensure that S3 bucket has cross-region replication enabled",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            71,
+            73
+          ],
           "resource": "aws_s3_bucket.exports",
           "check_result": {
             "result": "FAILED"
           }
         },
         {
-          "check_id": "CKV2_AWS_6",
-          "check_name": "Ensure that S3 bucket has a Public Access block",
-          "file_path": "/prod/storage.tf",
-          "file_line_range": [
-            2,
-            4
-          ],
-          "resource": "aws_s3_bucket.assets",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV2_AWS_6",
-          "check_name": "Ensure that S3 bucket has a Public Access block",
+          "check_id": "CKV2_AWS_61",
+          "check_name": "Ensure that an S3 bucket has a lifecycle configuration",
           "file_path": "/prod/state.tf",
           "file_line_range": [
             2,
@@ -927,14 +927,144 @@
           }
         },
         {
-          "check_id": "CKV2_AWS_6",
-          "check_name": "Ensure that S3 bucket has a Public Access block",
+          "check_id": "CKV2_AWS_61",
+          "check_name": "Ensure that an S3 bucket has a lifecycle configuration",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            2,
+            4
+          ],
+          "resource": "aws_s3_bucket.assets",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_61",
+          "check_name": "Ensure that an S3 bucket has a lifecycle configuration",
           "file_path": "/prod/storage.tf",
           "file_line_range": [
             33,
             35
           ],
           "resource": "aws_s3_bucket.logs",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_61",
+          "check_name": "Ensure that an S3 bucket has a lifecycle configuration",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            48,
+            50
+          ],
+          "resource": "aws_s3_bucket.documents",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_18",
+          "check_name": "Ensure the S3 bucket has access logging enabled",
+          "file_path": "/prod/state.tf",
+          "file_line_range": [
+            2,
+            4
+          ],
+          "resource": "aws_s3_bucket.tfstate",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_18",
+          "check_name": "Ensure the S3 bucket has access logging enabled",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            2,
+            4
+          ],
+          "resource": "aws_s3_bucket.assets",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_18",
+          "check_name": "Ensure the S3 bucket has access logging enabled",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            33,
+            35
+          ],
+          "resource": "aws_s3_bucket.logs",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_18",
+          "check_name": "Ensure the S3 bucket has access logging enabled",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            48,
+            50
+          ],
+          "resource": "aws_s3_bucket.documents",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_18",
+          "check_name": "Ensure the S3 bucket has access logging enabled",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            71,
+            73
+          ],
+          "resource": "aws_s3_bucket.exports",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_145",
+          "check_name": "Ensure that S3 buckets are encrypted with KMS by default",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            2,
+            4
+          ],
+          "resource": "aws_s3_bucket.assets",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_145",
+          "check_name": "Ensure that S3 buckets are encrypted with KMS by default",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            33,
+            35
+          ],
+          "resource": "aws_s3_bucket.logs",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_145",
+          "check_name": "Ensure that S3 buckets are encrypted with KMS by default",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            48,
+            50
+          ],
+          "resource": "aws_s3_bucket.documents",
           "check_result": {
             "result": "FAILED"
           }
@@ -966,27 +1096,14 @@
           }
         },
         {
-          "check_id": "CKV_AWS_145",
-          "check_name": "Ensure that S3 buckets are encrypted with KMS by default",
+          "check_id": "CKV_AWS_20",
+          "check_name": "S3 Bucket has an ACL defined which allows public READ access.",
           "file_path": "/prod/storage.tf",
           "file_line_range": [
             2,
             4
           ],
           "resource": "aws_s3_bucket.assets",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV_AWS_145",
-          "check_name": "Ensure that S3 buckets are encrypted with KMS by default",
-          "file_path": "/prod/storage.tf",
-          "file_line_range": [
-            33,
-            35
-          ],
-          "resource": "aws_s3_bucket.logs",
           "check_result": {
             "result": "FAILED"
           }
@@ -1005,21 +1122,8 @@
           }
         },
         {
-          "check_id": "CKV_AWS_18",
-          "check_name": "Ensure the S3 bucket has access logging enabled",
-          "file_path": "/prod/state.tf",
-          "file_line_range": [
-            2,
-            4
-          ],
-          "resource": "aws_s3_bucket.tfstate",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV_AWS_18",
-          "check_name": "Ensure the S3 bucket has access logging enabled",
+          "check_id": "CKV_AWS_21",
+          "check_name": "Ensure all data stored in the S3 bucket have versioning enabled",
           "file_path": "/prod/storage.tf",
           "file_line_range": [
             2,
@@ -1031,8 +1135,8 @@
           }
         },
         {
-          "check_id": "CKV_AWS_18",
-          "check_name": "Ensure the S3 bucket has access logging enabled",
+          "check_id": "CKV_AWS_21",
+          "check_name": "Ensure all data stored in the S3 bucket have versioning enabled",
           "file_path": "/prod/storage.tf",
           "file_line_range": [
             33,
@@ -1044,21 +1148,34 @@
           }
         },
         {
-          "check_id": "CKV_AWS_18",
-          "check_name": "Ensure the S3 bucket has access logging enabled",
+          "check_id": "CKV_AWS_21",
+          "check_name": "Ensure all data stored in the S3 bucket have versioning enabled",
           "file_path": "/prod/storage.tf",
           "file_line_range": [
             48,
             50
           ],
-          "resource": "aws_s3_bucket.exports",
+          "resource": "aws_s3_bucket.documents",
           "check_result": {
             "result": "FAILED"
           }
         },
         {
-          "check_id": "CKV2_AWS_61",
-          "check_name": "Ensure that an S3 bucket has a lifecycle configuration",
+          "check_id": "CKV2_AWS_6",
+          "check_name": "Ensure that S3 bucket has a Public Access block",
+          "file_path": "/prod/storage.tf",
+          "file_line_range": [
+            2,
+            4
+          ],
+          "resource": "aws_s3_bucket.assets",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV2_AWS_6",
+          "check_name": "Ensure that S3 bucket has a Public Access block",
           "file_path": "/prod/state.tf",
           "file_line_range": [
             2,
@@ -1070,60 +1187,8 @@
           }
         },
         {
-          "check_id": "CKV2_AWS_61",
-          "check_name": "Ensure that an S3 bucket has a lifecycle configuration",
-          "file_path": "/prod/storage.tf",
-          "file_line_range": [
-            2,
-            4
-          ],
-          "resource": "aws_s3_bucket.assets",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV2_AWS_61",
-          "check_name": "Ensure that an S3 bucket has a lifecycle configuration",
-          "file_path": "/prod/storage.tf",
-          "file_line_range": [
-            33,
-            35
-          ],
-          "resource": "aws_s3_bucket.logs",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV_AWS_20",
-          "check_name": "S3 Bucket has an ACL defined which allows public READ access.",
-          "file_path": "/prod/storage.tf",
-          "file_line_range": [
-            2,
-            4
-          ],
-          "resource": "aws_s3_bucket.assets",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV_AWS_21",
-          "check_name": "Ensure all data stored in the S3 bucket have versioning enabled",
-          "file_path": "/prod/storage.tf",
-          "file_line_range": [
-            2,
-            4
-          ],
-          "resource": "aws_s3_bucket.assets",
-          "check_result": {
-            "result": "FAILED"
-          }
-        },
-        {
-          "check_id": "CKV_AWS_21",
-          "check_name": "Ensure all data stored in the S3 bucket have versioning enabled",
+          "check_id": "CKV2_AWS_6",
+          "check_name": "Ensure that S3 bucket has a Public Access block",
           "file_path": "/prod/storage.tf",
           "file_line_range": [
             33,
@@ -1134,7 +1199,8 @@
             "result": "FAILED"
           }
         }
-      ]
+      ],
+      "skipped_checks": []
     }
   }
 ]

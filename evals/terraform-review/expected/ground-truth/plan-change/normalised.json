@@ -103,6 +103,19 @@
       "suppressed": false,
       "severity": null,
       "message": "Ensure that RDS instances have performance insights enabled"
+    },
+    {
+      "tool": "checkov",
+      "rule": "CKV_AWS_26",
+      "check_id": null,
+      "role": "not-raised",
+      "file": "main.tf",
+      "line": 95,
+      "end_line": 97,
+      "address": "aws_sns_topic.alerts",
+      "suppressed": false,
+      "severity": null,
+      "message": "Ensure all data stored in the SNS topic is encrypted"
     }
   ]
 }

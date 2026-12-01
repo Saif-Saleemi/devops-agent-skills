@@ -93,8 +93,13 @@ resource "aws_db_instance" "orders" {
 }
 
 resource "aws_sns_topic" "alerts" {
-  name              = "example-app-orders-alerts"
-  kms_master_key_id = "alias/aws/sns"
+  name = "example-app-orders-alerts"
+}
+
+resource "aws_sns_topic_subscription" "oncall" {
+  topic_arn = aws_sns_topic.alerts.arn
+  protocol  = "email"
+  endpoint  = "orders-oncall@example.com"
 }
 
 resource "aws_cloudwatch_metric_alarm" "db_cpu" {

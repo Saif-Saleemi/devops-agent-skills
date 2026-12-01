@@ -25,5 +25,19 @@ variable "payments_api_token" {
 variable "certificate_arn" {
   description = "ACM certificate for the public HTTPS listener."
   type        = string
-  default     = "arn:aws:acm:us-east-1:123456789012:certificate/0b6a1f3e-1111-4c2d-9e8f-123456789012"
+
+  validation {
+    condition     = can(regex("^arn:aws:acm:", var.certificate_arn))
+    error_message = "The certificate_arn must be an ACM certificate ARN."
+  }
+}
+
+variable "ami_id" {
+  description = "AMI for the app and bastion instances, built by the image pipeline."
+  type        = string
+
+  validation {
+    condition     = can(regex("^ami-[0-9a-f]{8,17}$", var.ami_id))
+    error_message = "The ami_id must look like ami-0123456789abcdef0."
+  }
 }

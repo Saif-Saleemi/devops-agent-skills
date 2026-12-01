@@ -495,7 +495,7 @@
             "http_failure_feedback_role_arn": null,
             "http_success_feedback_role_arn": null,
             "http_success_feedback_sample_rate": null,
-            "kms_master_key_id": "alias/aws/sns",
+            "kms_master_key_id": null,
             "lambda_failure_feedback_role_arn": null,
             "lambda_success_feedback_role_arn": null,
             "lambda_success_feedback_sample_rate": null,
@@ -514,6 +514,32 @@
           "sensitive_values": {
             "tags_all": {}
           },
+          "identity_schema_version": 0,
+          "identity": {
+            "arn": null
+          }
+        },
+        {
+          "address": "aws_sns_topic_subscription.oncall",
+          "mode": "managed",
+          "type": "aws_sns_topic_subscription",
+          "name": "oncall",
+          "provider_name": "registry.terraform.io/hashicorp/aws",
+          "schema_version": 0,
+          "values": {
+            "confirmation_timeout_in_minutes": 1,
+            "delivery_policy": null,
+            "endpoint": "orders-oncall@example.com",
+            "endpoint_auto_confirms": false,
+            "filter_policy": null,
+            "protocol": "email",
+            "raw_message_delivery": false,
+            "redrive_policy": null,
+            "region": "us-east-1",
+            "replay_policy": null,
+            "subscription_role_arn": null
+          },
+          "sensitive_values": {},
           "identity_schema_version": 0,
           "identity": {
             "arn": null
@@ -1614,7 +1640,7 @@
           "http_failure_feedback_role_arn": null,
           "http_success_feedback_role_arn": null,
           "http_success_feedback_sample_rate": null,
-          "kms_master_key_id": "alias/aws/sns",
+          "kms_master_key_id": null,
           "lambda_failure_feedback_role_arn": null,
           "lambda_success_feedback_role_arn": null,
           "lambda_success_feedback_sample_rate": null,
@@ -1647,6 +1673,46 @@
         "after_sensitive": {
           "tags_all": {}
         },
+        "after_identity": {
+          "arn": null
+        }
+      }
+    },
+    {
+      "address": "aws_sns_topic_subscription.oncall",
+      "mode": "managed",
+      "type": "aws_sns_topic_subscription",
+      "name": "oncall",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "confirmation_timeout_in_minutes": 1,
+          "delivery_policy": null,
+          "endpoint": "orders-oncall@example.com",
+          "endpoint_auto_confirms": false,
+          "filter_policy": null,
+          "protocol": "email",
+          "raw_message_delivery": false,
+          "redrive_policy": null,
+          "region": "us-east-1",
+          "replay_policy": null,
+          "subscription_role_arn": null
+        },
+        "after_unknown": {
+          "arn": true,
+          "confirmation_was_authenticated": true,
+          "filter_policy_scope": true,
+          "id": true,
+          "owner_id": true,
+          "pending_confirmation": true,
+          "topic_arn": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {},
         "after_identity": {
           "arn": null
         }
@@ -2454,11 +2520,30 @@
           "name": "alerts",
           "provider_config_key": "aws",
           "expressions": {
-            "kms_master_key_id": {
-              "constant_value": "alias/aws/sns"
-            },
             "name": {
               "constant_value": "example-app-orders-alerts"
+            }
+          },
+          "schema_version": 0
+        },
+        {
+          "address": "aws_sns_topic_subscription.oncall",
+          "mode": "managed",
+          "type": "aws_sns_topic_subscription",
+          "name": "oncall",
+          "provider_config_key": "aws",
+          "expressions": {
+            "endpoint": {
+              "constant_value": "orders-oncall@example.com"
+            },
+            "protocol": {
+              "constant_value": "email"
+            },
+            "topic_arn": {
+              "references": [
+                "aws_sns_topic.alerts.arn",
+                "aws_sns_topic.alerts"
+              ]
             }
           },
           "schema_version": 0
@@ -2499,13 +2584,13 @@
       ]
     },
     {
-      "resource": "aws_sns_topic.alerts",
+      "resource": "aws_launch_template.app",
       "attribute": [
-        "arn"
+        "id"
       ]
     },
     {
-      "resource": "aws_launch_template.app",
+      "resource": "aws_security_group.app",
       "attribute": [
         "id"
       ]
@@ -2517,9 +2602,9 @@
       ]
     },
     {
-      "resource": "aws_security_group.app",
+      "resource": "aws_sns_topic.alerts",
       "attribute": [
-        "id"
+        "arn"
       ]
     }
   ],
@@ -2557,7 +2642,7 @@
       ]
     }
   ],
-  "timestamp": "2026-12-01T21:22:48Z",
+  "timestamp": "2026-12-01T21:57:49Z",
   "applyable": true,
   "complete": true,
   "errored": false

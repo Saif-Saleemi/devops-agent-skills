@@ -1,6 +1,6 @@
 resource "aws_launch_template" "app" {
   name_prefix            = "example-app-"
-  image_id               = "ami-0123456789abcdef0"
+  image_id               = var.ami_id
   instance_type          = "m7g.large"
   vpc_security_group_ids = [aws_security_group.app.id]
 
@@ -39,7 +39,7 @@ resource "aws_autoscaling_group" "app" {
 }
 
 resource "aws_instance" "bastion" {
-  ami                    = "ami-0123456789abcdef0"
+  ami                    = var.ami_id
   instance_type          = "m3.medium"
   subnet_id              = aws_subnet.public_a.id
   vpc_security_group_ids = [aws_security_group.admin.id]

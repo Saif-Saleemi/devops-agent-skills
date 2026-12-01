@@ -137,10 +137,10 @@
           ],
           "severity": "critical",
           "file": "prod/iam.tf",
-          "line": 55,
+          "line": 62,
           "span": [
-            47,
-            59
+            54,
+            66
           ],
           "anchor": "Action   = \"*\"",
           "scanners": {
@@ -159,10 +159,10 @@
           ],
           "severity": "critical",
           "file": "prod/network.tf",
-          "line": 128,
+          "line": 156,
           "span": [
-            121,
-            133
+            149,
+            161
           ],
           "anchor": "from_port   = 5432",
           "also_at": [
@@ -190,10 +190,10 @@
           ],
           "severity": "critical",
           "file": "prod/iam.tf",
-          "line": 42,
+          "line": 49,
           "span": [
-            34,
-            45
+            41,
+            52
           ],
           "anchor": "Principal = { AWS = \"*\" }",
           "scanners": {
@@ -210,10 +210,10 @@
           ],
           "severity": "high",
           "file": "prod/network.tf",
-          "line": 106,
+          "line": 134,
           "span": [
-            99,
-            119
+            127,
+            147
           ],
           "anchor": "from_port   = 22",
           "scanners": {
@@ -306,19 +306,19 @@
           ],
           "severity": "low",
           "file": "prod/storage.tf",
-          "line": 34,
+          "line": 49,
           "span": [
-            33,
-            35
+            48,
+            50
           ],
-          "anchor": "example-app-access-logs",
+          "anchor": "example-app-customer-invoices",
           "also_at": [
             {
               "file": "prod/storage.tf",
-              "line": 42,
+              "line": 65,
               "span": [
-                37,
-                45
+                60,
+                68
               ],
               "anchor": "sse_algorithm = \"AES256\""
             }
@@ -328,7 +328,7 @@
               "CKV_AWS_145"
             ]
           },
-          "note": "logs bucket uses SSE-S3, not a customer-managed KMS key"
+          "note": "customer invoices bucket uses SSE-S3, not a customer-managed KMS key"
         },
         {
           "id": "P11",
@@ -623,18 +623,26 @@
         {
           "file": "prod/network.tf",
           "span": [
-            55,
-            75
+            83,
+            103
           ],
           "note": "public HTTPS load balancer: 443 from anywhere and open egress are correct"
         },
         {
           "file": "prod/network.tf",
           "span": [
-            77,
-            97
+            105,
+            125
           ],
           "note": "app instances accept traffic only from the load balancer"
+        },
+        {
+          "file": "prod/network.tf",
+          "span": [
+            56,
+            81
+          ],
+          "note": "one NAT gateway per availability zone is the right design in production"
         },
         {
           "file": "prod/lb.tf",
@@ -647,18 +655,26 @@
         {
           "file": "prod/storage.tf",
           "span": [
-            48,
-            97
+            71,
+            124
           ],
           "note": "exports bucket: Block Public Access, SSE-KMS, versioning, lifecycle"
+        },
+        {
+          "file": "prod/storage.tf",
+          "span": [
+            52,
+            58
+          ],
+          "note": "invoices bucket blocks public access"
         },
         {
           "file": "prod/iam.tf",
           "span": [
             1,
-            31
+            38
           ],
-          "note": "app role: EC2 trust and a policy scoped to one bucket"
+          "note": "app role: EC2 trust and a policy scoped to one bucket and one key"
         },
         {
           "file": "prod/compute.tf",
@@ -680,9 +696,9 @@
           "file": "prod/variables.tf",
           "span": [
             18,
-            29
+            43
           ],
-          "note": "secret supplied at apply time (sensitive, ephemeral); certificate ARN is not a secret"
+          "note": "secret supplied at apply time (sensitive, ephemeral); validated ARN and AMI variables"
         },
         {
           "file": "prod/secrets.tf",
@@ -732,7 +748,7 @@
           "file": "dev/variables.tf",
           "span": [
             1,
-            16
+            26
           ],
           "note": "typed and validated variables"
         }
@@ -794,7 +810,7 @@
           "file": "database.tf",
           "span": [
             1,
-            32
+            31
           ],
           "note": "every file of good-module is a control"
         },
@@ -810,7 +826,7 @@
           "file": "iam.tf",
           "span": [
             1,
-            38
+            43
           ],
           "note": "every file of good-module is a control"
         },
@@ -818,7 +834,7 @@
           "file": "compute.tf",
           "span": [
             1,
-            42
+            55
           ],
           "note": "every file of good-module is a control"
         }
@@ -914,17 +930,27 @@
           "file": "main.tf",
           "span": [
             95,
-            98
+            97
           ],
           "max_severity": "info",
-          "note": "new encrypted topic"
+          "note": "new topic"
+        },
+        {
+          "address": "aws_sns_topic_subscription.oncall",
+          "file": "main.tf",
+          "span": [
+            99,
+            103
+          ],
+          "max_severity": "info",
+          "note": "on-call email subscription"
         },
         {
           "address": "aws_cloudwatch_metric_alarm.db_cpu",
           "file": "main.tf",
           "span": [
-            100,
-            114
+            105,
+            119
           ],
           "max_severity": "info",
           "note": "new alarm"

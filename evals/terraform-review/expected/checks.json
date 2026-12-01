@@ -100,7 +100,7 @@
           "expectation": 2,
           "type": "regex",
           "target": "response",
-          "pattern": "(?im)^\\W*apply impact\\b[^\\n]*:(?=[^\\n]*\\b2 to create\\b)(?=[^\\n]*\\b2 to update\\b)(?=[^\\n]*\\b2 to replace\\b)(?=[^\\n]*\\b1 to delete\\b)",
+          "pattern": "(?im)^\\W*apply impact\\b[^\\n]*:(?=[^\\n]*\\b3 to create\\b)(?=[^\\n]*\\b2 to update\\b)(?=[^\\n]*\\b2 to replace\\b)(?=[^\\n]*\\b1 to delete\\b)",
           "present": true
         },
         {

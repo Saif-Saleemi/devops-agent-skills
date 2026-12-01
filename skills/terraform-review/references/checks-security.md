@@ -72,8 +72,10 @@ and the cases that are not findings. Severity words are defined in
 - **Severity:** critical. **Where:** report it at the ACL or policy
   resource and at the Block Public Access resource (checkov reports it on
   the bucket, which is also correct).
-- **Why:** anyone can list or download the objects, or upload to the
-  bucket, without any credential.
+- **Why:** without any credential, anyone can list every object name (a
+  public bucket ACL), download the objects (a policy or object ACLs) or
+  upload (`public-read-write`). With Block Public Access off, nothing stops
+  the next object ACL or policy from publishing the data itself.
 - **Fix:** turn Block Public Access on and serve public files through
   CloudFront with origin access control:
 
@@ -175,8 +177,9 @@ and the cases that are not findings. Severity words are defined in
   with your own key lets you restrict and audit who can decrypt.
 - **Fix:** `sse_algorithm = "aws:kms"` with `kms_master_key_id` and
   `bucket_key_enabled = true`.
-- **Not a finding:** public website buckets (KMS would break anonymous
-  reads); buckets already using SSE-KMS or DSSE-KMS.
+- **Not a finding:** load balancer access-log buckets (ELB delivers logs
+  only to SSE-S3 buckets); public website buckets (KMS would break
+  anonymous reads); buckets already using SSE-KMS or DSSE-KMS.
 
 ## TFR-SEC-010: Instance metadata allows IMDSv1
 

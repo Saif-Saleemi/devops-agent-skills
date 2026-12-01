@@ -8,10 +8,23 @@
           "check_name": "Autoscaling groups should supply tags to launch configurations",
           "file_path": "/compute.tf",
           "file_line_range": [
-            29,
-            42
+            38,
+            55
           ],
           "resource": "aws_autoscaling_group.app",
+          "check_result": {
+            "result": "FAILED"
+          }
+        },
+        {
+          "check_id": "CKV_AWS_161",
+          "check_name": "Ensure RDS database has IAM authentication enabled",
+          "file_path": "/database.tf",
+          "file_line_range": [
+            6,
+            31
+          ],
+          "resource": "aws_db_instance.orders",
           "check_result": {
             "result": "FAILED"
           }
@@ -22,7 +35,7 @@
           "file_path": "/database.tf",
           "file_line_range": [
             6,
-            32
+            31
           ],
           "resource": "aws_db_instance.orders",
           "check_result": {
@@ -35,7 +48,7 @@
           "file_path": "/database.tf",
           "file_line_range": [
             6,
-            32
+            31
           ],
           "resource": "aws_db_instance.orders",
           "check_result": {
@@ -48,7 +61,7 @@
           "file_path": "/database.tf",
           "file_line_range": [
             6,
-            32
+            31
           ],
           "resource": "aws_db_instance.orders",
           "check_result": {
@@ -61,7 +74,7 @@
           "file_path": "/database.tf",
           "file_line_range": [
             6,
-            32
+            31
           ],
           "resource": "aws_db_instance.orders",
           "check_result": {
@@ -113,7 +126,7 @@
           "file_path": "/database.tf",
           "file_line_range": [
             6,
-            32
+            31
           ],
           "resource": "aws_db_instance.orders",
           "check_result": {
@@ -198,7 +211,8 @@
             "result": "FAILED"
           }
         }
-      ]
+      ],
+      "skipped_checks": []
     }
   }
 ]
