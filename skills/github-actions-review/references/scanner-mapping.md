@@ -40,9 +40,10 @@ actionlint -format '{{json .}}' -no-color -config-file /dev/null
   never inside it. That tree is the current folder (unless it is the home
   folder or above it) and, for each path reviewed, its outermost git
   repository, or else the folder that holds `.github`, with and without
-  symlinks resolved. Run the script from the root of the repository. actionlint gets the absolute paths of shellcheck and
-  pyflakes, and every file list follows `--`, so a file or folder name in
-  the reviewed repository cannot become an option.
+  symlinks resolved. Run the script from the root of the repository.
+  actionlint gets the absolute paths of shellcheck and pyflakes, and every
+  file list follows `--`, so a file or folder name in the reviewed
+  repository cannot become an option.
 - **Not installed.** A missing tool has status `not installed`. Never
   install one, and never run a scanner yourself in another form, especially
   not with `--fix`, `-init-config` or a token.
