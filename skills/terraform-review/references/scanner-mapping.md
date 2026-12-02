@@ -18,17 +18,19 @@ fixed forms:
 ```text
 tflint --config=<skill config> --format=json --no-color --force --call-module-type=local
        (in each module folder of the copy)
-checkov --directory <copy> --framework terraform --output json --compact
+checkov --directory <copy> --framework terraform terraform_json --output json --compact
         --skip-download --skip-results-upload --download-external-modules false --soft-fail
 checkov --file <copy>/PLAN.json --framework terraform_plan ...   (plan-only reviews)
-trivy config --format json --quiet --skip-check-update --config <empty> --ignorefile <empty>
+trivy config --format json --quiet --skip-check-update --skip-version-check
+      --disable-telemetry --config <empty> --ignorefile <empty>
       --cache-dir <work> <copy>                                  (only if already installed)
 ```
 
 - **A sanitised copy.** The tools scan an owner-only temporary copy with
   only `*.tf`, `*.tf.json`, `*.tfvars` and `*.tfvars.json` files, at the
-  same relative paths, removed afterwards. Dotfiles, dot-folders and
-  symlinks are never copied. checkov reads `.checkov.yaml` from the folder
+  same relative paths, removed afterwards. Dotfiles and symlinks are
+  never copied; dot-folders and `node_modules` are skipped unless the code
+  calls a local module there. checkov reads `.checkov.yaml` from the folder
   it scans and tflint reads `.tflint.hcl` and `.tflint.d/plugins` from
   its working folder; in the copy there are none, so the reviewed
   repository can neither configure the tools nor make them run its code.
@@ -40,7 +42,8 @@ trivy config --format json --quiet --skip-check-update --config <empty> --ignore
 - **Offline, no credentials.** Each tool gets an allowlisted environment
   (PATH, locale, temp folder and an empty HOME): no cloud credentials, no
   API keys, no tool settings. checkov runs with no update check, no
-  uploads, no downloads and no external modules.
+  uploads, no downloads and no external modules; trivy with no check
+  update, version check or telemetry.
 - **tflint config.** The skill's own: the Terraform language ruleset's
   recommended preset, and the AWS ruleset only when the user has
   installed it, in `TFLINT_PLUGIN_DIR` or `~/.tflint.d/plugins` (the
@@ -49,33 +52,44 @@ trivy config --format json --quiet --skip-check-update --config <empty> --ignore
   or null: then say "AWS ruleset not installed" on the `Scanners:` line.
   A plugin folder inside the reviewed tree is never used.
 - **Found on PATH only.** Each tool is looked up in absolute PATH entries
-  outside the tree under review. A missing tool has status
-  `not installed`. Never install one, never run `tflint --init` or
+  outside the tree under review, never through a symlink into it. Any
+  other tool has status `not installed` (with a `note` when a copy exists
+  only inside the tree). Never install one, never run `tflint --init` or
   `--fix`, and never run a scanner yourself in another form.
 - **trivy gives leads only.** If trivy is already installed it runs, and
   its findings have the role `lead`: check each by reading. It never
   confirms a finding and never appears in a label. trivy downloads every
   remote module source it sees and cannot be told not to, so when the code
-  calls a remote module (`scope.remote_module_sources`) it is `skipped`
-  rather than let the repository choose hosts for this machine to contact.
+  calls a remote module, or has a module block the script cannot read
+  (`scope.remote_module_sources`), it is `skipped` rather than let the
+  repository choose hosts for this machine to contact.
 - **Modules.** Local modules the code calls (`source = "../modules/x"`)
   are copied too, so tflint can follow them (`scope.local_modules_copied`).
-  A local source outside the current folder is not copied: it is in
-  `skipped_paths`, and tflint does not follow module calls in that root
-  (`modules_not_followed`). Remote modules are never fetched by any tool.
+  A local source outside the current folder, or missing, is not copied:
+  it is in `skipped_paths`, and tflint does not follow module calls in
+  any root that reaches it (`modules_not_followed`). Remote modules are
+  never fetched by any tool.
 - **Plans.** A plan-only review runs checkov (and trivy) once per plan
-  file, so each finding keeps the plan's path.
+  file. A plan named together with Terraform code is not scanned by the
+  tools (the code is): it is in `skipped_paths`, and Step 2 still reads it.
+- **Statuses.** Each tool is `ran`, `not installed`, `skipped` (with the
+  reason in `error`) or `failed`. tflint can also be `partial`: it linted
+  `linted_modules` and not `failed_modules`; its findings come only from
+  the linted ones.
 - **Unreadable input and output.** `unparsed` counts scanner entries the
   script could not read, checkov's `parsing_errors` lists files it could
   not parse (so it checked nothing in them), and `skipped_paths` lists paths
-  the script did not copy (for example symlinks). Put any of them, and
-  `modules_not_followed`, on the `Not checked:` line.
+  the script did not take, with the reason (symlinks, unreadable folders,
+  dot-folders holding Terraform, named files that are not a usable plan).
+  Put any of them, `failed_modules` and `modules_not_followed` on the
+  `Not checked:` line. If `cleanup_failed` is present, tell the user to
+  delete those temporary folders: they may hold `*.tfvars` values.
 
 ## Rule mapping
 
 Roles: **finding** means report it under that ID. **context** means it can
-confirm a reading finding with that ID in the same file, but is never a
-finding on its own: checkov flags it more broadly than the catalogue
+confirm a reading finding with that ID anywhere in the same file, but is
+never a finding on its own: checkov flags it more broadly than the catalogue
 does. **not-raised** means list it under "Scanner findings not raised"
 with a short reason. checkov checks not in this table are not-raised
 (checkov has about a thousand checks, many of them opinions); the script
@@ -133,8 +147,9 @@ resources, which the scanners do not know:
 - CKV_AWS_157, CKV_AWS_133 and CKV_AWS_293 on a non-production database
   are not findings (TFR-REL-002 to 004 apply to production only): list
   them as not raised.
-- CKV_AWS_53 to 56 support TFR-SEC-003 when the bucket also has a public
-  grant, and TFR-SEC-004 otherwise.
+- CKV_AWS_53 to 56 are context for TFR-SEC-004. When the bucket also has
+  a public grant, the row is TFR-SEC-003 instead, and only CKV_AWS_20, 57
+  or 70 can confirm it.
 - CKV_AWS_382 (egress to anywhere), CKV_AWS_260 (port 80 from anywhere,
   for example a redirect) and checkov's S3 logging, replication and
   event-notification checks are not findings in this catalogue.
@@ -146,15 +161,17 @@ from the check's rule.
 
 Every row in the findings table has exactly one of these labels:
 
-- `found by reading`: no scanner that ran reported it, including every
-  TFR-PLAN row.
+- `found by reading`: neither checkov nor tflint reported it (a trivy
+  lead does not count), including every TFR-PLAN row.
 - `confirmed by checkov` or `confirmed by tflint`: that scanner ran in
-  this review, and its output has a finding (or a context finding) with
-  the same TFR ID in the same file, inside the same resource block
-  (checkov's `file_line_range`; tflint's line), or at the same address.
-  If both confirm a row, name checkov.
+  this review, and its output has a finding with the same TFR ID in the
+  same file, inside the same resource block (checkov's
+  `file_line_range`; tflint's line) or at the same address, or a context
+  finding with that ID anywhere in the same file. If both confirm a row,
+  name checkov.
 
 A label is a claim about what actually ran. If a tool's status is
-`not installed`, `failed` or `skipped`, no row may name it. trivy never
+`not installed`, `failed` or `skipped`, no row may name it; with tflint
+`partial`, only rows in its `linted_modules` may. trivy never
 appears in a label. With no scanner at all, every row is
 `found by reading`.

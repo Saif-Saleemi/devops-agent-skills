@@ -239,5 +239,82 @@ class SkillSelectionTest(unittest.TestCase):
             self.assertIn("0 error(s)", out.getvalue())
 
 
+TF_GT = Path("evals/terraform-review/expected/ground-truth")
+
+
+class TerraformCheckTest(unittest.TestCase):
+    """The terraform-review adapter on a copy of the real eval folder."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        shutil.copytree(REPO / "evals" / "terraform-review", self.root / "evals" / "terraform-review")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def errors(self, live: bool = False, update: bool = False) -> list[str]:
+        report = check_ground_truth.check(self.root, live=live, update=update, skills=["terraform-review"])
+        return [message for _, message in report.errors]
+
+    def test_committed_ground_truth_is_consistent(self) -> None:
+        self.assertEqual(self.errors(), [])
+
+    def test_an_edited_raw_file_is_caught(self) -> None:
+        path = self.root / TF_GT / "bad-module" / "raw" / "tflint.json"
+        data = json.loads(path.read_text())
+        module = next(iter(data))
+        data[module]["issues"] = []
+        path.write_text(json.dumps(data))
+        self.assertTrue(any("normalised again" in e for e in self.errors()))
+
+    def test_a_failed_live_run_is_an_error_and_writes_nothing(self) -> None:
+        before = {p: p.read_bytes() for p in (self.root / TF_GT).rglob("*.json")}
+        for problem in (
+            {"checkov": {"status": "failed", "error": "no JSON report"}},
+            {"tflint": {"status": "ran", "version": "0.66.0", "aws_ruleset": None}},
+            {"checkov": {"status": "ran", "version": "3.4.11", "parsing_errors": ["prod/x.tf"]}},
+            {"tflint": {"status": "ran", "version": "0.66.0", "aws_ruleset": "0.50.0", "modules_not_followed": ["prod"]}},
+        ):
+            with self.subTest(problem=problem):
+                report = {
+                    "tools": {
+                        "checkov": {"status": "ran", "version": "3.4.11"},
+                        "tflint": {"status": "ran", "version": "0.66.0", "aws_ruleset": "0.50.0"},
+                        **problem,
+                    },
+                    "unparsed": {"tflint": 0, "checkov": 0, "trivy": 0},
+                    "skipped_paths": [],
+                }
+                with mock.patch.object(check_ground_truth.run_tf_scanners, "scan", return_value=(report, {})):
+                    self.assertTrue(self.errors(live=True, update=True))
+        after = {p: p.read_bytes() for p in (self.root / TF_GT).rglob("*.json")}
+        self.assertEqual(before, after)
+
+    def test_a_missing_tool_version_is_an_error(self) -> None:
+        planted = self.root / "evals" / "terraform-review" / "expected" / "planted-issues.json"
+        report = {
+            "tools": {"checkov": {"status": "ran", "version": "3.4.11"}, "tflint": {"status": "ran", "version": "0.66.0", "aws_ruleset": "0.50.0"}},
+            "unparsed": {"tflint": 0, "checkov": 0, "trivy": 0},
+            "skipped_paths": [],
+        }
+        doc = json.loads(planted.read_text())
+        doc["scanner_versions"]["trivy"] = "0.1.0"
+        planted.write_text(json.dumps(doc))
+        with mock.patch.object(check_ground_truth.run_tf_scanners, "scan", return_value=(report, {})):
+            self.assertTrue(any("trivy 0.1.0 did not run" in e for e in self.errors(live=True)))
+
+
+class TerraformMappingTest(unittest.TestCase):
+    def test_every_mapped_id_is_in_the_catalogue(self) -> None:
+        refs = REPO / "skills" / "terraform-review" / "references"
+        catalogue = "".join(p.read_text() for p in refs.glob("checks-*.md")) + (refs / "plan-impact.md").read_text()
+        rts = check_ground_truth.run_tf_scanners
+        mapped = {tid for tid, _ in [*rts.CHECKOV_RULES.values(), *rts.TFLINT_RULES.values(), rts.TFLINT_DEFAULT] if tid}
+        for tid in sorted(mapped):
+            with self.subTest(id=tid):
+                self.assertIn(f"## {tid}:", catalogue)
+
+
 if __name__ == "__main__":
     unittest.main()

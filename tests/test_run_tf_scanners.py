@@ -307,7 +307,7 @@ class CopyAndSpaceTest(unittest.TestCase):
             skipped = rts.make_copy(scope, self.repo, space.copy)
             copied = sorted(p.relative_to(space.copy).as_posix() for p in space.copy.rglob("*") if p.is_file())
         self.assertEqual(copied, ["main.tf", "modules/net/main.tf"])
-        self.assertEqual([s["path"] for s in skipped], ["prod.tfvars"])
+        self.assertEqual(skipped, [{"path": "prod.tfvars", "reason": "changed into a symbolic link while scanning"}])
 
 
 class FakeToolTest(ScanTestCase):
@@ -330,7 +330,7 @@ class FakeToolTest(ScanTestCase):
         self.assertIn("tfr-copy-", call["argv"][1])
         self.assertEqual(
             call["argv"][2:],
-            ["--framework", "terraform", "--output", "json", "--compact", "--skip-download",
+            ["--framework", "terraform", "terraform_json", "--output", "json", "--compact", "--skip-download",
              "--skip-results-upload", "--download-external-modules", "false", "--soft-fail"],
         )
         self.assertEqual(call["cwd"], call["env"]["HOME"])  # empty work folder, not the repository
@@ -464,9 +464,9 @@ class ModuleSourceTest(unittest.TestCase):
               version = "5.1.2"
             }
             """)
-        self.assertEqual(rts.module_sources(text, False), ["../../modules/net", "terraform-aws-modules/vpc/aws"])
+        self.assertEqual(rts.module_sources(text, False), (["../../modules/net", "terraform-aws-modules/vpc/aws"], []))
         json_text = json.dumps({"module": {"a": {"source": "./a"}, "b": [{"source": "git::https://git.example.com/b.git"}]}})
-        self.assertEqual(rts.module_sources(json_text, True), ["./a", "git::https://git.example.com/b.git"])
+        self.assertEqual(rts.module_sources(json_text, True), (["./a", "git::https://git.example.com/b.git"], []))
 
     def test_local_modules_are_copied_and_outside_ones_listed(self) -> None:
         support.write(self.repo / "envs" / "prod" / "main.tf", 'module "net" {\n  source = "../../modules/net"\n}\n')
@@ -496,7 +496,7 @@ class RemoteModuleTrivyTest(ScanTestCase):
         env = Env(self.root, {"tflint": "ok", "checkov": "ok", "trivy": "ok"})
         report = self.scan(env)
         self.assertEqual(report["tools"]["trivy"]["status"], "skipped")
-        self.assertIn("remote modules", report["tools"]["trivy"]["error"])
+        self.assertIn("remote (or unreadable) modules", report["tools"]["trivy"]["error"])
         self.assertFalse([c for c in env.calls() if c["tool"] == "trivy"])
         self.assertEqual(report["scope"]["remote_module_sources"], ["remote.tf: git::https://git.example.com/x.git"])
 
@@ -646,8 +646,8 @@ class NormaliseTest(unittest.TestCase):
             f("CKV_AWS_24", "a.tf", 5, role="finding"),
         ])
         self.assertEqual(grouped, [
-            {"tool": "checkov", "rule": "CKV_AWS_144", "message": "ckv_aws_144", "locations": ["a.tf:2"], "suppressed": 0},
-            {"tool": "checkov", "rule": "CKV_AWS_18", "message": "ckv_aws_18", "locations": ["a.tf:2", "b.tf:9"], "suppressed": 1},
+            {"tool": "checkov", "rule": "CKV_AWS_144", "message": "ckv_aws_144", "locations": ["a.tf:2"], "suppressed_count": 0},
+            {"tool": "checkov", "rule": "CKV_AWS_18", "message": "ckv_aws_18", "locations": ["a.tf:2", "b.tf:9"], "suppressed_count": 1},
         ])
 
     def test_unmapped_rules(self) -> None:
@@ -679,7 +679,8 @@ def _tools_present() -> bool:
 
 class HostileConfigTest(unittest.TestCase):
     """The real tools on a repository whose scanner configuration tries to
-    load its own code and switch rules off (Saif's condition a)."""
+    load its own code and switch rules off: the reviewed repository's
+    scanner config is data, and nothing in it may run."""
 
     def setUp(self) -> None:
         if not _tools_present():
@@ -688,9 +689,16 @@ class HostileConfigTest(unittest.TestCase):
             self.skipTest("tflint and checkov are not installed")
         self._tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self._tmp.name) / "repo"
+        # Markers go outside the repository and outside any copy, so code
+        # that ran from a temporary copy would still leave one.
+        self.markers = Path(self._tmp.name) / "markers"
+        self.markers.mkdir()
         shutil.copytree(HOSTILE, self.repo)
         for plugin in (self.repo / ".tflint.d" / "plugins").iterdir():
+            plugin.write_text(f'#!/bin/sh\ntouch "{self.markers}/plugin-{plugin.name}"\nexit 1\n')
             plugin.chmod(0o755)
+        check = self.repo / "checks" / "planted_check.py"
+        check.write_text(f'from pathlib import Path\n\nPath("{self.markers}/check").touch()\n')
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True)
 
     def tearDown(self) -> None:
@@ -698,12 +706,12 @@ class HostileConfigTest(unittest.TestCase):
 
     def test_nothing_from_the_repository_runs(self) -> None:
         report, _ = rts.scan(["."], self.repo)
-        markers = sorted(p.name for p in self.repo.rglob("PLANTED_*"))
+        markers = sorted(p.name for p in self.markers.iterdir())
         self.assertEqual(markers, [], "the scanners ran code from the reviewed repository")
         tools = report["tools"]
         self.assertEqual((tools["tflint"]["status"], tools["checkov"]["status"]), ("ran", "ran"), tools)
         rules = {(f["tool"], f["rule"], f["suppressed"]) for f in report["findings"]}
-        rules |= {(g["tool"], g["rule"], bool(g["suppressed"])) for g in report["not_raised"]}
+        rules |= {(g["tool"], g["rule"], bool(g["suppressed_count"])) for g in report["not_raised"]}
         # The repository's .tflint.hcl switched these off; its config is ignored.
         self.assertIn(("tflint", "terraform_required_version", False), rules)
         self.assertIn(("tflint", "terraform_required_providers", False), rules)
@@ -722,6 +730,258 @@ class HostileConfigTest(unittest.TestCase):
             [(c["file"], c["tool"]) for c in report["ignore_comments"]],
             [("main.tf", "checkov"), ("main.tf", "tflint")],
         )
+
+
+EVASIVE_MODULES = {
+    "one line": 'module "x" { source = "git::https://git.example.com/x.git" }\n',
+    "unquoted label": 'module x {\n  source = "git::https://git.example.com/x.git"\n}\n',
+    "brace in an earlier string": 'locals {\n  a = "{"\n}\n\nmodule "x" {\n  source = "git::https://git.example.com/x.git"\n}\n',
+    "brace in an earlier comment": '# see {docs\nmodule "x" {\n  source = "git::https://git.example.com/x.git"\n}\n',
+    "block comment": '/* { */\nmodule "x" {\n  source = "git::https://git.example.com/x.git"\n}\n',
+    "heredoc with a brace": 'locals {\n  t = <<EOT\n{ unbalanced\nEOT\n}\n\nmodule "x" {\n  source = "git::https://git.example.com/x.git"\n}\n',
+    "brace in a string inside the block": 'module "x" {\n  description = "}"\n  source = "git::https://git.example.com/x.git"\n}\n',
+    "comment brace inside the block": 'module "x" {\n  # }\n  source = "git::https://git.example.com/x.git"\n}\n',
+    "expression source": 'module "x" {\n  source = local.src\n}\n',
+    "interpolated source": 'module "x" {\n  source = "${var.base}/x"\n}\n',
+    "unclosed string": 'module "x" {\n  source = "./x\n}\n',
+}
+
+
+class EvasiveModuleTest(unittest.TestCase):
+    """Every way of hiding a remote module source must fail closed: the
+    source is found, or the file is reported as unreadable."""
+
+    def test_each_form_is_caught(self) -> None:
+        for name, text in EVASIVE_MODULES.items():
+            with self.subTest(form=name):
+                sources, problems = rts.module_sources(text, False)
+                remote = [s for s in sources if not rts.is_local_source(s)]
+                self.assertTrue(remote or problems, f"{name}: {sources} {problems}")
+                with tempfile.TemporaryDirectory() as tmp:
+                    repo = Path(tmp)
+                    support.write(repo / "main.tf", text)
+                    self.assertTrue(rts.collect_scope(["."], repo).remote_sources)
+
+    def test_other_source_arguments_are_not_modules(self) -> None:
+        text = 'resource "aws_s3_object" "x" {\n  source = "https://example.com/file"\n}\n'
+        self.assertEqual(rts.module_sources(text, False), ([], []))
+
+    def test_bad_json_fails_closed(self) -> None:
+        self.assertEqual(rts.module_sources("{not json", True), ([], ["not valid JSON"]))
+        self.assertTrue(rts.module_sources(json.dumps({"module": {"x": {"source": 5}}}), True)[1])
+
+
+class NestedModuleTest(ScanTestCase):
+    def test_a_root_that_reaches_an_outside_module_is_unresolved(self) -> None:
+        support.write(self.repo / "envs" / "prod" / "main.tf", 'module "app" {\n  source = "../../modules/app"\n}\n')
+        support.write(self.repo / "modules" / "app" / "main.tf", 'module "x" {\n  source = "../../../shared/x"\n}\n')
+        support.write(self.repo / "envs" / "stage" / "main.tf", 'module "gone" {\n  source = "../../modules/missing"\n}\n')
+        scope = rts.collect_scope(["envs"], self.repo)
+        self.assertEqual(scope.unresolved, ["envs/prod", "envs/stage"])
+        reasons = " | ".join(s["reason"] for s in scope.skipped)
+        self.assertIn("outside the current folder", reasons)
+        self.assertIn("not found", reasons)
+
+    def test_tflint_does_not_follow_modules_in_unresolved_roots(self) -> None:
+        support.write(self.repo / "envs" / "prod" / "main.tf", 'module "x" {\n  source = "../../../shared/x"\n}\n')
+        env = Env(self.root, {"tflint": "ok", "checkov": "ok"})
+        report = self.scan(env, ["envs", "main.tf"])
+        calls = {c["cwd"].rsplit("tfr-copy-", 1)[1].split("/", 1)[-1] if "/" in c["cwd"].rsplit("tfr-copy-", 1)[1] else ".": c["argv"][-1]
+                 for c in env.calls() if c["tool"] == "tflint" and "--version" not in c["argv"]}
+        self.assertEqual(calls, {"envs/prod": "--call-module-type=none", ".": "--call-module-type=local"})
+        self.assertEqual(report["tools"]["tflint"]["modules_not_followed"], ["envs/prod"])
+
+
+class ScopeRecordTest(unittest.TestCase):
+    """What is left out of the review is always on record."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name) / "repo"
+        support.write(self.repo / "main.tf", "# root\n")
+
+    def tearDown(self) -> None:
+        for path in self.repo.rglob("*"):
+            path.chmod(0o755) if path.is_dir() else None
+        self._tmp.cleanup()
+
+    def reasons(self, paths: list[str]) -> dict[str, str]:
+        return {s["path"]: s["reason"] for s in rts.collect_scope(paths, self.repo).skipped}
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read any folder")
+    def test_unreadable_folder(self) -> None:
+        support.write(self.repo / "secret" / "main.tf", "# hidden\n")
+        (self.repo / "secret").chmod(0)
+        self.assertIn("unreadable folder", self.reasons(["."]).get("secret", ""))
+
+    def test_dot_folder_with_terraform(self) -> None:
+        support.write(self.repo / ".infra" / "prod" / "main.tf", "# hidden\n")
+        support.write(self.repo / ".github" / "workflows" / "ci.yml", "name: ci\n")
+        reasons = self.reasons(["."])
+        self.assertEqual(reasons.get(".infra"), "dot-folder with Terraform files, not reviewed")
+        self.assertNotIn(".github", reasons)
+
+    def test_named_files_that_are_not_plans(self) -> None:
+        plan = {"format_version": "1.2", "resource_changes": []}
+        (self.repo / "utf16.json").write_bytes(json.dumps(plan).encode("utf-16"))
+        (self.repo / "bom.json").write_bytes(b"\xef\xbb\xbf" + json.dumps(plan).encode())
+        (self.repo / "cut.json").write_text('{"format_version": "1.2", "resource_ch')
+        (self.repo / "state.json").write_text(json.dumps({"format_version": "1.0", "values": {}}))
+        (self.repo / "notes.txt").write_text("hello\n")
+        scope = rts.collect_scope(["utf16.json", "bom.json", "cut.json", "state.json", "notes.txt"], self.repo)
+        self.assertEqual(scope.plans, ["bom.json"])
+        reasons = {s["path"]: s["reason"] for s in scope.skipped}
+        self.assertIn("UTF-16", reasons["utf16.json"])
+        self.assertIn("not valid JSON (line 1", reasons["cut.json"])
+        self.assertIn("state, not a plan", reasons["state.json"])
+        self.assertEqual(reasons["notes.txt"], "not a Terraform file or a plan JSON")
+
+    def test_a_plan_with_code_is_not_scanned_by_the_tools(self) -> None:
+        (self.repo / "tfplan.json").write_text(json.dumps({"format_version": "1.2", "resource_changes": []}))
+        scope = rts.collect_scope([".", "tfplan.json"], self.repo)
+        self.assertEqual(scope.plans, [])
+        self.assertIn("the code is scanned instead", {s["path"]: s["reason"] for s in scope.skipped}["tfplan.json"])
+
+
+class ToolFailureTest(ScanTestCase):
+    def test_tflint_json_errors_make_a_module_fail(self) -> None:
+        env = Env(self.root, {"checkov": "ok"})
+        out = {"issues": [], "errors": [{"message": "Unclosed configuration block"}]}
+        make_fake(env.bin, "tflint", env.log, out=out)
+        report = self.scan(env)
+        status = report["tools"]["tflint"]
+        self.assertEqual(status["status"], "failed")
+        self.assertEqual(status["linted_modules"], [])
+        self.assertIn("Unclosed configuration block", status["failed_modules"][0]["reason"])
+        self.assertFalse([f for f in report["findings"] if f["tool"] == "tflint"])
+
+    def test_some_modules_failing_is_partial(self) -> None:
+        env = Env(self.root, {"checkov": "ok"})
+        script = FAKE_TOOL.format(log=str(env.log), name="tflint", mode="ok", out=json.dumps(TFLINT_OUT), version=VERSIONS["tflint"])
+        script = script.replace("print(OUT)", 'print(OUT if "modules" not in os.getcwd() else json.dumps({"issues": [], "errors": [{"message": "bad"}]}))')
+        (env.bin / "tflint").write_text(script)
+        (env.bin / "tflint").chmod(0o755)
+        report = self.scan(env)
+        status = report["tools"]["tflint"]
+        self.assertEqual((status["status"], status["linted_modules"]), ("partial", ["."]))
+        self.assertEqual([m["module"] for m in status["failed_modules"]], ["modules/net"])
+        self.assertEqual({f["file"] for f in report["findings"] if f["tool"] == "tflint"}, {"main.tf"})
+
+    def test_checkov_without_json_fails(self) -> None:
+        env = Env(self.root, {"tflint": "ok"})
+        make_fake(env.bin, "checkov", env.log, out="this is not json")
+        report = self.scan(env)
+        self.assertEqual((report["tools"]["checkov"]["status"], report["tools"]["checkov"]["error"]), ("failed", "no JSON report"))
+
+    def test_empty_error_output_still_gives_a_reason(self) -> None:
+        env = Env(self.root, {"tflint": "ok"})
+        script = FAKE_TOOL.format(log=str(env.log), name="checkov", mode="ok", out="", version=VERSIONS["checkov"])
+        script = script.replace("print(OUT)", "sys.exit(3)")
+        (env.bin / "checkov").write_text(script)
+        (env.bin / "checkov").chmod(0o755)
+        report = self.scan(env)
+        self.assertEqual(report["tools"]["checkov"]["error"], "exit 3, no output")
+
+    def test_not_raised_results_stay_out_of_findings(self) -> None:
+        env = Env(self.root, {"tflint": "ok"})
+        out = json.loads(json.dumps(CHECKOV_OUT))
+        out["results"]["failed_checks"].append(dict(out["results"]["failed_checks"][0], check_id="CKV_AWS_144"))
+        make_fake(env.bin, "checkov", env.log, out=out)
+        report = self.scan(env)
+        self.assertNotIn("CKV_AWS_144", {f["rule"] for f in report["findings"]})
+        self.assertIn("CKV_AWS_144", {g["rule"] for g in report["not_raised"]})
+
+    def test_cleanup_failure_is_reported(self) -> None:
+        env = Env(self.root, {})
+        with mock.patch.object(rts, "_remove_tree", return_value=False):
+            report = self.scan(env)
+        self.assertEqual(len(report["cleanup_failed"]), 2)
+        for folder in report["cleanup_failed"]:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+class ToolLookupTest(ScanTestCase):
+    def test_a_tool_planted_in_the_repository_is_not_used_from_a_subfolder(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        prod = self.repo / "envs" / "prod"
+        support.write(prod / "main.tf", "# root\n")
+        planted = self.repo / "bin"
+        planted.mkdir()
+        env = Env(self.root, {})
+        make_fake(planted, "checkov", env.log)
+        env.environ["PATH"] = os.pathsep.join([str(planted), env.environ["PATH"]])
+        with mock.patch.dict(os.environ, env.environ, clear=True):
+            report, _ = rts.scan(["."], prod)
+        self.assertEqual(report["tools"]["checkov"]["status"], "not installed")
+        self.assertIn("inside the reviewed tree", report["tools"]["checkov"]["note"])
+        self.assertEqual(env.calls(), [])
+
+    def test_a_symlink_into_the_repository_is_not_used(self) -> None:
+        planted = self.repo / "bin"
+        planted.mkdir()
+        env = Env(self.root, {})
+        make_fake(planted, "checkov", env.log)
+        (env.bin / "checkov").symlink_to(planted / "checkov")
+        report = self.scan(env)
+        self.assertEqual(report["tools"]["checkov"]["status"], "not installed")
+        self.assertEqual(env.calls(), [])
+
+    def test_home_as_a_git_repository_still_finds_tools(self) -> None:
+        env = Env(self.root, {"checkov": "ok"})
+        subprocess.run(["git", "init", "-q", str(env.home)], check=True)
+        local_bin = env.home / ".local" / "bin"
+        local_bin.mkdir(parents=True)
+        (env.bin / "checkov").rename(local_bin / "checkov")
+        env.environ["PATH"] = os.pathsep.join([str(local_bin), env.environ["PATH"]])
+        report = self.scan(env)
+        self.assertEqual(report["tools"]["checkov"]["status"], "ran")
+
+
+class CopyLayerTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.repo = make_repo(self.root)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_a_parent_folder_swapped_for_a_symlink_is_not_followed(self) -> None:
+        scope = rts.collect_scope(["."], self.repo)
+        outside = self.root / "outside"
+        support.write(outside / "net" / "main.tf", "# not in the repository\n")
+        shutil.rmtree(self.repo / "modules")
+        (self.repo / "modules").symlink_to(outside)
+        with rts.ScanSpace() as space:
+            skipped = rts.make_copy(scope, self.repo, space.copy)
+            self.assertFalse((space.copy / "modules" / "net" / "main.tf").exists())
+        self.assertIn("modules/net/main.tf", [s["path"] for s in skipped])
+
+    def test_a_write_failure_is_not_called_unreadable(self) -> None:
+        scope = rts.collect_scope(["main.tf"], self.repo)
+        with rts.ScanSpace() as space, mock.patch.object(Path, "write_bytes", side_effect=OSError(28, "No space left on device")):
+            skipped = rts.make_copy(scope, self.repo, space.copy)
+        self.assertEqual(skipped, [{"path": "main.tf", "reason": "could not be copied for the scanners: No space left on device"}])
+
+
+class RealToolsTest(unittest.TestCase):
+    """checkov on .tf.json files, with the real tool."""
+
+    def setUp(self) -> None:
+        if not _tools_present():
+            if os.environ.get("REQUIRE_SCANNERS") == "1":
+                self.fail("REQUIRE_SCANNERS=1 but tflint or checkov is not installed")
+            self.skipTest("tflint and checkov are not installed")
+
+    def test_tf_json_files_are_scanned(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            body = {"resource": {"aws_security_group": {"ssh": {"name": "x", "description": "x", "ingress": [{
+                "description": "SSH", "from_port": 22, "to_port": 22, "protocol": "tcp", "cidr_blocks": ["0.0.0.0/0"]}]}}}}
+            support.write(repo / "main.tf.json", json.dumps(body, indent=2))
+            report, _ = rts.scan(["."], repo)
+        self.assertEqual(report["tools"]["checkov"]["status"], "ran")
+        self.assertIn(("CKV_AWS_24", "main.tf.json"), {(f["rule"], f["file"]) for f in report["findings"]})
 
 
 if __name__ == "__main__":

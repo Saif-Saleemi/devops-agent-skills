@@ -56,13 +56,16 @@ sit in the instructions as well as in code. Examples:
 The review skills are read-only. `terraform-review` never runs Terraform,
 not even `validate` or `fmt`, because Terraform loads providers and
 modules from the repository under review. Its scanner script runs tflint,
-checkov and (only if already installed) trivy with fixed arguments on an
-owner-only temporary copy that holds only `.tf` and `.tfvars` files, with
-an allowlisted environment (no cloud credentials or API keys), and removes
-the copy afterwards. A repository's own `.tflint.hcl`, `.tflint.d/`
-plugins or `.checkov.yaml` therefore cannot configure the scanners or make
-them run its code; a test proves this with the real tools in CI. The
-scripts never install or download anything, and never pass `--init` or
-`--fix`. trivy downloads remote Terraform modules while it scans, with no
-way to turn that off, so the script skips trivy when the reviewed code
-calls a remote module.
+checkov and trivy, each only if already installed, with fixed arguments on
+an owner-only temporary copy that holds only Terraform files (`.tf`,
+`.tf.json`, `.tfvars`, `.tfvars.json`) and any plan JSON named for a
+plan-only review, with an allowlisted environment (no cloud credentials or
+API keys), and removes the copy afterwards. A repository's own
+`.tflint.hcl`, `.tflint.d/` plugins or `.checkov.yaml` therefore cannot
+configure the scanners or make them run its code; a test proves this with
+the real tools in CI. Tools are never taken from inside the reviewed
+repository. The skill's scripts never install or download anything, and
+never pass `--init` or `--fix`. trivy downloads remote Terraform modules
+while it scans, with no way to turn that off, so the script skips trivy
+when the reviewed code calls a remote module or has a module block it
+cannot read.

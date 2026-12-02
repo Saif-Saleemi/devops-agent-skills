@@ -233,6 +233,10 @@ def tf_live_run(fixture: Path) -> tuple[dict[str, str], dict[str, Any], list[str
             problems.append(f"{tool} {status['status']}: {status.get('error') or 'needed by --live and --update'}")
             continue
         versions[tool] = status.get("version") or "unknown"
+    if report["tools"]["checkov"].get("parsing_errors"):
+        problems.append(f"checkov could not parse {report['tools']['checkov']['parsing_errors']}")
+    if report["tools"]["tflint"].get("modules_not_followed"):
+        problems.append(f"tflint did not follow the modules of {report['tools']['tflint']['modules_not_followed']}")
     aws = report["tools"]["tflint"].get("aws_ruleset")
     if report["tools"]["tflint"]["status"] == "ran":
         if aws is None:
@@ -303,6 +307,11 @@ def _check_skill(root: Path, skill: str, adapter: Adapter, live: bool, update: b
             for problem in problems:
                 report.error(fixture, problem)
             if problems:
+                continue
+            missing = sorted(set(expected_versions) - set(versions))
+            for tool in missing:
+                report.error(path, f"{tool} {expected_versions[tool]} did not run; the ground truth needs it")
+            if missing:
                 continue
             mismatched = [tool for tool, version in versions.items() if expected_versions.get(tool) != version]
             for tool in mismatched:

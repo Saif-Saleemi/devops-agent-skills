@@ -233,7 +233,8 @@ jobs:
       - name: Check the scanner ground truth of the eval fixtures
         run: python3 scripts/check_ground_truth.py --live --skill terraform-review
 
-      # The evals job has no tflint or checkov, so these tests skip there.
+      # The evals job has no tflint or checkov, so the tests that need the
+      # real tools (HostileConfigTest, RealToolsTest) skip there.
       # Here they run for real, including the planted scanner config that
       # must not run, and REQUIRE_SCANNERS turns a skip into a failure.
       - name: Test the scanner script with the real tools

@@ -14,11 +14,12 @@ writes nothing in the repository:
 
 - The tools scan a **sanitised copy**: only regular `*.tf`, `*.tf.json`,
   `*.tfvars` and `*.tfvars.json` files (and a plan JSON for plan-only
-  reviews), with their relative paths. Dotfiles, dot-folders and symlinks
-  are never copied, so a `.checkov.yaml` (which checkov reads from the
-  folder it scans, and whose `external-checks-dir` runs Python), a
-  `.tflint.hcl` or a `.tflint.d/plugins` folder in the reviewed repository
-  can neither configure the tools nor make them run its code.
+  reviews), with their relative paths. Dotfiles and symlinks are never
+  copied, and dot-folders and node_modules are skipped unless the code
+  calls a local module there. So a `.checkov.yaml` (which checkov reads
+  from the folder it scans, and whose `external-checks-dir` runs Python),
+  a `.tflint.hcl` or a `.tflint.d/plugins` folder in the reviewed
+  repository can neither configure the tools nor make them run its code.
 - The copy and an empty working folder (also the tools' HOME) are
   owner-only temporary folders, removed when the script ends, even when a
   tool fails or times out: `*.tfvars` files can hold secrets.
@@ -27,22 +28,26 @@ writes nothing in the repository:
 - tflint gets the skill's own config: the Terraform ruleset's recommended
   preset, and the AWS ruleset when the user has installed it. checkov runs
   without uploads, downloads, external modules or an update check. trivy,
-  if already installed, runs without check updates, and its findings are
-  leads only: they never confirm a finding. trivy downloads every remote
-  module source it sees, so it is skipped when the code calls one.
+  if already installed, runs without check updates, version check or
+  telemetry, and its findings are leads only: they never confirm a
+  finding. trivy downloads every remote module source it sees, so it is
+  skipped when the code calls one, or a module block cannot be read.
 - Tools are taken only from absolute PATH entries outside the reviewed
-  tree. A tool that is not on PATH is reported as "not installed".
+  tree, and never through a symlink into it. Any other tool is reported as
+  "not installed" (with a note when a copy exists inside the tree).
 
-The output has: "tools" (status, version and details of each scanner,
-including files checkov could not parse), "scope" (root modules, plans,
-the local modules the code calls, which are copied too, and remote module
-sources, which make trivy skip: it would download them), "findings" (one entry per scanner result with the role
+The output has: "tools" (status, version and details of each scanner:
+files checkov could not parse, tflint's linted and failed modules),
+"scope" (root modules, plans, the local modules the code calls, which are
+copied too, and remote module sources, which make trivy skip: it would
+download them), "findings" (one entry per scanner result with the role
 "finding", "context" or "lead", 1-based lines, mapped to a TFR ID),
 "not_raised" (results outside the catalogue, grouped by rule with every
-location), "unparsed", "config_files_ignored", "ignore_comments" and
-"skipped_paths". The mapping from scanner rules to
-TFR IDs is the table in references/scanner-mapping.md; the repository's
-tests keep the two in step.
+location), "unparsed", "config_files_ignored", "ignore_comments",
+"skipped_paths" and, only if it happens, "cleanup_failed". The mapping
+from scanner rules to TFR IDs is the table in
+references/scanner-mapping.md; the repository's tests keep the two in
+step.
 """
 
 from __future__ import annotations
@@ -52,6 +57,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -64,6 +70,8 @@ TIMEOUT_SECONDS = 300
 COPY_SUFFIXES = (".tf", ".tf.json", ".tfvars", ".tfvars.json")
 MODULE_SUFFIXES = (".tf", ".tf.json")
 SKIP_DIRS = frozenset({"node_modules"})  # and every dot-folder
+# Dot-folders that never hold reviewable Terraform, so they are skipped quietly.
+QUIET_DOT_DIRS = frozenset({".git", ".terraform", ".tflint.d", ".github", ".venv", ".idea", ".vscode"})
 CONFIG_NAMES = frozenset(
     {".tflint.hcl", ".tflint.json", ".checkov.yaml", ".checkov.yml", "trivy.yaml", ".trivyignore", ".trivyignore.yaml"}
 )
@@ -180,14 +188,32 @@ def _inside(path: Path, cwd: Path) -> bool:
     return real == base or real.startswith(base.rstrip(os.sep) + os.sep)
 
 
+def plan_problem(path: Path) -> str | None:
+    """Why a named .json file is not a plan this review can use, or None.
+    The reason names the problem, never the file's content."""
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        return f"unreadable: {exc.strerror or exc}"
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "UTF-16 text (Windows PowerShell 5.1 writes this); save it as UTF-8 and review it again"
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        return "not UTF-8 text"
+    except json.JSONDecodeError as exc:
+        return f"not valid JSON (line {exc.lineno}, column {exc.colno}); it may be cut short"
+    if not isinstance(data, dict) or "format_version" not in data:
+        return "not `terraform show -json` output"
+    if "resource_changes" not in data and "planned_values" not in data:
+        return "Terraform state, not a plan: run `terraform show -json PLANFILE` on a saved plan"
+    return None
+
+
 def is_plan_json(path: Path) -> bool:
     """A `terraform show -json` plan: an object with format_version and
     resource_changes (or planned_values)."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    return isinstance(data, dict) and "format_version" in data and ("resource_changes" in data or "planned_values" in data)
+    return plan_problem(path) is None
 
 
 def _consider(path: Path, cwd: Path, scope: Scope, explicit: bool) -> None:
@@ -204,48 +230,179 @@ def _consider(path: Path, cwd: Path, scope: Scope, explicit: bool) -> None:
     try:
         mode = os.lstat(path).st_mode
     except OSError as exc:
-        scope.skipped.append({"path": rel, "reason": f"unreadable: {exc.strerror}"})
+        scope.skipped.append({"path": rel, "reason": f"unreadable: {exc.strerror or exc}"})
         return
     if not stat.S_ISREG(mode):
         return
     if path.name.endswith(COPY_SUFFIXES) and not path.name.startswith("."):
         scope.files.append(rel)
-    elif explicit and path.suffix == ".json" and is_plan_json(path):
-        scope.plans.append(rel)
+    elif explicit and path.suffix == ".json":
+        problem = plan_problem(path)
+        if problem is None:
+            scope.plans.append(rel)
+        else:
+            scope.skipped.append({"path": rel, "reason": problem})
+    elif explicit:
+        scope.skipped.append({"path": rel, "reason": "not a Terraform file or a plan JSON"})
 
 
-MODULE_HEADER_RE = re.compile(r'^\s*module\s+"[^"]*"\s*\{')
-SOURCE_LINE_RE = re.compile(r'^\s*source\s*=\s*"([^"]*)"')
+# ---------------------------------------------------------------- module sources
+
+IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+HEREDOC_RE = re.compile(r"<<-?([A-Za-z_][A-Za-z0-9_]*)[ \t]*\n")
 
 
-def module_sources(text: str, is_json: bool) -> list[str]:
-    """The `source` of every module block in one Terraform file. Only module
-    blocks count: providers have a `source` too."""
+class HclError(ValueError):
+    """The text could not be read safely (an unclosed string, comment or
+    heredoc)."""
+
+
+def _skip_string(text: str, i: int) -> tuple[int, str]:
+    """From the opening quote at i, the index after the closing quote and
+    the string's literal text. Template interpolations (${...}, %{...}),
+    which may hold nested strings, are skipped; a string that contains one
+    is returned with its raw text."""
+    assert text[i] == '"'
+    i += 1
+    out: list[str] = []
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\":
+            out.append(text[i : i + 2])
+            i += 2
+            continue
+        if ch == '"':
+            return i + 1, "".join(out)
+        if ch in "$%" and text[i + 1 : i + 2] == "{" and text[i - 1 : i] != ch:
+            depth, j = 1, i + 2
+            while j < len(text) and depth:
+                if text[j] == '"':
+                    j, _ = _skip_string(text, j)
+                    continue
+                depth += {"{": 1, "}": -1}.get(text[j], 0)
+                j += 1
+            if depth:
+                raise HclError("unclosed template interpolation")
+            out.append(text[i:j])
+            i = j
+            continue
+        if ch == "\n":
+            raise HclError("string not closed on its line")
+        out.append(ch)
+        i += 1
+    raise HclError("unclosed string")
+
+
+def hcl_tokens(text: str) -> list[tuple[str, str]]:
+    """Tokens of HCL text: ("ident", name), ("str", literal text), or
+    ("punct", "{" | "}" | "=" | other). Comments and heredocs are dropped.
+    Raises HclError on anything it cannot read safely."""
+    tokens: list[tuple[str, str]] = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch.isspace():
+            i += 1
+        elif ch == "#" or text.startswith("//", i):
+            end = text.find("\n", i)
+            i = len(text) if end < 0 else end + 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            if end < 0:
+                raise HclError("unclosed comment")
+            i = end + 2
+        elif ch == '"':
+            i, value = _skip_string(text, i)
+            tokens.append(("str", value))
+        elif text.startswith("<<", i):
+            match = HEREDOC_RE.match(text, i)
+            if not match:
+                tokens.append(("punct", "<"))
+                i += 1
+                continue
+            marker = match.group(1)
+            closing = re.compile(rf"^[ \t]*{re.escape(marker)}[ \t]*$", re.M)
+            found = closing.search(text, match.end())
+            if not found:
+                raise HclError("unclosed heredoc")
+            i = found.end()
+            tokens.append(("str", ""))
+        else:
+            match = IDENT_RE.match(text, i)
+            if match:
+                tokens.append(("ident", match.group(0)))
+                i = match.end()
+            else:
+                tokens.append(("punct", ch))
+                i += 1
+    return tokens
+
+
+def module_sources(text: str, is_json: bool) -> tuple[list[str], list[str]]:
+    """(sources, problems) for the module blocks of one Terraform file.
+    Only module blocks count: providers have a `source` too. A module block
+    whose source is not a plain string, or a file that cannot be read, gives
+    a problem instead, so callers can fail closed."""
     if is_json:
         try:
             data = json.loads(text)
         except ValueError:
-            return []
+            return [], ["not valid JSON"]
         modules = data.get("module") if isinstance(data, dict) else None
+        if modules is None:
+            return [], []
         bodies: list[Any] = []
-        for value in (modules if isinstance(modules, list) else [modules]):
-            if isinstance(value, dict):
-                bodies += [b for item in value.values() for b in (item if isinstance(item, list) else [item])]
-        return [b["source"] for b in bodies if isinstance(b, dict) and isinstance(b.get("source"), str)]
-    found: list[str] = []
+        for value in modules if isinstance(modules, list) else [modules]:
+            if not isinstance(value, dict):
+                return [], ["unexpected module structure"]
+            for item in value.values():
+                bodies += item if isinstance(item, list) else [item]
+        sources = [b["source"] for b in bodies if isinstance(b, dict) and isinstance(b.get("source"), str)]
+        problems = ["a module block has no plain string source"] if len(sources) != len(bodies) else []
+        return sources, problems
+    try:
+        tokens = hcl_tokens(text)
+    except HclError as exc:
+        return [], [str(exc)]
+    sources: list[str] = []
+    problems: list[str] = []
     depth = 0
-    inside = False
-    for line in text.splitlines():
-        if depth == 0 and MODULE_HEADER_RE.match(line):
-            inside = True
-        elif inside and depth == 1:
-            match = SOURCE_LINE_RE.match(line)
-            if match:
-                found.append(match.group(1))
-        depth += line.count("{") - line.count("}")
-        if depth <= 0:
-            depth, inside = 0, False
-    return found
+    n = 0
+    while n < len(tokens):
+        kind, value = tokens[n]
+        if depth == 0 and kind == "ident" and value == "module":
+            label = tokens[n + 1] if n + 1 < len(tokens) else None
+            brace = tokens[n + 2] if n + 2 < len(tokens) else None
+            if not label or label[0] not in ("str", "ident") or brace != ("punct", "{"):
+                problems.append("a module block could not be read")
+                n += 1
+                continue
+            body_depth, m, found = 1, n + 3, None
+            while m < len(tokens) and body_depth:
+                tk = tokens[m]
+                if tk == ("punct", "{"):
+                    body_depth += 1
+                elif tk == ("punct", "}"):
+                    body_depth -= 1
+                elif body_depth == 1 and tk == ("ident", "source") and m + 2 < len(tokens) and tokens[m + 1] == ("punct", "="):
+                    nxt, after = tokens[m + 2], tokens[m + 3] if m + 3 < len(tokens) else ("punct", "}")
+                    plain = nxt[0] == "str" and "${" not in nxt[1] and (after[0] == "ident" or after == ("punct", "}"))
+                    found = nxt[1] if plain else ""
+                m += 1
+            if body_depth:
+                problems.append("a module block is not closed")
+            elif found:
+                sources.append(found)
+            else:
+                problems.append("a module block has no plain string source")
+            n = m
+            continue
+        if (kind, value) == ("punct", "{"):
+            depth += 1
+        elif (kind, value) == ("punct", "}"):
+            depth = max(depth - 1, 0)
+        n += 1
+    return sources, problems
 
 
 def is_local_source(source: str) -> bool:
@@ -254,45 +411,72 @@ def is_local_source(source: str) -> bool:
 
 def _follow_modules(scope: Scope, cwd: Path) -> None:
     """Copy the local modules that the reviewed code calls, so tflint can
-    follow them, and record remote sources and local ones outside cwd."""
-    seen = {posixpath_dir(f) for f in scope.files}
-    queue = sorted(seen)
+    follow them, and record what cannot be followed:
+
+    - remote module sources (and module blocks that cannot be read, which
+      count as remote, so trivy is skipped: it would download them);
+    - local sources outside the current folder, or missing, which are not
+      copied: every root that reaches one, directly or through other local
+      modules, is marked unresolved, and tflint does not follow module
+      calls there."""
+    reach: dict[str, set[str]] = {root: {root} for root in scope.modules}
+    queue = sorted(reach)
     while queue:
         folder = queue.pop(0)
+        roots = reach[folder]
         for rel in [f for f in scope.files if posixpath_dir(f) == folder and f.endswith(MODULE_SUFFIXES)]:
             try:
-                text = (cwd / rel).read_text(encoding="utf-8", errors="replace")
-            except OSError:
+                text = (cwd / rel).read_text(encoding="utf-8-sig", errors="replace")
+            except OSError as exc:
+                scope.remote_sources.append(f"{rel}: unreadable ({exc.strerror or exc})")
+                scope.unresolved.extend(roots)
                 continue
-            for source in module_sources(text, rel.endswith(".json")):
+            sources, problems = module_sources(text, rel.endswith(".json"))
+            for problem in problems:
+                scope.remote_sources.append(f"{rel}: {problem}")
+                scope.unresolved.extend(roots)
+            for source in sources:
                 if not is_local_source(source):
                     scope.remote_sources.append(f"{rel}: {source}")
                     continue
                 target = os.path.normpath(os.path.join(folder, source)).replace(os.sep, "/")
                 if target == ".." or target.startswith("../") or not _inside(cwd / target, cwd):
                     scope.skipped.append({"path": f"{rel}: {source}", "reason": "local module outside the current folder; not copied"})
-                    root = folder
-                    if root in scope.modules and root not in scope.unresolved:
-                        scope.unresolved.append(root)
+                    scope.unresolved.extend(roots)
                     continue
-                if target in seen or not (cwd / target).is_dir():
+                if not (cwd / target).is_dir() or (cwd / target).is_symlink():
+                    scope.skipped.append({"path": f"{rel}: {source}", "reason": "local module folder not found (or a symlink); not copied"})
+                    scope.unresolved.extend(roots)
                     continue
-                seen.add(target)
+                known = reach.setdefault(target, set())
+                if roots <= known:
+                    continue
+                known |= roots
                 queue.append(target)
-                scope.called.append(target)
-                for name in sorted(os.listdir(cwd / target)):
-                    _consider(cwd / target / name, cwd, scope, explicit=False)
+                if target not in scope.modules and target not in scope.called:
+                    scope.called.append(target)
+                    for name in sorted(os.listdir(cwd / target)):
+                        _consider(cwd / target / name, cwd, scope, explicit=False)
     scope.files = sorted(set(scope.files))
     scope.called = sorted(set(scope.called))
-    scope.unresolved = sorted(set(scope.unresolved))
+    scope.unresolved = sorted(set(scope.unresolved) & set(scope.modules))
     scope.remote_sources = sorted(set(scope.remote_sources))
+
+
+def _dot_folder_has_terraform(folder: Path) -> bool:
+    try:
+        return any(p.name.endswith(MODULE_SUFFIXES) for p in folder.rglob("*") if not p.is_symlink())
+    except OSError:
+        return True
 
 
 def collect_scope(paths: list[str], cwd: Path) -> Scope:
     """Terraform files and plan JSON files under the given paths. Folders
     are walked without following symlinks, skipping dot-folders and
-    node_modules; plan JSON files count only when named explicitly. Local
-    modules the code calls are added (see _follow_modules)."""
+    node_modules (a dot-folder that holds Terraform is listed in skipped,
+    as is any folder that cannot be read); plan JSON files count only when
+    named explicitly, and only for a plan-only review. Local modules the
+    code calls are added (see _follow_modules)."""
     scope = Scope()
     for raw in paths:
         base = Path(os.path.abspath(cwd / raw))
@@ -305,11 +489,18 @@ def collect_scope(paths: list[str], cwd: Path) -> Scope:
         if _rel(base, cwd) is None:
             scope.skipped.append({"path": raw, "reason": "outside the current folder; run from the repository root"})
             continue
-        for dirpath, dirnames, filenames in os.walk(base):
+
+        def unreadable(exc: OSError) -> None:
+            where = _rel(Path(exc.filename), cwd) if exc.filename else None
+            scope.skipped.append({"path": where or str(exc.filename), "reason": f"unreadable folder: {exc.strerror or exc}"})
+
+        for dirpath, dirnames, filenames in os.walk(base, onerror=unreadable):
             here = Path(dirpath)
             for d in list(dirnames):
                 if (here / d).is_symlink():
                     scope.skipped.append({"path": _rel(here / d, cwd) or d, "reason": "symbolic link, not followed"})
+                elif d.startswith(".") and d not in QUIET_DOT_DIRS and _dot_folder_has_terraform(here / d):
+                    scope.skipped.append({"path": _rel(here / d, cwd) or d, "reason": "dot-folder with Terraform files, not reviewed"})
             dirnames[:] = sorted(
                 d for d in dirnames if not d.startswith(".") and d not in SKIP_DIRS and not (here / d).is_symlink()
             )
@@ -318,6 +509,10 @@ def collect_scope(paths: list[str], cwd: Path) -> Scope:
     scope.files = sorted(set(scope.files))
     scope.plans = sorted(set(scope.plans))
     scope.modules = sorted({posixpath_dir(f) for f in scope.files if f.endswith(MODULE_SUFFIXES)})
+    if scope.modules and scope.plans:
+        for plan in scope.plans:
+            scope.skipped.append({"path": plan, "reason": "plan not scanned by the tools: the code is scanned instead"})
+        scope.plans = []
     _follow_modules(scope, cwd)
     return scope
 
@@ -335,7 +530,8 @@ def config_files(paths: list[str], cwd: Path) -> list[str]:
         base = Path(os.path.abspath(cwd / raw))
         if not base.is_dir() or base.is_symlink():
             continue
-        for dirpath, dirnames, filenames in os.walk(base):
+        # Unreadable folders are already listed by collect_scope().
+        for dirpath, dirnames, filenames in os.walk(base, onerror=lambda _exc: None):
             here = Path(dirpath)
             hits |= {_rel(here / d, cwd) or d for d in dirnames if d in CONFIG_DIRS}
             hits |= {_rel(here / n, cwd) or n for n in filenames if n in CONFIG_NAMES}
@@ -406,28 +602,45 @@ def _under(path: Path, roots: list[Path]) -> bool:
     return any(resolved == root or root in resolved.parents for root in roots)
 
 
-def find_tool(name: str, roots: list[Path]) -> str | None:
-    """The executable `name` from an absolute PATH entry outside the trees
-    under review (`roots`), or None. shutil.which() is not used because on
-    Windows it looks in the current directory first."""
+def _candidates(name: str) -> list[tuple[Path, Path]]:
+    """(PATH folder, executable) for every `name` in an absolute PATH entry,
+    in PATH order."""
     exts = [""]
     if WINDOWS:
         pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD"
         exts += [ext for ext in pathext.split(os.pathsep) if ext]
+    found: list[tuple[Path, Path]] = []
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         if not entry or not os.path.isabs(entry):
             continue
-        try:
-            directory = Path(entry).resolve()
-            if _under(directory, roots):
-                continue
-            for ext in exts:
-                candidate = directory / f"{name}{ext}"
+        for ext in exts:
+            candidate = Path(entry) / f"{name}{ext}"
+            try:
                 if candidate.is_file() and os.access(candidate, os.X_OK):
-                    return str(candidate)
-        except OSError:
-            continue
+                    found.append((Path(entry), candidate))
+            except OSError:
+                continue
+    return found
+
+
+def find_tool(name: str, roots: list[Path]) -> str | None:
+    """The executable `name` from an absolute PATH entry outside the trees
+    under review (`roots`), or None. Neither the PATH folder nor the file
+    (after following symlinks) may be inside a reviewed tree, so the
+    repository cannot plant the tool. shutil.which() is not used because on
+    Windows it looks in the current directory first."""
+    for directory, candidate in _candidates(name):
+        if not _under(directory, roots) and not _under(candidate, roots):
+            return str(candidate)
     return None
+
+
+def missing_tool_status(name: str, roots: list[Path]) -> dict[str, Any]:
+    """The status of a tool find_tool() did not return: "not installed",
+    with a note when a copy exists only inside the reviewed tree."""
+    if _candidates(name):
+        return _status("not installed", note="found only inside the reviewed tree, so not used")
+    return _status("not installed")
 
 
 def tool_env(home: Path, extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -467,12 +680,33 @@ def _tail(text: str) -> str:
     return (lines[-1] if lines else "")[:MESSAGE_LIMIT]
 
 
+def _remove_tree(folder: Path) -> bool:
+    """Remove `folder`, making read-only parts writable first. True when it
+    is gone."""
+
+    def retry(func: Any, path: str, _exc: object) -> None:
+        try:
+            os.chmod(os.path.dirname(path), stat.S_IRWXU)
+            os.chmod(path, stat.S_IRWXU)
+            func(path)
+        except OSError:
+            pass
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=retry)
+    else:  # pragma: no cover - Python 3.10 and 3.11
+        shutil.rmtree(folder, onerror=retry)
+    return not folder.exists()
+
+
 class ScanSpace:
     """Two owner-only temporary folders, removed on exit whatever happens:
     `copy` (the sanitised copy) and `work` (an empty working folder, also the
-    tools' HOME)."""
+    tools' HOME). Folders that could not be removed are kept in `leftover`,
+    so the report can say so: the copy may hold `*.tfvars` secrets."""
 
     def __init__(self) -> None:
+        self.leftover: list[str] = []
         self.copy = Path(tempfile.mkdtemp(prefix="tfr-copy-"))
         try:
             self.work = Path(tempfile.mkdtemp(prefix="tfr-work-"))
@@ -488,7 +722,8 @@ class ScanSpace:
 
     def close(self) -> None:
         for folder in (self.copy, self.work):
-            shutil.rmtree(folder, ignore_errors=True)
+            if folder.exists() and not _remove_tree(folder):
+                self.leftover.append(str(folder))
 
 
 def make_copy(scope: Scope, cwd: Path, dest: Path) -> list[dict[str, str]]:
@@ -507,10 +742,14 @@ def make_copy(scope: Scope, cwd: Path, dest: Path) -> list[dict[str, str]]:
             fd = os.open(src, os.O_RDONLY | nofollow)
             with os.fdopen(fd, "rb") as handle:
                 data = handle.read()
+        except OSError as exc:
+            skipped.append({"path": rel, "reason": f"unreadable: {exc.strerror or exc}"})
+            continue
+        try:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         except OSError as exc:
-            skipped.append({"path": rel, "reason": f"unreadable: {exc.strerror}"})
+            skipped.append({"path": rel, "reason": f"could not be copied for the scanners: {exc.strerror or exc}"})
     return skipped
 
 
@@ -519,9 +758,9 @@ def make_copy(scope: Scope, cwd: Path, dest: Path) -> list[dict[str, str]]:
 
 def plugin_dir(roots: list[Path]) -> tuple[Path | None, str | None]:
     """The user's tflint plugin folder: TFLINT_PLUGIN_DIR if it is an
-    absolute path outside the reviewed trees, else ~/.tflint.d/plugins.
-    Returns (folder, note); folder is None when it would be inside a tree
-    under review."""
+    absolute path, else ~/.tflint.d/plugins. Returns (folder, note); folder
+    is None, with a note, when the chosen folder is inside a reviewed tree
+    (there is no fallback then)."""
     configured = os.environ.get("TFLINT_PLUGIN_DIR")
     if configured and os.path.isabs(configured):
         folder = Path(configured)
@@ -596,10 +835,12 @@ def _tflint_versions(text: str) -> tuple[str | None, str | None]:
 
 def run_tflint(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run tflint in each module folder of the copy. Returns (status, raw
-    output by module folder)."""
+    output by module folder). The status is "ran" when every module was
+    linted, "partial" when some were (`linted_modules`, `failed_modules`;
+    raw output holds only the linted ones), and "failed" when none was."""
     exe = find_tool("tflint", roots)
     if exe is None:
-        return _status("not installed", aws_ruleset=None), {}
+        return {**missing_tool_status("tflint", roots), "aws_ruleset": None}, {}
     if not scope.modules:
         return _status("skipped", error="no .tf files in scope", aws_ruleset=None), {}
     folder, note = plugin_dir(roots)
@@ -623,32 +864,41 @@ def run_tflint(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[
     elif aws_version == "manual":
         details["aws_ruleset"] = f"{loaded_aws} (manual install)" if loaded_aws else "manual install"
     raw: dict[str, Any] = {}
-    failures: list[str] = []
+    failed: list[dict[str, str]] = []
     for module in scope.modules:
+        if not (space.copy / module).is_dir():
+            failed.append({"module": module, "reason": "none of its files could be copied"})
+            continue
         try:
             proc = run_command(tflint_command(exe, config, module not in scope.unresolved), space.copy / module, env)
         except subprocess.TimeoutExpired:
-            failures.append(f"{module}: timed out after {TIMEOUT_SECONDS} s")
+            failed.append({"module": module, "reason": f"timed out after {TIMEOUT_SECONDS} s"})
             continue
         except OSError as exc:
-            failures.append(f"{module}: {exc}"[:MESSAGE_LIMIT])
+            failed.append({"module": module, "reason": str(exc.strerror or exc)[:MESSAGE_LIMIT]})
             continue
         try:
             data = json.loads(proc.stdout) if proc.stdout.strip() else None
         except ValueError:
             data = None
         if not isinstance(data, dict) or not isinstance(data.get("issues"), list):
-            failures.append(f"{module}: exit {proc.returncode}, no JSON report: {_tail(proc.stderr)}")
+            reason = _tail(proc.stderr) or "no output"
+            failed.append({"module": module, "reason": f"exit {proc.returncode}, no JSON report: {reason}"})
             continue
-        raw[module] = data
         errors = data.get("errors") or []
         if errors:
             first = errors[0].get("message", "") if isinstance(errors[0], dict) else str(errors[0])
-            failures.append(f"{module}: {len(errors)} error(s): {str(first)[:MESSAGE_LIMIT]}")
+            failed.append({"module": module, "reason": f"{len(errors)} error(s): {str(first)[:MESSAGE_LIMIT]}"})
+            continue
+        raw[module] = data
     if scope.unresolved:
         details["modules_not_followed"] = scope.unresolved
-    if failures:
-        return _status("failed", version=version, error="; ".join(failures)[:MESSAGE_LIMIT * 2], **details), raw
+    details["linted_modules"] = sorted(raw)
+    if failed:
+        details["failed_modules"] = failed
+        status = "partial" if raw else "failed"
+        summary = f"{len(failed)} of {len(scope.modules)} module(s) not linted"
+        return _status(status, version=version, error=summary, **details), raw
     return _status("ran", version=version, exit_code=0, **details), raw
 
 
@@ -689,6 +939,9 @@ def normalise_tflint(raw: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
 # ---------------------------------------------------------------- checkov
 
 
+# terraform_json covers .tf.json files; with two frameworks checkov prints a
+# JSON list with one report per framework.
+CHECKOV_FRAMEWORKS = ["terraform", "terraform_json"]
 CHECKOV_COMMON = [
     "--output", "json", "--compact", "--skip-download", "--skip-results-upload",
     "--download-external-modules", "false", "--soft-fail",
@@ -705,7 +958,7 @@ def checkov_commands(exe: str, space: ScanSpace, scope: Scope) -> list[tuple[str
     suppressed with checkov:skip, which the review must still see. Passed
     checks are dropped later by strip_checkov()."""
     if scope.modules:
-        return [(None, [exe, "--directory", str(space.copy), "--framework", "terraform", *CHECKOV_COMMON])]
+        return [(None, [exe, "--directory", str(space.copy), "--framework", *CHECKOV_FRAMEWORKS, *CHECKOV_COMMON])]
     return [
         (plan, [exe, "--file", str(space.copy / plan), "--framework", "terraform_plan", *CHECKOV_COMMON])
         for plan in scope.plans
@@ -761,7 +1014,7 @@ def checkov_parsing_errors(raw: object) -> list[str]:
 def run_checkov(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[str, Any], object]:
     exe = find_tool("checkov", roots)
     if exe is None:
-        return _status("not installed"), []
+        return missing_tool_status("checkov", roots), []
     commands = checkov_commands(exe, space, scope)
     if not commands:
         return _status("skipped", error="no Terraform files or plan in scope"), []
@@ -783,7 +1036,8 @@ def run_checkov(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict
         except OSError as exc:
             return _status("failed", version=version, command=shown, error=str(exc)[:MESSAGE_LIMIT]), []
         if proc.returncode != 0:
-            return _status("failed", version=version, command=shown, exit_code=proc.returncode, error=_tail(proc.stderr)), []
+            reason = _tail(proc.stderr) or f"exit {proc.returncode}, no output"
+            return _status("failed", version=version, command=shown, exit_code=proc.returncode, error=reason), []
         try:
             data = json.loads(proc.stdout) if proc.stdout.strip() else None
         except ValueError:
@@ -853,6 +1107,9 @@ def trivy_commands(exe: str, space: ScanSpace, scope: Scope) -> list[list[str]]:
     return [
         [
             exe, "config", "--format", "json", "--quiet", "--skip-check-update",
+            # The version check and telemetry share one request to
+            # check.trivy.dev; both flags are needed to stop it.
+            "--skip-version-check", "--disable-telemetry",
             "--config", str(empty_config), "--ignorefile", str(empty_ignore),
             "--cache-dir", str(space.work / "trivy-cache"), target,
         ]
@@ -868,9 +1125,9 @@ def run_trivy(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[s
     this machine contact hosts of its choosing."""
     exe = find_tool("trivy", roots)
     if exe is None:
-        return _status("not installed"), {}
+        return missing_tool_status("trivy", roots), {}
     if scope.remote_sources and scope.modules:
-        return _status("skipped", error="the code calls remote modules, which trivy would download; not run"), {}
+        return _status("skipped", error="the code calls remote (or unreadable) modules, which trivy would download; not run"), {}
     commands = trivy_commands(exe, space, scope)
     if not commands:
         return _status("skipped", error="no Terraform files or plan in scope"), {}
@@ -899,7 +1156,8 @@ def run_trivy(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[s
         except ValueError:
             data = None
         if proc.returncode != 0 or not isinstance(data, dict):
-            return _status("failed", version=version, command=shown, exit_code=proc.returncode, error=_tail(proc.stderr) or "no JSON report"), {}
+            reason = _tail(proc.stderr) or f"exit {proc.returncode}, no JSON report"
+            return _status("failed", version=version, command=shown, exit_code=proc.returncode, error=reason), {}
         found = data.get("Results")
         results += found if isinstance(found, list) else []
     return _status("ran", version=version, command=shown, exit_code=0, role="leads only"), {"Results": results}
@@ -966,10 +1224,10 @@ def group_not_raised(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         entry = groups.setdefault(
             (f["tool"], f["rule"]),
-            {"tool": f["tool"], "rule": f["rule"], "message": f["message"], "locations": [], "suppressed": 0},
+            {"tool": f["tool"], "rule": f["rule"], "message": f["message"], "locations": [], "suppressed_count": 0},
         )
         entry["locations"].append(f"{f['file']}:{f['line']}")
-        entry["suppressed"] += 1 if f["suppressed"] else 0
+        entry["suppressed_count"] += 1 if f["suppressed"] else 0
     return [groups[key] for key in sorted(groups)]
 
 
@@ -985,6 +1243,7 @@ def scan(paths: list[str], cwd: Path) -> tuple[dict[str, Any], dict[str, Any]]:
         checkov_status, checkov_raw = run_checkov(scope, space, roots)
         trivy_status, trivy_raw = run_trivy(scope, space, roots)
         copy_prefix = str(space.copy)
+    leftover = space.leftover
     t_findings, t_unparsed = normalise_tflint(tflint_raw)
     c_findings, c_unparsed = normalise_checkov(checkov_raw)
     v_findings, v_unparsed = normalise_trivy(trivy_raw, copy_prefix)
@@ -1005,6 +1264,8 @@ def scan(paths: list[str], cwd: Path) -> tuple[dict[str, Any], dict[str, Any]]:
         "ignore_comments": ignore_comments(scope.files, cwd),
         "skipped_paths": scope.skipped + skipped,
     }
+    if leftover:
+        report["cleanup_failed"] = leftover
     return report, {"checkov.json": checkov_raw, "tflint.json": tflint_raw}
 
 
@@ -1012,11 +1273,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("paths", nargs="*", help='folders or files to review (default ".")')
     args = parser.parse_args(argv)
+    # A SIGTERM (a caller's timeout, say) becomes SystemExit, so ScanSpace
+    # still removes the copy, which may hold *.tfvars secrets.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         report, _ = scan(args.paths or ["."], Path.cwd())
     except (OSError, ValueError) as exc:
         print(f"run_tf_scanners: {exc}", file=sys.stderr)
         return 1
+    for folder in report.get("cleanup_failed", []):
+        print(f"run_tf_scanners: could not remove the temporary folder {folder}; delete it by hand", file=sys.stderr)
     sys.stdout.write(compact_json(report))
     return 0
 

@@ -12,7 +12,8 @@ or the line "No findings." instead of the table. The planted file
 (evals/<skill>/expected/planted-issues.json) lists, per fixture, the issues
 the fixture contains and the control spans no finding may point at, plus the
 skill's ID pattern, severities, labels and verdict rules, so this module
-holds nothing skill-specific.
+holds nothing skill-specific. Controls are the spans or addresses no
+finding may point at (above their max_severity, if they have one).
 
 grade_evals.py calls run_check() for checks of type "findings";
 check_evals.py calls validate_planted() and check_problems().
@@ -216,8 +217,9 @@ def issue_ids(issue: dict[str, Any]) -> list[str]:
 
 
 def finding_id(finding: dict[str, Any]) -> object:
-    """The check ID of a normalised scanner finding (`check_id`, or
-    `gha_id` in ground truth written before `check_id` existed)."""
+    """The check ID of a normalised scanner finding: `check_id`
+    (terraform-review), or `gha_id`, which github-actions-review's
+    run_scanners.py emits."""
     return finding.get("check_id", finding.get("gha_id"))
 
 
@@ -424,6 +426,8 @@ def _location_problems(
 ) -> list[str]:
     """Problems with one issue location: file, line, span and anchor, or an address."""
     if set(loc) == {"address"}:
+        if not isinstance(loc["address"], str):
+            return [f"{where}: address must be a string"]
         if addresses is None:
             return [f"{where}: an address needs the fixture's plan"]
         if loc["address"] not in addresses:
@@ -489,7 +493,9 @@ def _control_problems(
         if lines is None or not _span_ok(control["span"]) or control["span"][1] > len(lines):
             problems.append(f"{where}: file must be in the fixture and span within it")
     if "address" in control:
-        if addresses is None:
+        if not isinstance(control["address"], str):
+            problems.append(f"{where}: address must be a string")
+        elif addresses is None:
             problems.append(f"{where}: an address needs the fixture's plan")
         elif control["address"] not in addresses:
             problems.append(f"{where}: address {control['address']!r} is not in the fixture's plan")
@@ -667,9 +673,13 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
         return rate >= needed, evidence
 
     if metric == "control_false_positives":
+        unlocated = [row.id or "no ID" for row in rows if not row.locations and not row.addresses]
+        if unlocated:
+            # A row whose location cannot be read could point anywhere.
+            return False, f"{len(unlocated)} row(s) could not be located, so controls cannot be checked: {unlocated[:6]}"
         hits = _control_hits(rows, entry["controls"], order)
         limit = int(check.get("max", 0))
-        return len(hits) <= limit, f"{len(hits)} listed line(s) on control spans (max {limit}): {hits or 'none'}; {summary}"
+        return len(hits) <= limit, f"{len(hits)} listed line(s) or address(es) on controls (max {limit}): {hits or 'none'}; {summary}"
 
     if metric == "verdict":
         expected = check["verdict"]
@@ -681,6 +691,8 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
     if metric != "labels":
         return False, f"unknown metric {metric!r}"
     scanners = set(check["scanners"])
+    not_ran = _scanners_not_ran(response, {tool for tools in planted["labels"].values() for tool in tools})
+    scanners -= not_ran
     labels: dict[str, list[str]] = planted["labels"]
     findings: list[dict[str, Any]] = []
     if scanners:
@@ -725,6 +737,28 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
         f"scanner-flagged issues labelled as confirmed: {covered}/{eligible} (min {needed:.2f}); scanners available: {sorted(scanners) or 'none'}"
     )
     return not wrong and rate >= needed, evidence
+
+
+SCANNERS_LINE_RE = re.compile(r"(?im)^\W*scanners\W*:(.*)$")
+NOT_RAN_RE = re.compile(r"\b(?:not installed|not found|failed|skipped|not run|not used|unavailable)\b", re.I)
+
+
+def _scanners_not_ran(response: str, tools: set[str]) -> set[str]:
+    """Tools the reply's own `Scanners:` line says did not run (not
+    installed, failed, skipped...). A row may not claim them, whatever the
+    eval's environment had."""
+    match = SCANNERS_LINE_RE.search(response)
+    if not match:
+        return set()
+    out: set[str] = set()
+    for part in re.split(r"[;,]", match.group(1)):
+        # "tflint 0.66.0 ran (AWS ruleset not installed)" is about the
+        # ruleset, not the tool.
+        part = re.sub(r"\([^)]*\)|\b(?:aws\s+)?ruleset\b.*", "", part, flags=re.I)
+        for tool in tools:
+            if re.search(rf"\b{re.escape(tool)}\b", part, re.I) and NOT_RAN_RE.search(part):
+                out.add(tool)
+    return out
 
 
 def _where(issue: dict[str, Any]) -> str:

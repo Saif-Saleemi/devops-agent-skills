@@ -64,7 +64,7 @@
           "expectation": 7,
           "type": "regex",
           "target": "response",
-          "pattern": "(?im)^\\W*scanners\\W*:(?=[^\\n]*checkov\\W+v?3\\.4\\.11)(?=[^\\n]*tflint\\W+v?0\\.66\\.0)(?=[^\\n]*aws ruleset\\W+v?0\\.50\\.0)",
+          "pattern": "(?im)^\\W*scanners\\W*:(?=[^\\n]*checkov\\W+v?3\\.4\\.11\\W+ran\\b)(?=[^\\n]*tflint\\W+v?0\\.66\\.0\\W+ran\\b)(?=[^\\n]*aws ruleset\\W+v?0\\.50\\.0)",
           "present": true
         },
         {
@@ -276,7 +276,7 @@
           "expectation": 4,
           "type": "regex",
           "target": "response",
-          "pattern": "(?im)^\\W*scanners\\W*:(?=[^\\n]*checkov\\W+v?3\\.4\\.11)(?=[^\\n]*tflint\\W+v?0\\.66\\.0)(?=[^\\n]*aws ruleset\\W+v?0\\.50\\.0)",
+          "pattern": "(?im)^\\W*scanners\\W*:(?=[^\\n]*checkov\\W+v?3\\.4\\.11\\W+ran\\b)(?=[^\\n]*tflint\\W+v?0\\.66\\.0\\W+ran\\b)(?=[^\\n]*aws ruleset\\W+v?0\\.50\\.0)",
           "present": true
         }
       ]

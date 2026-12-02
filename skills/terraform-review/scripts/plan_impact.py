@@ -10,9 +10,10 @@ reads), the same counts the way `terraform plan` sums them (a replace is
 one add and one destroy), and one entry per change that is not a no-op,
 with the address, the actions, Terraform's action_reason, the attribute
 paths that forced a replacement, and whether the resource type holds data
-(STATEFUL_TYPES). Deleting a deposed object (left over from a failed
-create-before-destroy) is marked and is not a stateful impact: the live
-object stays.
+(STATEFUL_TYPES). Plain no-ops are left out; imports and moves are kept,
+and an entry that is not an object is listed by its index. Deleting a
+deposed object (left over from a failed create-before-destroy) is marked
+and is not a stateful impact: the live object stays.
 
 It never prints an attribute value: plan files hold every value in plain
 text, secrets included, so only addresses, types, action names, reasons,
@@ -103,7 +104,7 @@ ACTIONS: dict[tuple[str, ...], str] = {
     ("read",): "read",
     ("no-op",): "no-op",
 }
-COUNT_KEYS = ("create", "update", "replace", "delete", "forget", "read", "no-op", "other")
+COUNT_KEYS = (*dict.fromkeys(ACTIONS.values()), "other")
 
 
 class PlanError(ValueError):
@@ -139,9 +140,11 @@ def summarise(plan: object) -> dict[str, Any]:
         raise PlanError("resource_changes is not a list")
     counts: dict[str, int] = {key: 0 for key in COUNT_KEYS}
     entries: list[dict[str, Any]] = []
-    for rc in changes:
+    for index, rc in enumerate(changes):
         if not isinstance(rc, dict):
             counts["other"] += 1
+            entries.append({"index": index, "address": None, "action": "other", "stateful": False,
+                            "note": "not a resource change object"})
             continue
         change: dict[str, Any] = rc["change"] if isinstance(rc.get("change"), dict) else {}
         raw_actions = change.get("actions")
@@ -181,16 +184,22 @@ def summarise(plan: object) -> dict[str, Any]:
         "deferred_changes": len(deferred) if isinstance(deferred, list) else 0,
         "counts": counts,
         # The same counts summed as `terraform plan` prints them: a replace
-        # is one add and one destroy. Derived from `counts`, so it helps
-        # match the plan output, not check it.
+        # is one add and one destroy (import is counted from the listed
+        # changes). Derived, so it helps match the plan output, not check it.
         "terraform_summary": {
             "add": counts["create"] + counts["replace"],
             "change": counts["update"],
             "destroy": counts["delete"] + counts["replace"],
-            "import": sum(1 for e in entries if e["importing"]),
+            "import": sum(1 for e in entries if e.get("importing")),
         },
+        # Fail closed: an unknown action list that deletes a stateful object
+        # counts as an impact too.
         "stateful_impacts": [
-            e["address"] for e in entries if e["stateful"] and e["action"] in ("replace", "delete") and not e["deposed"]
+            e["address"]
+            for e in entries
+            if e["stateful"]
+            and not e.get("deposed")
+            and (e["action"] in ("replace", "delete") or (e["action"] == "other" and "delete" in e.get("actions", [])))
         ],
         "changes": entries,
     }
@@ -202,12 +211,24 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: plan_impact.py PLAN.json  (the output of `terraform show -json PLANFILE`)", file=sys.stderr)
         return 1
     try:
-        text = Path(args[0]).read_text(encoding="utf-8")
-        summary = summarise(json.loads(text))
+        raw = Path(args[0]).read_bytes()
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            raise PlanError(
+                "the file is UTF-16 (Windows PowerShell 5.1 writes this); save it as UTF-8, "
+                "for example: terraform show -json tfplan | Out-File -Encoding utf8 tfplan.json"
+            )
+        summary = summarise(json.loads(raw.decode("utf-8-sig")))
     except (OSError, ValueError) as exc:
-        # json.JSONDecodeError and PlanError are ValueErrors. The message
-        # names the problem, never the file's content.
-        reason = exc.strerror if isinstance(exc, OSError) else exc.msg if isinstance(exc, json.JSONDecodeError) else str(exc)
+        # json.JSONDecodeError, UnicodeDecodeError and PlanError are
+        # ValueErrors. The message names the problem, never the content.
+        if isinstance(exc, OSError):
+            reason = str(exc.strerror or exc)
+        elif isinstance(exc, json.JSONDecodeError):
+            reason = f"not valid JSON ({exc.msg}, line {exc.lineno}, column {exc.colno}); the file may be cut short"
+        elif isinstance(exc, UnicodeDecodeError):
+            reason = "not UTF-8 text; save the plan JSON as UTF-8"
+        else:
+            reason = str(exc)
         print(f"plan_impact: {args[0]}: {reason}", file=sys.stderr)
         return 1
     json.dump(summary, sys.stdout, indent=2)

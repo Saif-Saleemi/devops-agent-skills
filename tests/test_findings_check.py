@@ -651,5 +651,60 @@ class GenericLocationTest(FindingsTestCase):
         self.assertIn("reported no X-SEC-002 there", evidence)
 
 
+class GradingSafetyTest(FindingsTestCase):
+    def test_an_unlocatable_row_fails_the_control_check(self) -> None:
+        text = table("| X-SEC-001 | high | the deploy job | x | found by reading |")
+        ok, evidence = self.run_metric(text, metric="control_false_positives", max=0)
+        self.assertFalse(ok)
+        self.assertIn("could not be located", evidence)
+
+    def test_labels_follow_the_reply_scanners_line(self) -> None:
+        row = "| X-SEC-001 | high | `ci.yml:7` | x | confirmed by scan |"
+        ran = "Scanners: scan 1.0 ran\n\n" + table(row)
+        not_ran = "Scanners: scan not installed\n\n" + table(row)
+        self.assertTrue(self.run_metric(ran, metric="labels", scanners=["scan"], min=0.0)[0])
+        ok, evidence = self.run_metric(not_ran, metric="labels", scanners=["scan"], min=0.0)
+        self.assertFalse(ok, evidence)
+
+    def test_scanners_line_parser(self) -> None:
+        tools = {"checkov", "tflint"}
+        for line, expected in (
+            ("Scanners: checkov 3.4.11 ran; tflint 0.66.0 ran with AWS ruleset 0.50.0", set()),
+            ("Scanners: checkov 3.4.11 ran; tflint 0.66.0 ran (AWS ruleset not installed)", set()),
+            ("Scanners: checkov 3.4.11 ran; tflint 0.66.0 ran, AWS ruleset not installed", set()),
+            ("Scanners: checkov not installed; tflint failed: no JSON report", {"checkov", "tflint"}),
+            ("No scanners line here", set()),
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(findings_check._scanners_not_ran(line, tools), expected)
+
+
+class AddressValidationTest(FindingsTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        support.write(self.root / PLAN_FIXTURE / "main.tf", MAIN_TF)
+        support.write_json(self.root / PLAN_FIXTURE / "tfplan.json", PLAN_JSON)
+
+    def doc(self) -> dict[str, Any]:
+        doc = planted_document()
+        doc["fixtures"][PLAN_FIXTURE] = plan_entry()
+        return doc
+
+    def test_a_control_address_must_be_in_the_plan(self) -> None:
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["controls"][0]["address"] = "aws_launch_template.missing"
+        problems = findings_check.validate_planted(doc, self.root)
+        self.assertTrue(any("is not in the fixture's plan" in p for p in problems), problems)
+
+    def test_a_non_string_address_is_a_problem_not_a_crash(self) -> None:
+        for where in ("issue", "control"):
+            with self.subTest(where=where):
+                doc = self.doc()
+                target = doc["fixtures"][PLAN_FIXTURE]["issues" if where == "issue" else "controls"][0]
+                target["address"] = ["aws_db_instance.orders"]
+                problems = findings_check.validate_planted(doc, self.root)
+                self.assertTrue(any("address must be a string" in p for p in problems), problems)
+
+
 if __name__ == "__main__":
     unittest.main()

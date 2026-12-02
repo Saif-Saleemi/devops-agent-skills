@@ -63,12 +63,14 @@ It prints counts, the add/change/destroy numbers `terraform plan` shows,
 and each change with its `action_reason` and the attributes that forced a
 replacement. It never prints values, so use it rather than reading the
 plan file in full. Every `stateful_impacts` entry is a TFR-PLAN-001 or
-TFR-PLAN-002 finding, critical.
+TFR-PLAN-002 finding, critical. If it refuses the file (state, not a
+plan; UTF-16; cut short), give its reason, ask for a fresh
+`terraform show -json` file, and review the code alone meanwhile.
 
 ## Step 3: Run the scanners, if they are there
 
 From the repository root, run once, with the scope as arguments (`.` by
-default, plus the plan file for a plan-only review):
+default; for a plan-only review, the plan file instead):
 
 ```bash
 python3 <path to this skill>/scripts/run_tf_scanners.py .
@@ -82,7 +84,8 @@ ignored config files, suppression comments and skipped paths. If python3 is
 missing or the script fails, say so and review by reading alone. Never
 run a scanner yourself in another form.
 [references/scanner-mapping.md](references/scanner-mapping.md) explains
-the commands, the roles and the label rules.
+the commands, the statuses, the roles, the label rules and what goes on
+the `Not checked:` line.
 
 ## Step 4: Read every file against the checks
 

@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from . import support  # sets up the import path for the scripts
 import make_plan_fixture
@@ -61,7 +62,8 @@ class SummariseTest(unittest.TestCase):
         self.assertEqual(by["aws_db_instance.c"]["replace_paths"], ["storage_encrypted", "ebs_block_device.0.size"])
         self.assertEqual(by["aws_s3_bucket.e"]["before_flags"], {"force_destroy": True})
         self.assertFalse(by["aws_launch_template.d"]["stateful"])
-        # A forget keeps the repository running, so it is not a stateful impact.
+        # aws_ecr_repository is a stateful type, but a forget leaves it
+        # running, so it is not in stateful_impacts (asserted above).
         self.assertTrue(by["aws_ecr_repository.f"]["stateful"])
         self.assertEqual(by["aws_ecr_repository.f"]["action"], "forget")
         self.assertEqual(by["aws_iam_role.i"]["action"], "other")
@@ -121,6 +123,41 @@ class SummariseTest(unittest.TestCase):
                 with self.assertRaises(plan_impact.PlanError) as ctx:
                     plan_impact.summarise(doc)
                 self.assertIn(message, str(ctx.exception))
+
+    def test_malformed_entries_are_listed_and_unknown_stateful_deletes_count(self) -> None:
+        doc = plan(
+            rc("aws_db_instance.orders", ["delete", "forget"]),
+            rc("aws_s3_bucket.logs", ["delete"], mode="data"),
+        )
+        doc["resource_changes"].insert(0, "not an object")
+        out = plan_impact.summarise(doc)
+        self.assertEqual(out["counts"]["other"], 2)
+        self.assertEqual(out["changes"][0], {"index": 0, "address": None, "action": "other", "stateful": False,
+                                             "note": "not a resource change object"})
+        # An unknown action list that deletes a stateful resource fails closed.
+        self.assertEqual(out["stateful_impacts"], ["aws_db_instance.orders"])
+        # A data source of a stateful type holds nothing.
+        self.assertFalse(out["changes"][2]["stateful"])
+
+    def test_main_explains_encoding_and_truncation(self) -> None:
+        doc = json.dumps(plan(rc("aws_s3_bucket.logs", ["create"])))
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, data, expected in (
+                ("utf16.json", doc.encode("utf-16"), "UTF-16"),
+                ("cut.json", doc[:60].encode(), "line 1, column"),
+                ("latin1.json", b'{"format_version": "1.2", "x": "\xe9"}', "not UTF-8"),
+            ):
+                with self.subTest(name=name):
+                    path = Path(tmp) / name
+                    path.write_bytes(data)
+                    with contextlib.redirect_stderr(io.StringIO()) as err:
+                        self.assertEqual(plan_impact.main([str(path)]), 1)
+                    self.assertIn(expected, err.getvalue())
+            bom = Path(tmp) / "bom.json"
+            bom.write_bytes(b"\xef\xbb\xbf" + doc.encode())
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(plan_impact.main([str(bom)]), 0)
+            self.assertEqual(json.loads(out.getvalue())["counts"]["create"], 1)
 
     def test_main_errors_never_echo_the_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -184,13 +221,9 @@ class MakePlanFixtureTest(unittest.TestCase):
         }
         schema = {"provider_schemas": {"x": {"resource_schemas": {"aws_security_group": {"version": 1}}}}}
         fills = {"aws_security_group.app": {"id": "sg-1", "arn": "arn:x", "owner_id": "123456789012"}}
-        original = make_plan_fixture.FILLS
-        make_plan_fixture.FILLS = fills
-        try:
+        with mock.patch.object(make_plan_fixture, "FILLS", fills):
             state = make_plan_fixture.build_state(doc, schema)
-        finally:
-            make_plan_fixture.FILLS = original
-        self.assertEqual(len(state["resources"]), 1)  # data sources are not state
+        self.assertEqual(len(state["resources"]), 1)  # data sources are left out; the plan reads them again
         instance = state["resources"][0]["instances"][0]
         self.assertEqual(instance["schema_version"], 1)
         self.assertEqual(instance["attributes"]["id"], "sg-1")

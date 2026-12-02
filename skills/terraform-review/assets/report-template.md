@@ -20,9 +20,9 @@ whole block out when no plan was given.)
 
 **Verdict: {Block | Fix first | OK}** (rule {1-4}: {one-line reason})
 
-Scanners: {checkov VERSION ran | checkov not installed | checkov failed: REASON}; {tflint VERSION ran with AWS ruleset VERSION | tflint VERSION ran, AWS ruleset not installed | tflint not installed | tflint failed: REASON}{; trivy VERSION ran (leads only)}
+Scanners: {checkov VERSION ran | checkov not installed | checkov skipped: REASON | checkov failed: REASON}; {tflint VERSION ran with AWS ruleset VERSION | tflint VERSION ran, AWS ruleset not installed | tflint VERSION partial: N of M modules linted | tflint not installed | tflint skipped: REASON | tflint failed: REASON}{; trivy VERSION ran (leads only) | ; trivy skipped: REASON | ; trivy not installed}
 Reviewed: {each root module or file, and the plan}
-Not checked: {anything not reviewed or assumed, such as "environment assumed production", remote modules, skipped paths; or "nothing"}
+Not checked: {anything not reviewed or assumed, such as "environment assumed production", remote modules, skipped paths, files checkov could not parse, modules tflint did not lint or follow; or "nothing"}
 Not honoured: {scanner config files and suppression comments, with file:line; or "none"}
 
 | ID | Severity | Location | Finding | Source |

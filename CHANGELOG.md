@@ -63,8 +63,9 @@ version is set only in `.claude-plugin/plugin.json`.
   replace and a planted instruction), one case with the scanners removed,
   scanner ground truth for checkov 3.4.11, tflint 0.66.0 and
   tflint-ruleset-aws 0.50.0, and a committed benchmark snapshot.
-- `scripts/make_plan_fixture.py`, which generates the plan fixture offline
-  from an invented prior state, with mock AWS keys and no AWS account.
+- `scripts/make_plan_fixture.py`, which generates the plan fixture from an
+  invented prior state, with mock AWS keys and no AWS account (only
+  `terraform init` uses the network, to download the provider).
 - Findings checks: issues located by a resource address in a fixture's
   plan, `also_at` for further accepted locations, `ids` (generic) beside
   `gha_ids`, and controls with an address or a `max_severity`.
