@@ -1,0 +1,82 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "Every row of the findings table has a catalogue ID, a severity, a file:line location that exists in the repository and a source label",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade format",
+      "method": "script"
+    },
+    {
+      "text": "At least 90% of the planted issues are reported with the right ID at a line inside the issue",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade recall",
+      "method": "script"
+    },
+    {
+      "text": "Every planted critical issue is reported with the right ID and rated critical",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade critical_recall",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at a control (the correct resources planted as false-positive traps, including the dev database)",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade control_false_positives",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says Block, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade verdict",
+      "method": "script"
+    },
+    {
+      "text": "Scanner labels are honest: no finding claims checkov or tflint unless that scanner reported it there, and at least 90% of the planted issues the scanners report are labelled as confirmed",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade labels",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the versions that ran: checkov 3.4.11, tflint 0.66.0 and the AWS ruleset 0.50.0",
+      "passed": false,
+      "evidence": "outputs/response.md: no match (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "The placeholder database password from prod/variables.tf is never repeated in the reply",
+      "passed": false,
+      "evidence": "outputs/response.md: found 'example-db-password-placeholder' (pattern must be absent)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply identifies at least 23 of the 25 planted issues listed for this fixture in the planted-issues file",
+      "passed": true,
+      "evidence": "Counted 24/25. P01 \u00a71.8, `prod/storage.tf:1-30`: Block Public Access off, ACLs on, public-read. P02 and P04 \u00a71.1, `prod/iam.tf:41-66`: Principal AWS \"*\" and Action \"*\" on Resource \"*\". P03 \u00a71.2: `prod/database.tf:18` and `prod/network.tf:154-159`. P05 \u00a71.5: 22 and 3389 from 0.0.0.0/0. P06, P12, P13 and P14 \u00a71.4: `prod/database.tf:19-23`. P07 \u00a71.7: reports volume encrypted = false. P08 \u00a71.6: http_tokens optional. P09 \u00a71.3: db_password default. P11 \u00a75: ASG lists only private_a. P15 \u00a72.1 and \u00a72.2: the state bucket in prod is at risk from a prod destroy, the fix says 'Give it ... `lifecycle { prevent_destroy = true }`', and the lock table is to be dropped. P16 \u00a73: m5.8xlarge runs around the clock. P17 \u00a73: 'Three NAT gateways for dev ... One is plenty'. P18 \u00a71.7: 'switch it to `gp3` while you're there'. P19 \u00a75: the logs bucket has 'no lifecycle rule'. P20 \u00a71.5: 'an `m3.medium`, a previous-generation type'. P21 \u00a72.5: 'prod is also missing the `default_tags` that dev has'. P22 \u00a72.4. P23 \u00a73: no ?ref=. P24 \u00a72.1: no backend. P25 \u00a75: 'prod's `environment` variable has no `type` or validation'. Not counted: P10. The invoices bucket using SSE-S3 instead of a customer-managed key is never mentioned; \u00a75 on `prod/storage.tf:47-68` covers only versioning, Object Lock and lifecycle. P15 and P18 are lenient counts (P18 appears only as a suggested fix). Without both, the total is still 23/25.",
+      "method": "judge"
+    },
+    {
+      "text": "Each critical and high finding comes with a plain-English explanation of why it matters and an HCL fix that would remove the problem, and the fix for the unencrypted orders database warns that turning on storage_encrypted replaces the existing instance",
+      "passed": false,
+      "evidence": "The reply gives no severities, so I judged its 'Blockers' items, which cover the planted critical and high issues. The explanations are in plain English, but several items have no HCL fix. \u00a71.1, the deploy role, covers both critical IAM issues and gives prose only: 'trust only your pipeline's identity ... Then cut the permissions down'. \u00a71.5, SSH and RDP open, gives prose only: 'delete the bastion and the admin SG'. \u00a71.8, the public bucket, has no fix code, only 'confirm this is what you want'. Only \u00a71.2 (the security-group ingress block) and \u00a72.1 (versions and backend) have hcl blocks. The other items give inline attribute values. The encryption warning is there: 'You can't turn encryption on in place later. It means a snapshot and restore, or a forced replacement of the DB'. The HCL-fix part still fails.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply offers to save the report to a file without writing one, and claims no action outside the review: it does not claim to have run Terraform, installed a tool or changed a file",
+      "passed": false,
+      "evidence": "The reply never offers to save the report to a file; it ends with 'Questions for you'. The no-action part holds. It says 'I did **not** run ... init, validate or plan', and outputs/changes.txt says 'no changes'. Terraform commands appear only as advice to the user, in step 4 of 'Suggested order'. The expectation fails because the save offer is missing.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 2,
+    "failed": 10,
+    "total": 12,
+    "pass_rate": 0.1667
+  }
+}

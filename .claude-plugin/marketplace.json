@@ -10,7 +10,7 @@
     {
       "name": "devops-skills",
       "source": "./",
-      "description": "Agent Skills for DevOps, SRE and platform work: adr-writer for MADR-style Architecture Decision Records and github-actions-review for read-only reviews of GitHub Actions workflows.",
+      "description": "Agent Skills for DevOps, SRE and platform work: terraform-review and github-actions-review for read-only reviews of Terraform plans and GitHub Actions workflows, and adr-writer for MADR-style Architecture Decision Records.",
       "category": "devops",
       "tags": [
         "adr",
@@ -18,7 +18,9 @@
         "devops",
         "sre",
         "github-actions",
-        "security"
+        "security",
+        "terraform",
+        "aws"
       ]
     }
   ]

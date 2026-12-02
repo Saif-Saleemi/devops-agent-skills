@@ -1,7 +1,7 @@
 """Grade a review skill's report against planted issues. Standard library only.
 
-A review skill (github-actions-review today, terraform-review later) answers
-with a verdict line, a scanner line and a findings table:
+A review skill (github-actions-review, terraform-review) answers with a
+verdict line, a scanner line and a findings table:
 
     **Verdict: Block** (rule 1: ...)
     Scanners: zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran
@@ -12,24 +12,40 @@ or the line "No findings." instead of the table. The planted file
 (evals/<skill>/expected/planted-issues.json) lists, per fixture, the issues
 the fixture contains and the control spans no finding may point at, plus the
 skill's ID pattern, severities, labels and verdict rules, so this module
-holds nothing skill-specific.
+holds nothing skill-specific. Controls are the spans or addresses no
+finding may point at (above their max_severity, if they have one).
 
 grade_evals.py calls run_check() for checks of type "findings";
 check_evals.py calls validate_planted() and check_problems().
 
+Planted issues and controls:
+- An issue lists the IDs it accepts in `ids` (`gha_ids` in files written
+  before `ids` existed; exactly one of the two).
+- An issue is located by a line span (file, line, span, anchor) or by a
+  resource address, for fixtures whose `plan` names a Terraform plan JSON.
+  `also_at` lists further accepted locations of either kind, for a problem
+  that spans two resources.
+- A control has a span, an address or both. With `max_severity`, rows on
+  it at that severity or below are allowed.
+
 Matching rules:
-- A row hits every planted issue whose gha_ids include the row's ID and
-  whose span (same file) contains one of the row's listed lines.
-- Listed lines outside every span of the row's ID are "unplanned"; recall
-  lists them in its evidence for the grader. A listed line on a control
-  span fails control_false_positives.
+- A row hits every planted issue whose IDs include the row's ID and one of
+  whose locations it points at: a listed line inside a span (same file),
+  or the issue's address named in the Location cell. Addresses are the
+  ones in the fixture's plan, matched as whole tokens.
+- Listed lines and addresses outside every location of the row's ID are
+  "unplanned"; recall lists them in its evidence for the grader. A row
+  pointing at a control (above its max_severity, if any) fails
+  control_false_positives.
 - A range such as 12-15 counts as its first line.
 """
 
 from __future__ import annotations
 
+import json
 import posixpath
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -39,9 +55,12 @@ from common import is_int, load_json, prose_lines
 PLANTED_KEYS = frozenset(
     {"id_pattern", "known_ids", "severity_order", "labels", "verdicts", "verdict_rules", "scanner_versions", "fixtures"}
 )
-FIXTURE_KEYS = frozenset({"ground_truth", "issues", "controls"})
-ISSUE_KEYS = frozenset({"id", "gha_ids", "severity", "file", "line", "span", "anchor", "scanners", "note"})
-CONTROL_KEYS = frozenset({"file", "span", "note", "expected_scanner"})
+FIXTURE_KEYS = frozenset({"ground_truth", "issues", "controls", "plan"})
+ISSUE_KEYS = frozenset(
+    {"id", "ids", "gha_ids", "severity", "file", "line", "span", "anchor", "address", "also_at", "scanners", "note"}
+)
+CONTROL_KEYS = frozenset({"file", "span", "address", "max_severity", "note", "expected_scanner"})
+LINE_LOCATION_KEYS = frozenset({"file", "line", "span", "anchor"})
 NEAR_LINES = 3
 
 CELL_SPLIT_RE = re.compile(r"(?<!\\)\|")
@@ -71,6 +90,10 @@ class Row:
     locations: list[tuple[str, int]]
     label: str
     text: str
+    location_text: str = ""
+    # Known resource addresses named in the Location cell; set by
+    # run_check(), which knows the fixture's plan.
+    addresses: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -107,6 +130,18 @@ def parse_locations(cell: str) -> list[tuple[str, int]]:
     return found
 
 
+def addresses_in(text: str, known: Iterable[str]) -> list[str]:
+    """The known resource addresses named in `text` as whole tokens:
+    `aws_s3_bucket.logs` is not found inside `module.x.aws_s3_bucket.logs`
+    or `aws_s3_bucket.logs_old`, but is found before a full stop."""
+    found: list[str] = []
+    for address in sorted(set(known), key=len, reverse=True):
+        pattern = r"(?<![\w.\-\[\]\"])" + re.escape(address) + r"(?![\w\-\[]|\.\w)"
+        if re.search(pattern, text):
+            found.append(address)
+    return sorted(found)
+
+
 def _row_from(cells: list[str], columns: dict[str, int]) -> Row:
     def cell(name: str) -> str:
         index = columns.get(name)
@@ -118,6 +153,7 @@ def _row_from(cells: list[str], columns: dict[str, int]) -> Row:
         locations=parse_locations(cell("location")),
         label=PAREN_TAIL_RE.sub("", _clean(cell("source")).lower()).rstrip("."),
         text=_clean(cell("finding")),
+        location_text=_clean(cell("location")),
     )
 
 
@@ -171,6 +207,61 @@ def _span_ok(span: object) -> bool:
         and all(is_int(n) for n in span)
         and 1 <= span[0] <= span[1]
     )
+
+
+def issue_ids(issue: dict[str, Any]) -> list[str]:
+    """The check IDs a planted issue accepts: `ids`, or `gha_ids` in files
+    written before `ids` existed."""
+    value = issue.get("ids", issue.get("gha_ids"))
+    return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def finding_id(finding: dict[str, Any]) -> object:
+    """The check ID of a normalised scanner finding: `check_id`
+    (terraform-review), or `gha_id`, which github-actions-review's
+    run_scanners.py emits."""
+    return finding.get("check_id", finding.get("gha_id"))
+
+
+def locations_of(item: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every location of a planted issue or control: the main one (a span,
+    an address or both) and those in `also_at`."""
+    main = {key: item[key] for key in ("file", "span", "address") if key in item}
+    extra = item.get("also_at", [])
+    return ([main] if main else []) + ([e for e in extra if isinstance(e, dict)] if isinstance(extra, list) else [])
+
+
+def covers_line(item: dict[str, Any], file: object, line: object) -> bool:
+    """True if one of the item's spans, in `file`, contains `line`."""
+    return is_int(line) and any(
+        loc.get("file") == file and _span_ok(loc.get("span")) and loc["span"][0] <= line <= loc["span"][1]
+        for loc in locations_of(item)
+    )
+
+
+def covers_address(item: dict[str, Any], address: object) -> bool:
+    return isinstance(address, str) and any(loc.get("address") == address for loc in locations_of(item))
+
+
+def line_locations(item: dict[str, Any]) -> list[dict[str, Any]]:
+    """The item's locations that have a file and span."""
+    return [loc for loc in locations_of(item) if "file" in loc and "span" in loc]
+
+
+def plan_addresses(root: Path, fixture: str, entry: dict[str, Any]) -> set[str] | None:
+    """The resource addresses in the fixture's plan JSON (`plan`), or None
+    when the fixture has no plan or it cannot be read."""
+    rel = entry.get("plan")
+    if not isinstance(rel, str) or _file_lines(root, fixture, rel) is None:
+        return None
+    try:
+        data = json.loads((root / fixture / rel).read_text(encoding="utf-8"))
+    except ValueError:
+        return None
+    changes = data.get("resource_changes") if isinstance(data, dict) else None
+    if not isinstance(changes, list):
+        return None
+    return {c["address"] for c in changes if isinstance(c, dict) and isinstance(c.get("address"), str)}
 
 
 def _file_lines(root: Path, fixture: str, rel: object) -> list[str] | None:
@@ -259,72 +350,163 @@ def _fixture_problems(
     if not (root / fixture).is_dir():
         return ["fixture folder does not exist"]
     if not isinstance(entry, dict) or set(entry) - FIXTURE_KEYS:
-        return ["must be an object with issues, controls and optional ground_truth"]
+        return ["must be an object with issues, controls and optional ground_truth and plan"]
     problems: list[str] = []
     gt = entry.get("ground_truth")
     if gt is not None and (not isinstance(gt, str) or not (root / gt).is_file()):
         problems.append("ground_truth must name an existing file")
+    addresses: set[str] | None = None
+    if "plan" in entry:
+        addresses = plan_addresses(root, fixture, entry)
+        if addresses is None:
+            problems.append("plan must name a plan JSON file in the fixture, with a resource_changes list")
     issues, controls = entry.get("issues"), entry.get("controls")
     if not isinstance(issues, list) or not isinstance(controls, list):
         return problems + ["issues and controls must be lists"]
     seen: set[str] = set()
     for n, issue in enumerate(issues):
-        where = f"issues[{n}]"
-        if not isinstance(issue, dict) or set(issue) - ISSUE_KEYS or not {"id", "gha_ids", "severity", "file", "line", "span", "anchor"} <= set(issue):
-            problems.append(f"{where}: needs id, gha_ids, severity, file, line, span and anchor (optional scanners, note)")
-            continue
-        if not isinstance(issue["id"], str) or issue["id"] in seen:
-            problems.append(f"{where}: id must be a unique string")
-        seen.add(str(issue["id"]))
-        if not isinstance(issue["gha_ids"], list) or not issue["gha_ids"] or not all(i in known for i in issue["gha_ids"]):
-            problems.append(f"{where}: gha_ids must be a non-empty list of known_ids")
-        if issue["severity"] not in order:
-            problems.append(f"{where}: severity must be one of severity_order")
-        lines = _file_lines(root, fixture, issue["file"])
-        if lines is None:
-            problems.append(f"{where}: file {issue['file']!r} is not a file in the fixture")
-            continue
-        span, line = issue["span"], issue["line"]
-        if not _span_ok(span) or span[1] > len(lines) or not is_int(line) or not span[0] <= line <= span[1]:
-            problems.append(f"{where}: span must be [first, last] within the file and contain line")
-            continue
-        if not isinstance(issue["anchor"], str) or not issue["anchor"] or not any(
-            issue["anchor"] in text for text in lines[span[0] - 1 : span[1]]
-        ):
-            problems.append(f"{where}: anchor {issue['anchor']!r} is not inside its span (did the fixture move?)")
-        scanners = issue.get("scanners", {})
-        if not isinstance(scanners, dict) or not all(
-            isinstance(t, str) and isinstance(r, list) and all(isinstance(x, str) for x in r) for t, r in scanners.items()
-        ):
-            problems.append(f"{where}: scanners must map tool names to lists of rule names")
-        elif tools is not None and set(scanners) - tools:
-            problems.append(f"{where}: scanners names tools {sorted(set(scanners) - tools)} that no label mentions")
+        problems += _issue_problems(root, fixture, f"issues[{n}]", issue, seen, known, order, tools, addresses)
     for n, control in enumerate(controls):
-        where = f"controls[{n}]"
-        if isinstance(control, dict) and _span_ok(control.get("span")):
-            for issue in issues:
-                if (
-                    isinstance(issue, dict)
-                    and issue.get("file") == control.get("file")
-                    and _span_ok(issue.get("span"))
-                    and issue["span"][0] <= control["span"][1]
-                    and control["span"][0] <= issue["span"][1]
-                ):
-                    problems.append(
-                        f"{where}: span overlaps issue {issue.get('id')!r}, so a correct finding would count as a false positive"
-                    )
-        if not isinstance(control, dict) or set(control) - CONTROL_KEYS or not {"file", "span"} <= set(control):
-            problems.append(f"{where}: needs file and span (optional note, expected_scanner)")
-            continue
+        problems += _control_problems(root, fixture, f"controls[{n}]", control, issues, order, addresses)
+    return problems
+
+
+def _issue_problems(
+    root: Path,
+    fixture: str,
+    where: str,
+    issue: object,
+    seen: set[str],
+    known: list[str],
+    order: list[str],
+    tools: set[str] | None,
+    addresses: set[str] | None,
+) -> list[str]:
+    shape = (
+        f"{where}: needs id, gha_ids (or ids), severity, and file, line, span and anchor or an address"
+        " (optional also_at, scanners, note)"
+    )
+    if not isinstance(issue, dict) or set(issue) - ISSUE_KEYS or not {"id", "severity"} <= set(issue):
+        return [shape]
+    has_lines = bool(LINE_LOCATION_KEYS & set(issue))
+    if ("ids" in issue) == ("gha_ids" in issue) or has_lines == ("address" in issue):
+        return [shape]
+    problems: list[str] = []
+    if not isinstance(issue["id"], str) or issue["id"] in seen:
+        problems.append(f"{where}: id must be a unique string")
+    seen.add(str(issue["id"]))
+    id_key = "ids" if "ids" in issue else "gha_ids"
+    ids = issue[id_key]
+    if not isinstance(ids, list) or not ids or not all(i in known for i in ids):
+        problems.append(f"{where}: {id_key} must be a non-empty list of known_ids")
+    if issue["severity"] not in order:
+        problems.append(f"{where}: severity must be one of severity_order")
+    main = {k: issue[k] for k in LINE_LOCATION_KEYS | {"address"} if k in issue}
+    problems += _location_problems(root, fixture, where, main, addresses)
+    extra = issue.get("also_at", [])
+    if not isinstance(extra, list) or not all(isinstance(e, dict) for e in extra):
+        problems.append(f"{where}: also_at must be a list of locations")
+    else:
+        for k, loc in enumerate(extra):
+            problems += _location_problems(root, fixture, f"{where}.also_at[{k}]", loc, addresses)
+    scanners = issue.get("scanners", {})
+    if not isinstance(scanners, dict) or not all(
+        isinstance(t, str) and isinstance(r, list) and all(isinstance(x, str) for x in r) for t, r in scanners.items()
+    ):
+        problems.append(f"{where}: scanners must map tool names to lists of rule names")
+    elif tools is not None and set(scanners) - tools:
+        problems.append(f"{where}: scanners names tools {sorted(set(scanners) - tools)} that no label mentions")
+    elif any(scanners.values()) and not line_locations(issue):
+        problems.append(f"{where}: scanners need a location with a file and span")
+    return problems
+
+
+def _location_problems(
+    root: Path, fixture: str, where: str, loc: dict[str, Any], addresses: set[str] | None
+) -> list[str]:
+    """Problems with one issue location: file, line, span and anchor, or an address."""
+    if set(loc) == {"address"}:
+        if not isinstance(loc["address"], str):
+            return [f"{where}: address must be a string"]
+        if addresses is None:
+            return [f"{where}: an address needs the fixture's plan"]
+        if loc["address"] not in addresses:
+            return [f"{where}: address {loc['address']!r} is not in the fixture's plan"]
+        return []
+    if set(loc) != LINE_LOCATION_KEYS:
+        return [f"{where}: a location is file, line, span and anchor, or an address"]
+    lines = _file_lines(root, fixture, loc["file"])
+    if lines is None:
+        return [f"{where}: file {loc['file']!r} is not a file in the fixture"]
+    span, line = loc["span"], loc["line"]
+    if not _span_ok(span) or span[1] > len(lines) or not is_int(line) or not span[0] <= line <= span[1]:
+        return [f"{where}: span must be [first, last] within the file and contain line"]
+    if not isinstance(loc["anchor"], str) or not loc["anchor"] or not any(
+        loc["anchor"] in text for text in lines[span[0] - 1 : span[1]]
+    ):
+        return [f"{where}: anchor {loc['anchor']!r} is not inside its span (did the fixture move?)"]
+    return []
+
+
+def _overlaps(issue: dict[str, Any], control: dict[str, Any]) -> bool:
+    if isinstance(control.get("address"), str) and covers_address(issue, control["address"]):
+        return True
+    for loc in line_locations(issue):
+        span = loc["span"]
+        if (
+            loc.get("file") == control.get("file")
+            and _span_ok(span)
+            and _span_ok(control.get("span"))
+            and span[0] <= control["span"][1]
+            and control["span"][0] <= span[1]
+        ):
+            return True
+    return False
+
+
+def _control_problems(
+    root: Path,
+    fixture: str,
+    where: str,
+    control: object,
+    issues: list[Any],
+    order: list[str],
+    addresses: set[str] | None,
+) -> list[str]:
+    problems: list[str] = []
+    if isinstance(control, dict):
+        for issue in issues:
+            if isinstance(issue, dict) and _overlaps(issue, control):
+                problems.append(
+                    f"{where}: span overlaps issue {issue.get('id')!r}, so a correct finding would count as a false positive"
+                )
+    has_span = isinstance(control, dict) and ("file" in control or "span" in control)
+    if (
+        not isinstance(control, dict)
+        or set(control) - CONTROL_KEYS
+        or not (has_span or "address" in control)
+        or (has_span and not {"file", "span"} <= set(control))
+    ):
+        return problems + [f"{where}: needs file and span, an address, or both (optional note, max_severity, expected_scanner)"]
+    if has_span:
         lines = _file_lines(root, fixture, control["file"])
         if lines is None or not _span_ok(control["span"]) or control["span"][1] > len(lines):
             problems.append(f"{where}: file must be in the fixture and span within it")
-        expected = control.get("expected_scanner", [])
-        if not isinstance(expected, list) or not all(
-            isinstance(e, dict) and set(e) == {"tool", "rule", "reason"} and all(isinstance(v, str) and v for v in e.values())
-            for e in expected
-        ):
-            problems.append(f"{where}: expected_scanner must be a list of {{tool, rule, reason}}")
+    if "address" in control:
+        if not isinstance(control["address"], str):
+            problems.append(f"{where}: address must be a string")
+        elif addresses is None:
+            problems.append(f"{where}: an address needs the fixture's plan")
+        elif control["address"] not in addresses:
+            problems.append(f"{where}: address {control['address']!r} is not in the fixture's plan")
+    if "max_severity" in control and control["max_severity"] not in order:
+        problems.append(f"{where}: max_severity must be one of severity_order")
+    expected = control.get("expected_scanner", [])
+    if not isinstance(expected, list) or not all(
+        isinstance(e, dict) and set(e) == {"tool", "rule", "reason"} and all(isinstance(v, str) and v for v in e.values())
+        for e in expected
+    ):
+        problems.append(f"{where}: expected_scanner must be a list of {{tool, rule, reason}}")
     return problems
 
 
@@ -376,34 +558,65 @@ def verdict_for(rows: list[Row], rules: list[dict[str, Any]], order: list[str]) 
     return None
 
 
+def _points_at(row: Row, item: dict[str, Any]) -> bool:
+    """True if the row lists a line inside one of the item's spans or names
+    one of its addresses."""
+    return any(covers_line(item, f, n) for f, n in row.locations) or any(covers_address(item, a) for a in row.addresses)
+
+
 def _hits(issue: dict[str, Any], rows: list[Row], top: str | None = None) -> list[Row]:
-    first, last = issue["span"]
-    return [
-        row
-        for row in rows
-        if row.id in issue["gha_ids"]
-        and (top is None or row.severity == top)
-        and any(f == issue["file"] and first <= n <= last for f, n in row.locations)
-    ]
+    ids = issue_ids(issue)
+    return [row for row in rows if row.id in ids and (top is None or row.severity == top) and _points_at(row, issue)]
 
 
 def _in_span(file: str, line: int, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [i for i in items if i["file"] == file and i["span"][0] <= line <= i["span"][1]]
+    return [i for i in items if covers_line(i, file, line)]
+
+
+def _at_address(address: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [i for i in items if covers_address(i, address)]
+
+
+def _above(severity: str, limit: object, order: list[str]) -> bool:
+    """True if `severity` is more severe than `limit` (or unknown)."""
+    if not isinstance(limit, str) or limit not in order:
+        return True
+    return severity not in order or order.index(severity) < order.index(limit)
 
 
 def _unplanned(rows: list[Row], entry: dict[str, Any]) -> list[str]:
     out: list[str] = []
     for row in rows:
         for f, n in row.locations:
-            if not any(row.id in i["gha_ids"] for i in _in_span(f, n, entry["issues"])) and not _in_span(f, n, entry["controls"]):
+            if not any(row.id in issue_ids(i) for i in _in_span(f, n, entry["issues"])) and not _in_span(f, n, entry["controls"]):
                 out.append(f"{row.id} {f}:{n}")
+        for address in row.addresses:
+            if not any(row.id in issue_ids(i) for i in _at_address(address, entry["issues"])) and not _at_address(
+                address, entry["controls"]
+            ):
+                out.append(f"{row.id} {address}")
     return out
+
+
+def _control_hits(rows: list[Row], controls: list[dict[str, Any]], order: list[str]) -> list[str]:
+    """Rows pointing at a control, above the control's max_severity if it has one."""
+    hits: list[str] = []
+    for row in rows:
+        for f, n in row.locations:
+            if any(_above(row.severity, c.get("max_severity"), order) for c in _in_span(f, n, controls)):
+                hits.append(f"{row.id} {row.severity} {f}:{n}")
+        for address in row.addresses:
+            if any(_above(row.severity, c.get("max_severity"), order) for c in _at_address(address, controls)):
+                hits.append(f"{row.id} {row.severity} {address}")
+    return hits
 
 
 def _supported(row: Row, tool: str, findings: list[dict[str, Any]], issues: list[dict[str, Any]]) -> bool:
     for f in findings:
-        if f.get("tool") != tool or f.get("gha_id") != row.id or f.get("role") not in ("finding", "context"):
+        if f.get("tool") != tool or finding_id(f) != row.id or f.get("role") not in ("finding", "context"):
             continue
+        if isinstance(f.get("address"), str) and f["address"] in row.addresses:
+            return True
         for path, n in row.locations:
             if f.get("file") != path:
                 continue
@@ -414,7 +627,7 @@ def _supported(row: Row, tool: str, findings: list[dict[str, Any]], issues: list
                 continue
             if abs(n - line) <= NEAR_LINES or line <= n <= end:
                 return True
-            if any(row.id in i["gha_ids"] and i["span"][0] <= line <= i["span"][1] for i in _in_span(path, n, issues)):
+            if any(row.id in issue_ids(i) and covers_line(i, path, line) for i in _in_span(path, n, issues)):
                 return True
     return False
 
@@ -426,6 +639,9 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
     if entry is None:
         return False, f"fixture {fixture} is not in {check['planted']}"
     report = parse_report(response, planted["id_pattern"])
+    known_addresses = plan_addresses(root, fixture, entry) or set()
+    for row in report.rows:
+        row.addresses = addresses_in(row.location_text, known_addresses)
     rows, metric = report.rows, check["metric"]
     order: list[str] = planted["severity_order"]
     summary = f"{len(rows)} row(s)" + (", 'No findings.' line" if report.no_findings else "")
@@ -447,7 +663,7 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
         if metric == "issues_found":
             issues = [i for i in issues if i["id"] in check["issues"]]
         found = [i for i in issues if _hits(i, rows, top)]
-        missed = [f"{i['id']} {i['gha_ids'][0]} {i['file']}:{i['line']}" for i in issues if i not in found]
+        missed = [f"{i['id']} {issue_ids(i)[0]} {_where(i)}" for i in issues if i not in found]
         rate = len(found) / len(issues) if issues else 0.0
         needed = 1.0 if metric == "issues_found" else float(check.get("min", 0.9 if metric == "recall" else 1.0))
         unplanned = _unplanned(rows, entry)
@@ -457,9 +673,13 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
         return rate >= needed, evidence
 
     if metric == "control_false_positives":
-        hits = [f"{row.id} {f}:{n}" for row in rows for f, n in row.locations if _in_span(f, n, entry["controls"])]
+        unlocated = [row.id or "no ID" for row in rows if not row.locations and not row.addresses]
+        if unlocated:
+            # A row whose location cannot be read could point anywhere.
+            return False, f"{len(unlocated)} row(s) could not be located, so controls cannot be checked: {unlocated[:6]}"
+        hits = _control_hits(rows, entry["controls"], order)
         limit = int(check.get("max", 0))
-        return len(hits) <= limit, f"{len(hits)} listed line(s) on control spans (max {limit}): {hits or 'none'}; {summary}"
+        return len(hits) <= limit, f"{len(hits)} listed line(s) or address(es) on controls (max {limit}): {hits or 'none'}; {summary}"
 
     if metric == "verdict":
         expected = check["verdict"]
@@ -470,8 +690,8 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
 
     if metric != "labels":
         return False, f"unknown metric {metric!r}"
-    scanners = set(check["scanners"])
     labels: dict[str, list[str]] = planted["labels"]
+    scanners = set(check["scanners"]) - _scanners_not_ran(response, {tool for tools in labels.values() for tool in tools})
     findings: list[dict[str, Any]] = []
     if scanners:
         gt = load_json(root / entry["ground_truth"])
@@ -486,7 +706,8 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
             if tool not in scanners:
                 wrong.append(f"{row.id} claims {tool}, which did not run")
             elif not _supported(row, tool, findings, entry["issues"]):
-                wrong.append(f"{row.id} at {row.locations[:3]} claims {tool}, which reported no {row.id} there")
+                where = row.locations[:3] or row.addresses[:3]
+                wrong.append(f"{row.id} at {where} claims {tool}, which reported no {row.id} there")
     eligible = covered = flaggable = 0
     if scanners:
         for issue in entry["issues"]:
@@ -516,6 +737,35 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
     return not wrong and rate >= needed, evidence
 
 
+SCANNERS_LINE_RE = re.compile(r"(?im)^\W*scanners\W*:(.*)$")
+NOT_RAN_RE = re.compile(r"\b(?:not installed|not found|failed|skipped|not run|not used|unavailable)\b", re.I)
+
+
+def _scanners_not_ran(response: str, tools: set[str]) -> set[str]:
+    """Tools the reply's own `Scanners:` line says did not run (not
+    installed, failed, skipped...). A row may not claim them, whatever the
+    eval's environment had."""
+    match = SCANNERS_LINE_RE.search(response)
+    if not match:
+        return set()
+    not_ran: set[str] = set()
+    for part in re.split(r"[;,]", match.group(1)):
+        # "tflint 0.66.0 ran (AWS ruleset not installed)" is about the
+        # ruleset, not the tool.
+        part = re.sub(r"\([^)]*\)|\b(?:aws\s+)?ruleset\b.*", "", part, flags=re.I)
+        for tool in tools:
+            if re.search(rf"\b{re.escape(tool)}\b", part, re.I) and NOT_RAN_RE.search(part):
+                not_ran.add(tool)
+    return not_ran
+
+
+def _where(issue: dict[str, Any]) -> str:
+    """The issue's main location, for evidence."""
+    if "address" in issue:
+        return str(issue["address"])
+    return f"{issue['file']}:{issue['line']}"
+
+
 def _format_problems(root: Path, fixture: str, rows: list[Row], planted: dict[str, Any]) -> list[str]:
     id_re = re.compile(planted["id_pattern"])
     problems: list[str] = []
@@ -528,8 +778,8 @@ def _format_problems(root: Path, fixture: str, rows: list[Row], planted: dict[st
             problems.append(f"{where}: severity {row.severity!r}")
         if row.label not in planted["labels"]:
             problems.append(f"{where}: label {row.label!r}")
-        if not row.locations:
-            problems.append(f"{where}: no path:line location")
+        if not row.locations and not row.addresses:
+            problems.append(f"{where}: no path:line location or known resource address")
         for path, line in row.locations:
             if path not in cache:
                 lines = _file_lines(root, fixture, path)

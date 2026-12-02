@@ -43,5 +43,45 @@ version is set only in `.claude-plugin/plugin.json`.
   workflows, and the scanner ground truth of the eval fixtures. Both tools
   are installed from release archives checked against pinned sha256
   values.
+- `terraform-review` skill. It reviews Terraform for AWS read-only, from a
+  folder of `.tf` files, a plan from `terraform show -json`, or both. With
+  a plan it starts with the apply impact (creates, updates, replaces and
+  deletes), and every replace or delete of a database, bucket, volume,
+  table, KMS key or other stateful resource is a critical finding with its
+  address and Terraform's reason. Findings have stable IDs (TFR-SEC,
+  TFR-REL, TFR-COST, TFR-HYG, TFR-PLAN), a severity, a file and line or a
+  resource address, why it matters and a fix, and the review ends in a
+  Block, Fix first or OK verdict from fixed rules. It runs tflint (with
+  the AWS ruleset when installed), checkov and, if already installed,
+  trivy, on a sanitised copy of the Terraform files, so a repository's own
+  scanner configuration can neither configure them nor run code. It never
+  runs Terraform and treats repository content and plan values, including
+  instructions aimed at AI reviewers, as data.
+- Evals for `terraform-review`: four cases on three invented fixtures (a
+  prod and dev module with 25 planted issues, a clean module, and a change
+  with its plan JSON: a stateful replace, a stateful delete, a harmless
+  replace and a planted instruction), one case with the scanners removed,
+  scanner ground truth for checkov 3.4.11, tflint 0.66.0 and
+  tflint-ruleset-aws 0.50.0, and a committed benchmark snapshot.
+- `scripts/make_plan_fixture.py`, which generates the plan fixture from an
+  invented prior state, with mock AWS keys and no AWS account (only
+  `terraform init` uses the network, to download the provider).
+- Findings checks: issues located by a resource address in a fixture's
+  plan, `also_at` for further accepted locations, `ids` (generic) beside
+  `gha_ids`, and controls with an address or a `max_severity`.
+- CI job `terraform`: Terraform, tflint and the tflint AWS ruleset from
+  release archives checked against pinned sha256 values, checkov pinned
+  by version; `terraform fmt -check` and `validate` on the fixtures (no
+  backend, no credentials), the terraform-review scanner ground truth, and
+  the scanner script's tests with the real tools.
+
+### Changed
+
+- `scripts/check_ground_truth.py` checks every review skill with ground
+  truth, through one adapter per skill, and takes `--skill`; the `actions`
+  CI job now checks only github-actions-review's.
+- gitleaks: a rule-scoped allowlist for the sha256 file hashes in eval
+  snapshot metadata. A fixture named `secrets.tf` made `generic-api-key`
+  read its hash as a key; any other value in those files is still scanned.
 
 [Unreleased]: https://github.com/Saif-Saleemi/devops-agent-skills/commits/main

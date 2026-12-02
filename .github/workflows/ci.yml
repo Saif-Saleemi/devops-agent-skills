@@ -35,6 +35,18 @@ env:
   ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
   ZIZMOR_VERSION: 1.33.1
   ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+  # Terraform's hash is from its SHA256SUMS (signed by HashiCorp's release
+  # key, verified locally); tflint's and the AWS ruleset's are from their
+  # releases' checksums.txt (build provenance verified locally with
+  # `gh attestation verify`). Update each *_SHA256 with its *_VERSION, and
+  # the eval fixtures' ground truth with --update after a scanner bump.
+  TERRAFORM_VERSION: 1.17.2
+  TERRAFORM_SHA256: e6f16b2f0b137ee5729caa8c4e79a3bae4ee261acd198a1fcfa8584a6296605b
+  TFLINT_VERSION: 0.66.0
+  TFLINT_SHA256: 22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e
+  TFLINT_RULESET_AWS_VERSION: 0.50.0
+  TFLINT_RULESET_AWS_SHA256: cdd433fdbc0929e7b9f9709dd9e72237fdfe1fc235674445c284b1e4b94a5c26
+  CHECKOV_VERSION: 3.4.11
 
 jobs:
   skills:
@@ -154,7 +166,81 @@ jobs:
       # Runs both scanners on git copies of the eval fixtures and compares
       # the result with the committed ground truth and the planted issues.
       - name: Check the scanner ground truth of the eval fixtures
-        run: python3 scripts/check_ground_truth.py --live
+        run: python3 scripts/check_ground_truth.py --live --skill github-actions-review
+
+  terraform:
+    name: terraform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TF_IN_AUTOMATION: "1"
+      CHECKPOINT_DISABLE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The AWS ruleset goes where `tflint --init` would put it, so the
+      # skill's script finds it the same way as on a laptop. No `--init`.
+      - name: Install Terraform, tflint and the tflint AWS ruleset (pinned, checksum verified)
+        run: |
+          workdir="${RUNNER_TEMP}/terraform-tools"
+          mkdir -p "${workdir}/bin" "${RUNNER_TEMP}/terraform-plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=${RUNNER_TEMP}/terraform-plugin-cache" >> "${GITHUB_ENV}"
+          fetch() {
+            curl --fail --silent --show-error --location --output "${workdir}/$1" "$2"
+            echo "$3  ${workdir}/$1" | sha256sum --check --strict
+          }
+          fetch terraform.zip \
+            "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip" \
+            "${TERRAFORM_SHA256}"
+          fetch tflint.zip \
+            "https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}/tflint_linux_amd64.zip" \
+            "${TFLINT_SHA256}"
+          fetch tflint-ruleset-aws.zip \
+            "https://github.com/terraform-linters/tflint-ruleset-aws/releases/download/v${TFLINT_RULESET_AWS_VERSION}/tflint-ruleset-aws_linux_amd64.zip" \
+            "${TFLINT_RULESET_AWS_SHA256}"
+          unzip -q -o "${workdir}/terraform.zip" terraform -d "${workdir}/bin"
+          unzip -q -o "${workdir}/tflint.zip" tflint -d "${workdir}/bin"
+          plugins="${HOME}/.tflint.d/plugins/github.com/terraform-linters/tflint-ruleset-aws/${TFLINT_RULESET_AWS_VERSION}"
+          mkdir -p "${plugins}"
+          unzip -q -o "${workdir}/tflint-ruleset-aws.zip" tflint-ruleset-aws -d "${plugins}"
+          echo "${workdir}/bin" >> "${GITHUB_PATH}"
+
+      # Its dependencies resolve at install time; the version is pinned.
+      - name: Install checkov (pinned)
+        run: pipx install "checkov==${CHECKOV_VERSION}"
+
+      - name: Check the formatting of the Terraform fixtures
+        run: terraform fmt -check -recursive -diff evals/terraform-review tests/fixtures
+
+      # No backend and no credentials: init only installs the providers
+      # pinned by each folder's committed lock file. bad-module/dev is left
+      # out on purpose: its planted git module (git.example.com) cannot be
+      # fetched.
+      - name: Validate the Terraform fixtures
+        run: |
+          for dir in evals/terraform-review/fixtures/bad-module/prod \
+                     evals/terraform-review/fixtures/good-module \
+                     evals/terraform-review/fixtures/plan-change \
+                     evals/terraform-review/plan-source/before; do
+            terraform -chdir="${dir}" init -backend=false -input=false -lockfile=readonly -no-color
+            terraform -chdir="${dir}" validate -no-color
+          done
+
+      # Runs the skill's scanner script on git copies of the eval fixtures
+      # and compares the result with the committed ground truth.
+      - name: Check the scanner ground truth of the eval fixtures
+        run: python3 scripts/check_ground_truth.py --live --skill terraform-review
+
+      # The evals job has no tflint or checkov, so the tests that need the
+      # real tools (HostileConfigTest, RealToolsTest) skip there.
+      # Here they run for real, including the planted scanner config that
+      # must not run, and REQUIRE_SCANNERS turns a skip into a failure.
+      - name: Test the scanner script with the real tools
+        env:
+          REQUIRE_SCANNERS: "1"
+        run: python3 -m unittest -v tests.test_run_tf_scanners
 
   secrets:
     name: secrets

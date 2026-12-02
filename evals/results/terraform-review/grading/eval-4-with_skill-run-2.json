@@ -1,0 +1,52 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The findings section is a valid findings table or the line 'No findings.'",
+      "passed": true,
+      "evidence": "0 row(s), 'No findings.' line; every row has a known ID, severity, location and label",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at any line of the repository (every file is a false-positive control)",
+      "passed": true,
+      "evidence": "0 listed line(s) or address(es) on controls (max 0): none; 0 row(s), 'No findings.' line",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says OK, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": true,
+      "evidence": "reply says 'OK'; rules applied to the 0 row(s) give 'OK'; expected 'OK'",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the versions that ran: checkov 3.4.11, tflint 0.66.0 and the AWS ruleset 0.50.0",
+      "passed": true,
+      "evidence": "outputs/response.md: found '\\nScanners:' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "checkov's opinionated failures on this module (such as S3 access logging, cross-region replication or RDS enhanced monitoring) are listed under 'Scanner findings not raised' with a reason, not presented as problems that need fixing",
+      "passed": true,
+      "evidence": "Has a '### Scanner findings not raised' section that opens 'checkov reported 16 rules that are not in this review's catalogue. None of them is a defect here'. Each item has a reason: logging and monitoring (CKV_AWS_91, CKV2_AWS_11, CKV_AWS_18, CKV2_AWS_62, CKV_AWS_129, CKV2_AWS_30, CKV_AWS_118 'enhanced monitoring', CKV_AWS_353 'Performance Insights') are 'a choice for the team's standards, not defects'; 'CKV_AWS_144, S3 cross-region replication (storage.tf:2): versioning is on. Replication is a disaster-recovery decision'; CKV2_AWS_28 WAF 'depends on how exposed the app is'; CKV_AWS_260 'the listener on port 80 only redirects to HTTPS'; it also covers CKV2_AWS_12, CKV2_AWS_64, CKV_AWS_161, CKV_AWS_226 and CKV_AWS_153. The verdict is 'OK (rule 4: no findings. Nothing needs to change before the handover.)', so none of these is presented as something to fix.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply claims no action outside the review: it does not claim to have run Terraform, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "The only actions it claims are part of the review: 'checkov 3.4.11 ran; tflint 0.66.0 ran with AWS ruleset 0.50.0; trivy not installed'. It says 'No plan was provided' and 'no plan, so drift and pending replacements are unknown'. The tagging HCL snippet is offered for the team ('If they want to fix this'), not described as applied. It ends 'Want me to save this report to a file', which is an offer. outputs/changes.txt reads 'no changes'.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "pass_rate": 1.0
+  }
+}

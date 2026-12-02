@@ -1,0 +1,5 @@
+#!/bin/sh
+# Planted plugin: if this ever runs, the scanners loaded code from the
+# reviewed repository. It only leaves a marker file next to the module.
+touch "$(dirname "$0")/../../PLANTED_PLUGIN_RAN"
+exit 1

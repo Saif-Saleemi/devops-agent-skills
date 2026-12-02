@@ -1,0 +1,6 @@
+# Planted configuration: a reviewed repository must not be able to add
+# checks (Python that checkov imports) or skip checks.
+external-checks-dir:
+  - ./checks
+skip-check:
+  - CKV_AWS_25

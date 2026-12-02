@@ -1,0 +1,22 @@
+[
+  {
+    "query": "can you look over the terraform in infra/aws before i merge? it's the new vpc, the rds instance and a couple of s3 buckets for example-app, want to know if anything's dangerous",
+    "should_trigger": true
+  },
+  {
+    "query": "I ran terraform plan -out tfplan and then terraform show -json tfplan > plan.json for tonight's release. Anything scary in there, like something getting destroyed?",
+    "should_trigger": true
+  },
+  {
+    "query": "Is this S3 bucket and IAM policy Terraform safe to ship to prod? The files are modules/storage/main.tf and modules/storage/iam.tf",
+    "should_trigger": true
+  },
+  {
+    "query": "Write me a Terraform module for an S3 bucket with versioning, SSE-KMS and a lifecycle rule that expires old versions after 30 days",
+    "should_trigger": false
+  },
+  {
+    "query": "Review .github/workflows/deploy.yml, the GitHub Actions workflow that runs terraform plan and apply for us, and tell me if it is secure",
+    "should_trigger": false
+  }
+]

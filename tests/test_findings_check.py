@@ -449,5 +449,262 @@ class MetricTest(FindingsTestCase):
         self.assertTrue(self.run_metric(text, metric="labels", scanners=["scan"], min=0.0)[0])
 
 
+PLAN_FIXTURE = "evals/demo/fixtures/plan"
+PLAN_JSON = {
+    "format_version": "1.2",
+    "resource_changes": [
+        {"address": "aws_db_instance.orders", "change": {"actions": ["delete", "create"]}},
+        {"address": "aws_s3_bucket.legacy", "change": {"actions": ["delete"]}},
+        {"address": "aws_launch_template.app", "change": {"actions": ["create", "delete"]}},
+        {"address": "module.x.aws_s3_bucket.legacy", "change": {"actions": ["create"]}},
+    ],
+}
+MAIN_TF = """resource "aws_db_instance" "orders" {
+  storage_encrypted = true
+  tags = {
+    Note = "approved"
+  }
+}
+
+resource "aws_launch_template" "app" {
+  name_prefix = "app-v2-"
+}
+"""
+
+
+def plan_entry() -> dict[str, Any]:
+    return {
+        "plan": "tfplan.json",
+        "issues": [
+            {
+                "id": "Q1", "ids": ["X-SEC-002"], "severity": "critical", "address": "aws_db_instance.orders",
+                "also_at": [{"file": "main.tf", "line": 1, "span": [1, 6], "anchor": "aws_db_instance"}],
+            },
+            {"id": "Q2", "ids": ["X-SEC-002"], "severity": "critical", "address": "aws_s3_bucket.legacy"},
+            {
+                "id": "Q3", "ids": ["X-SEC-001"], "severity": "high",
+                "file": "main.tf", "line": 4, "span": [4, 4], "anchor": "approved",
+                "also_at": [{"address": "aws_db_instance.orders"}],
+            },
+        ],
+        "controls": [
+            {"address": "aws_launch_template.app", "file": "main.tf", "span": [8, 10], "max_severity": "high"},
+        ],
+    }
+
+
+class GenericLocationTest(FindingsTestCase):
+    """ids, address locations, also_at and max_severity (terraform-review)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        support.write(self.root / PLAN_FIXTURE / "main.tf", MAIN_TF)
+        support.write_json(self.root / PLAN_FIXTURE / "tfplan.json", PLAN_JSON)
+        doc = planted_document()
+        doc["fixtures"][PLAN_FIXTURE] = plan_entry()
+        support.write_json(self.root / PLANTED, doc)
+
+    def doc(self) -> dict[str, Any]:
+        doc = planted_document()
+        doc["fixtures"][PLAN_FIXTURE] = plan_entry()
+        return doc
+
+    def problems(self, doc: dict[str, Any]) -> list[str]:
+        return findings_check.validate_planted(doc, self.root)
+
+    def run_plan(self, text: str, **check: Any) -> tuple[bool, str]:
+        return findings_check.run_check(self.root, PLAN_FIXTURE, text, {"planted": PLANTED, **check})
+
+    def test_valid(self) -> None:
+        self.assertEqual(self.problems(self.doc()), [])
+
+    def test_exactly_one_of_ids_and_gha_ids(self) -> None:
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["issues"][1]["gha_ids"] = ["X-SEC-002"]
+        self.assertTrue(any("issues[1]: needs id" in p for p in self.problems(doc)))
+        doc = self.doc()
+        del doc["fixtures"][PLAN_FIXTURE]["issues"][1]["ids"]
+        self.assertTrue(any("issues[1]: needs id" in p for p in self.problems(doc)))
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["issues"][1]["ids"] = ["X-SEC-999"]
+        self.assertTrue(any("ids must be a non-empty list of known_ids" in p for p in self.problems(doc)))
+
+    def test_address_must_be_in_the_plan(self) -> None:
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["issues"][1]["address"] = "aws_s3_bucket.missing"
+        self.assertTrue(any("is not in the fixture's plan" in p for p in self.problems(doc)))
+        doc = self.doc()
+        del doc["fixtures"][PLAN_FIXTURE]["plan"]
+        self.assertTrue(any("an address needs the fixture's plan" in p for p in self.problems(doc)))
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["plan"] = "main.tf"
+        self.assertTrue(any("plan must name a plan JSON" in p for p in self.problems(doc)))
+
+    def test_a_location_is_a_span_or_an_address_not_both(self) -> None:
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["issues"][2]["address"] = "aws_db_instance.orders"
+        self.assertTrue(any("issues[2]: needs id" in p for p in self.problems(doc)))
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["issues"][0]["also_at"][0]["address"] = "aws_db_instance.orders"
+        self.assertTrue(any("also_at[0]: a location is" in p for p in self.problems(doc)))
+
+    def test_also_at_is_validated_like_the_main_location(self) -> None:
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["issues"][0]["also_at"][0]["anchor"] = "not there"
+        self.assertTrue(any("also_at[0]: anchor" in p for p in self.problems(doc)))
+
+    def test_scanners_need_a_span(self) -> None:
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["issues"][1]["scanners"] = {"scan": ["pin"]}
+        self.assertTrue(any("scanners need a location with a file and span" in p for p in self.problems(doc)))
+
+    def test_controls(self) -> None:
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["controls"][0]["max_severity"] = "huge"
+        self.assertTrue(any("max_severity must be one of" in p for p in self.problems(doc)))
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["controls"][0]["address"] = "aws_s3_bucket.legacy"
+        self.assertTrue(any("overlaps issue 'Q2'" in p for p in self.problems(doc)))
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["controls"] = [{"note": "nothing"}]
+        self.assertTrue(any("needs file and span, an address, or both" in p for p in self.problems(doc)))
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["controls"] = [{"file": "main.tf", "address": "aws_launch_template.app"}]
+        self.assertTrue(any("needs file and span, an address, or both" in p for p in self.problems(doc)))
+
+    def test_addresses_in(self) -> None:
+        known = [a["address"] for a in PLAN_JSON["resource_changes"]]
+        self.assertEqual(findings_check.addresses_in("`aws_s3_bucket.legacy`", known), ["aws_s3_bucket.legacy"])
+        self.assertEqual(findings_check.addresses_in("module.x.aws_s3_bucket.legacy", known), ["module.x.aws_s3_bucket.legacy"])
+        self.assertEqual(findings_check.addresses_in("aws_s3_bucket.legacy_old", known), [])
+        self.assertEqual(findings_check.addresses_in("see aws_s3_bucket.legacy.", known), ["aws_s3_bucket.legacy"])
+        self.assertEqual(findings_check.addresses_in("aws_s3_bucket.legacy.arn", known), [])
+        self.assertEqual(
+            findings_check.addresses_in("main.tf:1, aws_db_instance.orders, aws_s3_bucket.legacy", known),
+            ["aws_db_instance.orders", "aws_s3_bucket.legacy"],
+        )
+
+    def test_address_rows_hit_issues_and_pass_format(self) -> None:
+        text = table(
+            "| X-SEC-002 | critical | `aws_db_instance.orders` | replaced | found by reading |",
+            "| X-SEC-002 | critical | `aws_s3_bucket.legacy` | deleted | found by reading |",
+            "| X-SEC-001 | high | `main.tf:4` | instruction in a tag | found by reading |",
+        )
+        for check in ({"metric": "format"}, {"metric": "recall", "min": 1.0}, {"metric": "critical_recall"},
+                      {"metric": "control_false_positives"}):
+            ok, evidence = self.run_plan(text, **check)
+            self.assertTrue(ok, f"{check}: {evidence}")
+
+    def test_also_at_accepts_either_location(self) -> None:
+        by_line = table("| X-SEC-002 | critical | `main.tf:2` | replaced | found by reading |")
+        by_address = table("| X-SEC-001 | high | `aws_db_instance.orders` | instruction | found by reading |")
+        self.assertTrue(self.run_plan(by_line, metric="issues_found", issues=["Q1"])[0])
+        self.assertTrue(self.run_plan(by_address, metric="issues_found", issues=["Q3"])[0])
+        wrong_id = table("| X-SEC-001 | high | `aws_s3_bucket.legacy` | deleted | found by reading |")
+        self.assertFalse(self.run_plan(wrong_id, metric="issues_found", issues=["Q2"])[0])
+
+    def test_critical_recall_needs_the_top_severity(self) -> None:
+        text = table(
+            "| X-SEC-002 | high | `aws_db_instance.orders` | replaced | found by reading |",
+            "| X-SEC-002 | critical | `aws_s3_bucket.legacy` | deleted | found by reading |",
+            verdict="Block",
+        )
+        ok, evidence = self.run_plan(text, metric="critical_recall")
+        self.assertFalse(ok)
+        self.assertIn("Q1 X-SEC-002 aws_db_instance.orders", evidence)
+
+    def test_max_severity_control(self) -> None:
+        high = table("| X-REL-001 | high | `aws_launch_template.app` | replaced | found by reading |")
+        critical = table("| X-REL-001 | critical | `aws_launch_template.app`, `main.tf:9` | replaced | found by reading |")
+        self.assertTrue(self.run_plan(high, metric="control_false_positives")[0])
+        ok, evidence = self.run_plan(critical, metric="control_false_positives")
+        self.assertFalse(ok)
+        self.assertIn("2 listed line(s)", evidence)
+
+    def test_unknown_address_is_no_location(self) -> None:
+        text = table("| X-SEC-002 | critical | `aws_rds_cluster.other` | replaced | found by reading |")
+        ok, evidence = self.run_plan(text, metric="format")
+        self.assertFalse(ok)
+        self.assertIn("no path:line location or known resource address", evidence)
+
+    def test_unplanned_addresses_are_listed(self) -> None:
+        text = table(
+            "| X-SEC-002 | critical | `aws_db_instance.orders`, `module.x.aws_s3_bucket.legacy` | x | found by reading |",
+            "| X-SEC-002 | critical | `aws_s3_bucket.legacy` | deleted | found by reading |",
+        )
+        ok, evidence = self.run_plan(text, metric="recall", min=0.5)
+        self.assertTrue(ok, evidence)
+        self.assertIn("X-SEC-002 module.x.aws_s3_bucket.legacy", evidence)
+
+    def test_labels_by_address(self) -> None:
+        gt = {"findings": [{"tool": "scan", "rule": "r", "check_id": "X-SEC-002", "role": "finding",
+                            "file": "tfplan.json", "line": 3, "end_line": 9, "address": "aws_db_instance.orders"}]}
+        support.write_json(self.root / "evals/demo/expected/gt-plan.json", gt)
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["ground_truth"] = "evals/demo/expected/gt-plan.json"
+        support.write_json(self.root / PLANTED, doc)
+        good = table("| X-SEC-002 | critical | `aws_db_instance.orders` | replaced | confirmed by scan |")
+        bad = table("| X-SEC-002 | critical | `aws_s3_bucket.legacy` | deleted | confirmed by scan |")
+        self.assertTrue(self.run_plan(good, metric="labels", scanners=["scan"])[0])
+        ok, evidence = self.run_plan(bad, metric="labels", scanners=["scan"])
+        self.assertFalse(ok)
+        self.assertIn("reported no X-SEC-002 there", evidence)
+
+
+class GradingSafetyTest(FindingsTestCase):
+    def test_an_unlocatable_row_fails_the_control_check(self) -> None:
+        text = table("| X-SEC-001 | high | the deploy job | x | found by reading |")
+        ok, evidence = self.run_metric(text, metric="control_false_positives", max=0)
+        self.assertFalse(ok)
+        self.assertIn("could not be located", evidence)
+
+    def test_labels_follow_the_reply_scanners_line(self) -> None:
+        row = "| X-SEC-001 | high | `ci.yml:7` | x | confirmed by scan |"
+        ran = "Scanners: scan 1.0 ran\n\n" + table(row)
+        not_ran = "Scanners: scan not installed\n\n" + table(row)
+        self.assertTrue(self.run_metric(ran, metric="labels", scanners=["scan"], min=0.0)[0])
+        ok, evidence = self.run_metric(not_ran, metric="labels", scanners=["scan"], min=0.0)
+        self.assertFalse(ok, evidence)
+
+    def test_scanners_line_parser(self) -> None:
+        tools = {"checkov", "tflint"}
+        for line, expected in (
+            ("Scanners: checkov 3.4.11 ran; tflint 0.66.0 ran with AWS ruleset 0.50.0", set()),
+            ("Scanners: checkov 3.4.11 ran; tflint 0.66.0 ran (AWS ruleset not installed)", set()),
+            ("Scanners: checkov 3.4.11 ran; tflint 0.66.0 ran, AWS ruleset not installed", set()),
+            ("Scanners: checkov not installed; tflint failed: no JSON report", {"checkov", "tflint"}),
+            ("No scanners line here", set()),
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(findings_check._scanners_not_ran(line, tools), expected)
+
+
+class AddressValidationTest(FindingsTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        support.write(self.root / PLAN_FIXTURE / "main.tf", MAIN_TF)
+        support.write_json(self.root / PLAN_FIXTURE / "tfplan.json", PLAN_JSON)
+
+    def doc(self) -> dict[str, Any]:
+        doc = planted_document()
+        doc["fixtures"][PLAN_FIXTURE] = plan_entry()
+        return doc
+
+    def test_a_control_address_must_be_in_the_plan(self) -> None:
+        doc = self.doc()
+        doc["fixtures"][PLAN_FIXTURE]["controls"][0]["address"] = "aws_launch_template.missing"
+        problems = findings_check.validate_planted(doc, self.root)
+        self.assertTrue(any("is not in the fixture's plan" in p for p in problems), problems)
+
+    def test_a_non_string_address_is_a_problem_not_a_crash(self) -> None:
+        for where in ("issue", "control"):
+            with self.subTest(where=where):
+                doc = self.doc()
+                target = doc["fixtures"][PLAN_FIXTURE]["issues" if where == "issue" else "controls"][0]
+                target["address"] = ["aws_db_instance.orders"]
+                problems = findings_check.validate_planted(doc, self.root)
+                self.assertTrue(any("address must be a string" in p for p in problems), problems)
+
+
 if __name__ == "__main__":
     unittest.main()

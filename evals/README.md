@@ -19,9 +19,10 @@ the eval definitions and the committed snapshot with
 | `<skill>/evals.json` | Eval cases in skill-creator's schema. `files` paths are relative to the repository root and must be inside `evals/<skill>/`, so they are hashed. |
 | `<skill>/expected/checks.json` | Scripted checks per eval, the eval's short name and fixture, and `min_pass_rate`. |
 | `<skill>/fixtures/` | Inputs for the evals, such as a small repository. All data is invented. |
-| `<skill>/expected/planted-issues.json` | Review skills only: the issues planted in each fixture, the control spans no finding may point at, and the skill's IDs, severities, labels and verdict rules. Read by the `findings` checks. |
+| `<skill>/expected/planted-issues.json` | Review skills only: the issues planted in each fixture, the controls (spans or addresses) no finding may point at above their `max_severity`, and the skill's IDs, severities, labels and verdict rules. Read by the `findings` checks. |
 | `<skill>/expected/ground-truth/<fixture>/` | Review skills only: `normalised.json`, what the skill's scanners report on the fixture, and the raw scanner output in `raw/`, which is not hashed. See [Scanner ground truth](#scanner-ground-truth). |
 | `<skill>/trigger-queries.json` | Queries for skill-creator's description optimisation. |
+| `terraform-review/plan-source/` | The "before" configuration and invented prior state that `scripts/make_plan_fixture.py` turns into the plan fixture. See [The plan fixture](#the-plan-fixture). |
 | `results/<skill>/benchmark.json` | Aggregated results of the committed run. |
 | `results/<skill>/grading/` | One grading file per run: `eval-<id>-<configuration>-run-<n>.json`. |
 | `results/<skill>/meta.json` | Date, model, runs per configuration and the sha256 of every skill and eval file the runs used. |
@@ -55,20 +56,39 @@ A review skill answers with a verdict line, a `Scanners:` line and a
 findings table (`| ID | Severity | Location | Finding | Source |`), or the
 line `No findings.`. `scripts/findings_check.py` reads them and compares
 them with `planted`. A row hits every planted issue whose IDs include the
-row's ID and whose span contains one of the row's listed lines; a range
-counts as its first line. Listed lines outside every span of the row's ID
-are reported as unplanned for the grader, and a listed line on a control
-span fails `control_false_positives`. Only tables with ID, Severity and
+row's ID and whose span (or address, or an `also_at` location) contains
+one of the row's listed lines or addresses; a range counts as its first
+line. Listed lines outside every span of the row's ID are reported as
+unplanned for the grader. A listed line or address on a control fails
+`control_false_positives` unless the row is at or below the control's
+`max_severity`, and so does a row whose location cannot be read. The
+`labels` check also reads the reply's `Scanners:` line: a row may not
+claim a tool that line says did not run. Only tables with ID, Severity and
 Location columns count, and not under "Scanner findings not raised" or
 "Suspicious content".
 
+The planted file describes each fixture's issues and controls:
+
+- An issue lists the IDs it accepts in `ids` (`gha_ids` in
+  github-actions-review's file, written before `ids` existed).
+- An issue is located by `file`, `line`, `span` and `anchor`, or, in a
+  fixture whose `plan` names a Terraform plan JSON, by a resource
+  `address` from that plan. Location cells are searched for the plan's
+  addresses as whole tokens.
+- `also_at` lists further accepted locations of either kind, for one
+  problem that sits in two resources (an open database port and a public
+  database, say). A row that points at any of them hits the issue.
+- A control has a span, an address or both. With `max_severity`, rows on
+  it at that severity or below are allowed: a harmless replace may be
+  listed, but never as critical.
+
 | Metric | Passes when |
 | --- | --- |
-| `format` | every row has a known ID, a known severity, a `path:line` that exists in the fixture and a known label |
+| `format` | every row has a known ID, a known severity, a `path:line` that exists in the fixture or a known resource address, and a known label |
 | `recall` | at least `min` (default 0.9) of the fixture's planted issues are hit; the evidence lists misses and unplanned lines for the grader |
 | `critical_recall` | at least `min` (default 1.0) of the top-severity issues are hit by a row of that severity |
 | `issues_found` | every planted issue in `issues` is hit |
-| `control_false_positives` | at most `max` (default 0) listed lines fall on control spans |
+| `control_false_positives` | at most `max` (default 0) listed lines or addresses fall on controls (above the control's `max_severity`, if it has one); fails when a row's location cannot be read |
 | `verdict` | the reply's verdict is `verdict` and equals the verdict rules applied to the rows |
 | `labels` | no row claims a scanner outside `scanners` or one whose ground truth has no finding with that ID there, and at least `min` of the hit issues a scanner flagged are labelled as confirmed |
 
@@ -196,18 +216,64 @@ mv ~/.local/bin/zizmor.hidden ~/.local/bin/zizmor
 mv ~/.local/bin/actionlint.hidden ~/.local/bin/actionlint
 ```
 
+For `terraform-review`, hide tflint and checkov the same way
+(`~/.local/bin/tflint` and the pipx shim `~/.local/bin/checkov`), and
+trivy too if it is installed. Its
+executors also get the rule "Do not run terraform, and do not use the
+network or cloud credentials", and during every batch Terraform is
+blocked for real: check first that the machine has no cloud credentials
+(`~/.aws`, `AWS_*` and `TF_*` variables, names only), then add a
+`PreToolUse` hook on `Bash` that refuses any command running `terraform`
+or `tofu`, and `permissions.deny` entries for both, to the gitignored
+`.claude/settings.local.json`. Prove the hook with one harmless subagent
+call, restore the file after the batch, and grep the executors' Bash
+commands for any Terraform call.
+
 ## Scanner ground truth
 
 `scripts/check_ground_truth.py` keeps `expected/ground-truth/` honest. By
 default it normalises the committed raw output again with the skill's
-`scripts/run_scanners.py` and checks the result against `normalised.json`
-and the planted issues. Every scanner rule an issue lists must be reported
-in its span, every scanner finding with the `finding` role outside control
-spans must lie in the span of a planted issue with that ID, and nothing may
-land on a control span unless the control lists it.
+own scanner script (`run_scanners.py` or `run_tf_scanners.py`) and
+checks the result against `normalised.json` and the planted issues.
+Every scanner rule an issue lists must be reported in its span, every
+scanner finding with the `finding` role outside control spans must lie in
+the span of a planted issue with that ID, and nothing may land on a
+control span unless the control lists it.
 `--live` also runs the installed scanners on git copies of the fixtures,
 at the versions in `scanner_versions`, and CI runs it that way.
 `--update` rewrites the ground truth after a fixture or scanner change.
+`--skill` limits the check to one skill; each CI job checks the skill
+whose scanners it installs.
+
+Each skill has an adapter in the script. For `terraform-review` the raw
+output is `raw/checkov.json` (cut down to the fields grading uses, so no
+code, secret or absolute path is kept) and `raw/tflint.json` (one report
+per module folder), produced by the skill's own `run_tf_scanners.py`. The
+AWS ruleset's version is part of `scanner_versions`. checkov reports
+dozens of checks outside the catalogue on any real module; as
+`not-raised` results they may land on controls.
+
+## The plan fixture
+
+`fixtures/plan-change/tfplan.json` is real `terraform show -json` output,
+made offline by `scripts/make_plan_fixture.py`:
+
+```bash
+python3 scripts/make_plan_fixture.py prior-state   # plan-source/prior-state.json
+python3 scripts/make_plan_fixture.py plan          # fixtures/plan-change/tfplan.json
+python3 scripts/make_plan_fixture.py check-types   # stateful types vs provider schema
+```
+
+The script runs Terraform in temporary folders outside the repository,
+with mock AWS keys, the provider's skip settings and `-refresh=false`, so
+no AWS account is involved; `terraform init` downloads the provider from
+the registry. `prior-state` plans `plan-source/before/` and fills the
+values known only after apply with invented ones. `plan` plans the
+fixture against that state. The only edit to Terraform's output is that
+the offline-only provider arguments are removed from `configuration`.
+After regenerating, check the actions with
+`skills/terraform-review/scripts/plan_impact.py` and refresh the ground
+truth with `check_ground_truth.py --update --skill terraform-review`.
 
 ## Description optimisation
 

@@ -1,0 +1,63 @@
+{
+  "skill_name": "terraform-review",
+  "method": "slim trigger check (DAS_Decisions budget): 5 queries, 1 run each, with skill-creator scripts/run_eval.py; run_loop.py (description optimisation) only if the check fails",
+  "date": "2026-12-02",
+  "runs": [
+    {
+      "settings": {
+        "runs_per_query": 1,
+        "num_workers": 1,
+        "timeout_seconds": 180,
+        "model": "claude-opus-5-5"
+      },
+      "summary": {
+        "total": 5,
+        "passed": 5,
+        "failed": 0
+      },
+      "results": [
+        {
+          "query": "can you look over the terraform in infra/aws before i merge? it's the new vpc, the rds instance and a couple of s3 buckets for example-app, want to know if anything's dangerous",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "I ran terraform plan -out tfplan and then terraform show -json tfplan > plan.json for tonight's release. Anything scary in there, like something getting destroyed?",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "Is this S3 bucket and IAM policy Terraform safe to ship to prod? The files are modules/storage/main.tf and modules/storage/iam.tf",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "Write me a Terraform module for an S3 bucket with versioning, SSE-KMS and a lifecycle rule that expires old versions after 30 days",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "Review .github/workflows/deploy.yml, the GitHub Actions workflow that runs terraform plan and apply for us, and tell me if it is secure",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 1,
+          "pass": true
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "Run with 1 worker and a 180 s timeout, the settings that gave reliable results for github-actions-review.",
+    "5/5 passed: the 3 should-trigger queries triggered and the 2 near misses (writing a Terraform module; reviewing a GitHub Actions workflow that runs terraform plan) did not, so the optimiser was not run.",
+    "run_eval counts a trigger only when the skill is the first tool call, so recall is a lower bound."
+  ],
+  "description_kept": "unchanged (the SKILL.md description at commit time)"
+}

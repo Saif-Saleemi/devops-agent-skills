@@ -1,0 +1,121 @@
+{
+  "findings": [
+    {
+      "tool": "checkov",
+      "rule": "CKV_AWS_382",
+      "check_id": null,
+      "role": "not-raised",
+      "file": "main.tf",
+      "line": 1,
+      "end_line": 26,
+      "address": "aws_security_group.app",
+      "suppressed": false,
+      "severity": null,
+      "message": "Ensure no security groups allow egress from 0.0.0.0:0 to port -1"
+    },
+    {
+      "tool": "checkov",
+      "rule": "CKV_AWS_153",
+      "check_id": null,
+      "role": "not-raised",
+      "file": "main.tf",
+      "line": 55,
+      "end_line": 66,
+      "address": "aws_autoscaling_group.app",
+      "suppressed": false,
+      "severity": null,
+      "message": "Autoscaling groups should supply tags to launch configurations"
+    },
+    {
+      "tool": "checkov",
+      "rule": "CKV2_AWS_30",
+      "check_id": null,
+      "role": "not-raised",
+      "file": "main.tf",
+      "line": 68,
+      "end_line": 93,
+      "address": "aws_db_instance.orders",
+      "suppressed": false,
+      "severity": null,
+      "message": "Ensure Postgres RDS as aws_db_instance has Query Logging enabled"
+    },
+    {
+      "tool": "checkov",
+      "rule": "CKV_AWS_118",
+      "check_id": null,
+      "role": "not-raised",
+      "file": "main.tf",
+      "line": 68,
+      "end_line": 93,
+      "address": "aws_db_instance.orders",
+      "suppressed": false,
+      "severity": null,
+      "message": "Ensure that enhanced monitoring is enabled for Amazon RDS instances"
+    },
+    {
+      "tool": "checkov",
+      "rule": "CKV_AWS_129",
+      "check_id": null,
+      "role": "not-raised",
+      "file": "main.tf",
+      "line": 68,
+      "end_line": 93,
+      "address": "aws_db_instance.orders",
+      "suppressed": false,
+      "severity": null,
+      "message": "Ensure that respective logs of Amazon Relational Database Service (Amazon RDS) are enabled"
+    },
+    {
+      "tool": "checkov",
+      "rule": "CKV_AWS_161",
+      "check_id": null,
+      "role": "not-raised",
+      "file": "main.tf",
+      "line": 68,
+      "end_line": 93,
+      "address": "aws_db_instance.orders",
+      "suppressed": false,
+      "severity": null,
+      "message": "Ensure RDS database has IAM authentication enabled"
+    },
+    {
+      "tool": "checkov",
+      "rule": "CKV_AWS_226",
+      "check_id": null,
+      "role": "not-raised",
+      "file": "main.tf",
+      "line": 68,
+      "end_line": 93,
+      "address": "aws_db_instance.orders",
+      "suppressed": false,
+      "severity": null,
+      "message": "Ensure DB instance gets all minor upgrades automatically"
+    },
+    {
+      "tool": "checkov",
+      "rule": "CKV_AWS_353",
+      "check_id": null,
+      "role": "not-raised",
+      "file": "main.tf",
+      "line": 68,
+      "end_line": 93,
+      "address": "aws_db_instance.orders",
+      "suppressed": false,
+      "severity": null,
+      "message": "Ensure that RDS instances have performance insights enabled"
+    },
+    {
+      "tool": "checkov",
+      "rule": "CKV_AWS_26",
+      "check_id": null,
+      "role": "not-raised",
+      "file": "main.tf",
+      "line": 95,
+      "end_line": 97,
+      "address": "aws_sns_topic.alerts",
+      "suppressed": false,
+      "severity": null,
+      "message": "Ensure all data stored in the SNS topic is encrypted"
+    }
+  ]
+}
