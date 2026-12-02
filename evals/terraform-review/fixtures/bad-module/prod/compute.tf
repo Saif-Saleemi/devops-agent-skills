@@ -1,7 +1,7 @@
 resource "aws_launch_template" "app" {
   name_prefix            = "example-app-"
   image_id               = var.ami_id
-  instance_type          = "m7g.large"
+  instance_type          = "m7i.large"
   vpc_security_group_ids = [aws_security_group.app.id]
 
   iam_instance_profile {

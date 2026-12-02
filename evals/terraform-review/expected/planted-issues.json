@@ -826,7 +826,7 @@
           "file": "iam.tf",
           "span": [
             1,
-            43
+            38
           ],
           "note": "every file of good-module is a control"
         },
