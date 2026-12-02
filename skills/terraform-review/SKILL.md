@@ -59,8 +59,8 @@ Run the bundled script on the plan and read
 python3 <path to this skill>/scripts/plan_impact.py tfplan.json
 ```
 
-It prints counts, Terraform's own add/change/destroy numbers, and each
-change with its `action_reason` and the attributes that forced a
+It prints counts, the add/change/destroy numbers `terraform plan` shows,
+and each change with its `action_reason` and the attributes that forced a
 replacement. It never prints values, so use it rather than reading the
 plan file in full. Every `stateful_impacts` entry is a TFR-PLAN-001 or
 TFR-PLAN-002 finding, critical.

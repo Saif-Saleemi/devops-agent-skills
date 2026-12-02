@@ -16,6 +16,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from typing import Any
@@ -439,6 +440,98 @@ class FakeToolTest(ScanTestCase):
         self.assertEqual(report["tools"]["tflint"]["status"], "skipped")
 
 
+class ModuleSourceTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name) / "repo"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_only_module_blocks_count(self) -> None:
+        text = textwrap.dedent("""\
+            terraform {
+              required_providers {
+                aws = { source = "hashicorp/aws" }
+              }
+            }
+            module "net" {
+              source = "../../modules/net"
+              tags = { source = "not-a-source" }
+            }
+            module "remote" {
+              source  = "terraform-aws-modules/vpc/aws"
+              version = "5.1.2"
+            }
+            """)
+        self.assertEqual(rts.module_sources(text, False), ["../../modules/net", "terraform-aws-modules/vpc/aws"])
+        json_text = json.dumps({"module": {"a": {"source": "./a"}, "b": [{"source": "git::https://git.example.com/b.git"}]}})
+        self.assertEqual(rts.module_sources(json_text, True), ["./a", "git::https://git.example.com/b.git"])
+
+    def test_local_modules_are_copied_and_outside_ones_listed(self) -> None:
+        support.write(self.repo / "envs" / "prod" / "main.tf", 'module "net" {\n  source = "../../modules/net"\n}\n')
+        support.write(self.repo / "envs" / "dev" / "main.tf", 'module "x" {\n  source = "../../../elsewhere"\n}\n')
+        support.write(self.repo / "modules" / "net" / "main.tf", 'module "sub" {\n  source = "./sub"\n}\n')
+        support.write(self.repo / "modules" / "net" / "sub" / "main.tf", 'resource "aws_vpc" "x" {}\n')
+        scope = rts.collect_scope(["envs"], self.repo)
+        self.assertEqual(scope.modules, ["envs/dev", "envs/prod"])
+        self.assertEqual(scope.called, ["modules/net", "modules/net/sub"])
+        self.assertIn("modules/net/sub/main.tf", scope.files)
+        self.assertEqual(scope.unresolved, ["envs/dev"])
+        self.assertTrue(any("local module outside the current folder" in s["reason"] for s in scope.skipped))
+
+    def test_remote_sources_are_recorded(self) -> None:
+        support.write(self.repo / "main.tf", 'module "x" {\n  source = "git::https://git.example.com/x.git"\n}\n')
+        scope = rts.collect_scope(["."], self.repo)
+        self.assertEqual(scope.remote_sources, ["main.tf: git::https://git.example.com/x.git"])
+
+    def test_tflint_does_not_follow_unresolved_modules(self) -> None:
+        self.assertEqual(rts.tflint_command("tflint", Path("/c.hcl"))[-1], "--call-module-type=local")
+        self.assertEqual(rts.tflint_command("tflint", Path("/c.hcl"), call_modules=False)[-1], "--call-module-type=none")
+
+
+class RemoteModuleTrivyTest(ScanTestCase):
+    def test_trivy_is_skipped_when_the_code_calls_remote_modules(self) -> None:
+        support.write(self.repo / "remote.tf", 'module "x" {\n  source = "git::https://git.example.com/x.git"\n}\n')
+        env = Env(self.root, {"tflint": "ok", "checkov": "ok", "trivy": "ok"})
+        report = self.scan(env)
+        self.assertEqual(report["tools"]["trivy"]["status"], "skipped")
+        self.assertIn("remote modules", report["tools"]["trivy"]["error"])
+        self.assertFalse([c for c in env.calls() if c["tool"] == "trivy"])
+        self.assertEqual(report["scope"]["remote_module_sources"], ["remote.tf: git::https://git.example.com/x.git"])
+
+    def test_trivy_environment_blocks_metadata_and_prompts(self) -> None:
+        env = Env(self.root, {"tflint": "ok", "checkov": "ok", "trivy": "ok"})
+        self.scan(env)
+        call = next(c for c in env.calls() if c["tool"] == "trivy" and "--version" not in c["argv"])
+        self.assertEqual((call["env"]["AWS_EC2_METADATA_DISABLED"], call["env"]["GIT_TERMINAL_PROMPT"]), ("true", "0"))
+
+
+class CheckovDetailsTest(ScanTestCase):
+    def test_parsing_errors_are_reported_relative(self) -> None:
+        env = Env(self.root, {"tflint": "ok"})
+        out = dict(CHECKOV_OUT)
+        out["results"] = dict(CHECKOV_OUT["results"], parsing_errors=["/placeholder/broken.tf"])
+        make_fake(env.bin, "checkov", env.log, out=out)
+        report = self.scan(env)
+        self.assertEqual(report["tools"]["checkov"]["parsing_errors"], ["placeholder/broken.tf"])
+        stripped = rts.strip_checkov({"results": {"parsing_errors": ["/tmp/tfr-copy-x/sub/broken.tf"]}}, "/tmp/tfr-copy-x")
+        self.assertEqual(rts.checkov_parsing_errors(stripped), ["sub/broken.tf"])
+
+    def test_plan_only_findings_keep_the_plan_path(self) -> None:
+        support.write(self.repo / "plans" / "tfplan.json", json.dumps({"format_version": "1.2", "resource_changes": []}))
+        out = {"check_type": "terraform_plan", "results": {"failed_checks": [
+            {"check_id": "CKV_AWS_20", "check_name": "public", "file_path": "/tfplan.json", "file_line_range": [3, 9],
+             "resource": "aws_s3_bucket.a", "check_result": {"result": "FAILED"}}]}}
+        env = Env(self.root, {"tflint": "ok"})
+        make_fake(env.bin, "checkov", env.log, out=out)
+        report = self.scan(env, ["plans/tfplan.json", "plan.json"])
+        calls = [c for c in env.calls() if c["tool"] == "checkov" and "--version" not in c["argv"]]
+        self.assertEqual(len(calls), 2)  # one run per plan
+        files = sorted({f["file"] for f in report["findings"]})
+        self.assertEqual(files, ["plan.json", "plans/tfplan.json"])
+
+
 class RulesetTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -477,7 +570,7 @@ class RulesetTest(unittest.TestCase):
 
     def test_highest_version_wins(self) -> None:
         folder = self.root / "plugins"
-        for version in ("0.9.0", "0.50.0", "0.10.0", "not-a-version"):
+        for version in ("0.9.0", "0.50.0", "0.10.0", "not-a-version", "v0.99.0"):
             self.plugin(folder, version)
         version, binary = rts.aws_ruleset(folder)
         self.assertEqual(version, "0.50.0")

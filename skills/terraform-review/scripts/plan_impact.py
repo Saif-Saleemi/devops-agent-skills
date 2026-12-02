@@ -6,10 +6,13 @@
 
 Part of the terraform-review skill. It reads one file and prints JSON:
 counts of creates, updates, replaces, deletes (and forgets and data source
-reads), Terraform's own add/change/destroy numbers for cross-checking, and
-one entry per change that is not a no-op, with the address, the actions,
-Terraform's action_reason, the attribute paths that forced a replacement,
-and whether the resource type holds data (STATEFUL_TYPES).
+reads), the same counts the way `terraform plan` sums them (a replace is
+one add and one destroy), and one entry per change that is not a no-op,
+with the address, the actions, Terraform's action_reason, the attribute
+paths that forced a replacement, and whether the resource type holds data
+(STATEFUL_TYPES). Deleting a deposed object (left over from a failed
+create-before-destroy) is marked and is not a stateful impact: the live
+object stays.
 
 It never prints an attribute value: plan files hold every value in plain
 text, secrets included, so only addresses, types, action names, reasons,
@@ -18,7 +21,10 @@ deletion_protection) leave this script. It never runs Terraform.
 
 Exit status: 0 on success; 1 when the file cannot be read or is not a
 plan in format_version 1.x (Terraform promises that 1.x stays
-compatible; a new major version is refused rather than misread).
+compatible; a new major version is refused rather than misread). State
+JSON (`terraform show -json` without a plan file) is refused too: it has
+no planned changes, and reading it as a plan would report that nothing
+is destroyed.
 """
 
 from __future__ import annotations
@@ -123,6 +129,11 @@ def summarise(plan: object) -> dict[str, Any]:
         raise PlanError("no format_version: this is not `terraform show -json` output of a plan")
     if version.split(".")[0] != "1":
         raise PlanError(f"format_version {version} is not supported (only 1.x)")
+    if "resource_changes" not in plan and "planned_values" not in plan:
+        raise PlanError(
+            "no resource_changes or planned_values: this looks like state, not a plan; "
+            "run `terraform show -json PLANFILE` on a saved plan"
+        )
     changes = plan.get("resource_changes", [])
     if not isinstance(changes, list):
         raise PlanError("resource_changes is not a list")
@@ -141,6 +152,7 @@ def summarise(plan: object) -> dict[str, Any]:
         if action == "no-op" and not importing and not rc.get("previous_address"):
             continue
         rtype = rc.get("type") if isinstance(rc.get("type"), str) else ""
+        deposed = rc.get("deposed") if isinstance(rc.get("deposed"), str) else None
         stateful = rc.get("mode") == "managed" and rtype in STATEFUL_TYPES
         entry: dict[str, Any] = {
             "address": rc.get("address"),
@@ -152,6 +164,7 @@ def summarise(plan: object) -> dict[str, Any]:
             "replace_paths": _path_names(change.get("replace_paths")),
             "importing": importing,
             "previous_address": rc.get("previous_address"),
+            "deposed": deposed,
             "stateful": stateful,
         }
         before = change.get("before")
@@ -167,15 +180,18 @@ def summarise(plan: object) -> dict[str, Any]:
         "errored": plan.get("errored"),
         "deferred_changes": len(deferred) if isinstance(deferred, list) else 0,
         "counts": counts,
-        # What `terraform plan` itself would print: a replace counts as one
-        # add and one destroy.
+        # The same counts summed as `terraform plan` prints them: a replace
+        # is one add and one destroy. Derived from `counts`, so it helps
+        # match the plan output, not check it.
         "terraform_summary": {
             "add": counts["create"] + counts["replace"],
             "change": counts["update"],
             "destroy": counts["delete"] + counts["replace"],
             "import": sum(1 for e in entries if e["importing"]),
         },
-        "stateful_impacts": [e["address"] for e in entries if e["stateful"] and e["action"] in ("replace", "delete")],
+        "stateful_impacts": [
+            e["address"] for e in entries if e["stateful"] and e["action"] in ("replace", "delete") and not e["deposed"]
+        ],
         "changes": entries,
     }
 

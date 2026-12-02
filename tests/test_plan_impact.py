@@ -89,6 +89,23 @@ class SummariseTest(unittest.TestCase):
         self.assertEqual(summary["stateful_impacts"], ["module.app[0].aws_ebs_volume.data"])
         self.assertEqual(summary["terraform_summary"]["import"], 1)
 
+    def test_deposed_deletes_are_not_stateful_impacts(self) -> None:
+        summary = plan_impact.summarise(plan(
+            rc("aws_db_instance.orders", ["delete"], deposed="a1b2c3d4"),
+            rc("aws_db_instance.orders", ["no-op"]),
+        ))
+        self.assertEqual(summary["stateful_impacts"], [])
+        self.assertEqual(summary["changes"][0]["deposed"], "a1b2c3d4")
+        self.assertEqual(summary["counts"]["delete"], 1)
+
+    def test_state_json_is_refused(self) -> None:
+        state = {"format_version": "1.0", "terraform_version": "1.17.2", "values": {"root_module": {}}}
+        with self.assertRaises(plan_impact.PlanError) as ctx:
+            plan_impact.summarise(state)
+        self.assertIn("looks like state", str(ctx.exception))
+        # A plan with no changes may leave resource_changes out.
+        self.assertEqual(plan_impact.summarise({"format_version": "1.2", "planned_values": {}})["counts"]["create"], 0)
+
     def test_plan_status_is_passed_on(self) -> None:
         summary = plan_impact.summarise(plan(errored=True, applyable=False, complete=False, deferred_changes=[{}, {}]))
         self.assertEqual((summary["errored"], summary["applyable"], summary["complete"], summary["deferred_changes"]), (True, False, False, 2))

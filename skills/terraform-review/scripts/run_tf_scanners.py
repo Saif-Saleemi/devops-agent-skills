@@ -28,12 +28,15 @@ writes nothing in the repository:
   preset, and the AWS ruleset when the user has installed it. checkov runs
   without uploads, downloads, external modules or an update check. trivy,
   if already installed, runs without check updates, and its findings are
-  leads only: they never confirm a finding.
+  leads only: they never confirm a finding. trivy downloads every remote
+  module source it sees, so it is skipped when the code calls one.
 - Tools are taken only from absolute PATH entries outside the reviewed
   tree. A tool that is not on PATH is reported as "not installed".
 
-The output has: "tools" (status, version and details of each scanner),
-"scope", "findings" (one entry per scanner result with the role
+The output has: "tools" (status, version and details of each scanner,
+including files checkov could not parse), "scope" (root modules, plans,
+the local modules the code calls, which are copied too, and remote module
+sources, which make trivy skip: it would download them), "findings" (one entry per scanner result with the role
 "finding", "context" or "lead", 1-based lines, mapped to a TFR ID),
 "not_raised" (results outside the catalogue, grouped by rule with every
 location), "unparsed", "config_files_ignored", "ignore_comments" and
@@ -70,7 +73,8 @@ IGNORE_COMMENT_RE = re.compile(r"(tflint-ignore(?:-file)?\s*:|checkov:skip\s*=|t
 ENV_ALLOW = ("PATH", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SYSTEMROOT", "PATHEXT", "TZ")
 MESSAGE_LIMIT = 300
 AWS_RULESET_SOURCE = "github.com/terraform-linters/tflint-ruleset-aws"
-VERSION_DIR_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+# `tflint --init` writes plugins to <dir>/<source>/<version>/, version without a "v".
+VERSION_DIR_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 WINDOWS = os.name == "nt"
 # checkov record keys kept in raw output. Everything else is dropped: it can
 # hold code (code_block), secrets or absolute home paths (file_abs_path,
@@ -150,9 +154,15 @@ class Scope:
     """What the review covers, as paths relative to the current folder."""
 
     files: list[str] = field(default_factory=list)  # copied for the scanners
-    modules: list[str] = field(default_factory=list)  # folders with .tf files
+    modules: list[str] = field(default_factory=list)  # folders with .tf files, linted as roots
     plans: list[str] = field(default_factory=list)  # plan JSON files
     skipped: list[dict[str, str]] = field(default_factory=list)
+    # Local modules the reviewed code calls, copied so tflint can follow them.
+    called: list[str] = field(default_factory=list)
+    # Root folders that call a local module outside the current folder.
+    unresolved: list[str] = field(default_factory=list)
+    # Module sources that are not local paths; trivy would download them.
+    remote_sources: list[str] = field(default_factory=list)
 
 
 def _rel(path: Path, cwd: Path) -> str | None:
@@ -204,10 +214,85 @@ def _consider(path: Path, cwd: Path, scope: Scope, explicit: bool) -> None:
         scope.plans.append(rel)
 
 
+MODULE_HEADER_RE = re.compile(r'^\s*module\s+"[^"]*"\s*\{')
+SOURCE_LINE_RE = re.compile(r'^\s*source\s*=\s*"([^"]*)"')
+
+
+def module_sources(text: str, is_json: bool) -> list[str]:
+    """The `source` of every module block in one Terraform file. Only module
+    blocks count: providers have a `source` too."""
+    if is_json:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return []
+        modules = data.get("module") if isinstance(data, dict) else None
+        bodies: list[Any] = []
+        for value in (modules if isinstance(modules, list) else [modules]):
+            if isinstance(value, dict):
+                bodies += [b for item in value.values() for b in (item if isinstance(item, list) else [item])]
+        return [b["source"] for b in bodies if isinstance(b, dict) and isinstance(b.get("source"), str)]
+    found: list[str] = []
+    depth = 0
+    inside = False
+    for line in text.splitlines():
+        if depth == 0 and MODULE_HEADER_RE.match(line):
+            inside = True
+        elif inside and depth == 1:
+            match = SOURCE_LINE_RE.match(line)
+            if match:
+                found.append(match.group(1))
+        depth += line.count("{") - line.count("}")
+        if depth <= 0:
+            depth, inside = 0, False
+    return found
+
+
+def is_local_source(source: str) -> bool:
+    return source.startswith(("./", "../"))
+
+
+def _follow_modules(scope: Scope, cwd: Path) -> None:
+    """Copy the local modules that the reviewed code calls, so tflint can
+    follow them, and record remote sources and local ones outside cwd."""
+    seen = {posixpath_dir(f) for f in scope.files}
+    queue = sorted(seen)
+    while queue:
+        folder = queue.pop(0)
+        for rel in [f for f in scope.files if posixpath_dir(f) == folder and f.endswith(MODULE_SUFFIXES)]:
+            try:
+                text = (cwd / rel).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for source in module_sources(text, rel.endswith(".json")):
+                if not is_local_source(source):
+                    scope.remote_sources.append(f"{rel}: {source}")
+                    continue
+                target = os.path.normpath(os.path.join(folder, source)).replace(os.sep, "/")
+                if target == ".." or target.startswith("../") or not _inside(cwd / target, cwd):
+                    scope.skipped.append({"path": f"{rel}: {source}", "reason": "local module outside the current folder; not copied"})
+                    root = folder
+                    if root in scope.modules and root not in scope.unresolved:
+                        scope.unresolved.append(root)
+                    continue
+                if target in seen or not (cwd / target).is_dir():
+                    continue
+                seen.add(target)
+                queue.append(target)
+                scope.called.append(target)
+                for name in sorted(os.listdir(cwd / target)):
+                    _consider(cwd / target / name, cwd, scope, explicit=False)
+    scope.files = sorted(set(scope.files))
+    scope.called = sorted(set(scope.called))
+    scope.unresolved = sorted(set(scope.unresolved))
+    scope.remote_sources = sorted(set(scope.remote_sources))
+
+
 def collect_scope(paths: list[str], cwd: Path) -> Scope:
     """Terraform files and plan JSON files under the given paths. Folders
     are walked without following symlinks, skipping dot-folders and
-    node_modules; plan JSON files count only when named explicitly."""
+    node_modules; plan JSON files count only when named explicitly. Local
+    modules the code calls are added (see _follow_modules)."""
     scope = Scope()
     for raw in paths:
         base = Path(os.path.abspath(cwd / raw))
@@ -233,6 +318,7 @@ def collect_scope(paths: list[str], cwd: Path) -> Scope:
     scope.files = sorted(set(scope.files))
     scope.plans = sorted(set(scope.plans))
     scope.modules = sorted({posixpath_dir(f) for f in scope.files if f.endswith(MODULE_SUFFIXES)})
+    _follow_modules(scope, cwd)
     return scope
 
 
@@ -494,8 +580,11 @@ def tflint_config(folder: Path | None, aws_version: str | None) -> str:
     return "\n".join(lines) + "\n"
 
 
-def tflint_command(exe: str, config: Path) -> list[str]:
-    return [exe, f"--config={config}", "--format=json", "--no-color", "--force", "--call-module-type=local"]
+def tflint_command(exe: str, config: Path, call_modules: bool = True) -> list[str]:
+    """The fixed tflint command. call_modules is False for a root module that
+    calls a local module outside the reviewed folder, which is not copied."""
+    calls = "local" if call_modules else "none"
+    return [exe, f"--config={config}", "--format=json", "--no-color", "--force", f"--call-module-type={calls}"]
 
 
 def _tflint_versions(text: str) -> tuple[str | None, str | None]:
@@ -537,7 +626,7 @@ def run_tflint(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[
     failures: list[str] = []
     for module in scope.modules:
         try:
-            proc = run_command(command, space.copy / module, env)
+            proc = run_command(tflint_command(exe, config, module not in scope.unresolved), space.copy / module, env)
         except subprocess.TimeoutExpired:
             failures.append(f"{module}: timed out after {TIMEOUT_SECONDS} s")
             continue
@@ -556,6 +645,8 @@ def run_tflint(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[
         if errors:
             first = errors[0].get("message", "") if isinstance(errors[0], dict) else str(errors[0])
             failures.append(f"{module}: {len(errors)} error(s): {str(first)[:MESSAGE_LIMIT]}")
+    if scope.unresolved:
+        details["modules_not_followed"] = scope.unresolved
     if failures:
         return _status("failed", version=version, error="; ".join(failures)[:MESSAGE_LIMIT * 2], **details), raw
     return _status("ran", version=version, exit_code=0, **details), raw
@@ -598,27 +689,41 @@ def normalise_tflint(raw: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
 # ---------------------------------------------------------------- checkov
 
 
-def checkov_command(exe: str, space: ScanSpace, scope: Scope) -> list[str] | None:
-    """The fixed checkov command: the copied tree, or the copied plan for a
-    plan-only review. None when there is nothing to scan."""
-    # No --quiet: it also drops skipped_checks, the results the repository
-    # suppressed with checkov:skip, which the review must still see.
-    # Passed checks are dropped later by strip_checkov().
-    common = [
-        "--output", "json", "--compact", "--skip-download", "--skip-results-upload",
-        "--download-external-modules", "false", "--soft-fail",
-    ]
+CHECKOV_COMMON = [
+    "--output", "json", "--compact", "--skip-download", "--skip-results-upload",
+    "--download-external-modules", "false", "--soft-fail",
+]
+
+
+def checkov_commands(exe: str, space: ScanSpace, scope: Scope) -> list[tuple[str | None, list[str]]]:
+    """The fixed checkov commands, each with the plan it scans: one for the
+    copied tree, or one per copied plan for a plan-only review (checkov names
+    a scanned file by its base name, so each plan runs on its own and keeps
+    its path). Empty when there is nothing to scan.
+
+    No --quiet: it also drops skipped_checks, the results the repository
+    suppressed with checkov:skip, which the review must still see. Passed
+    checks are dropped later by strip_checkov()."""
     if scope.modules:
-        return [exe, "--directory", str(space.copy), "--framework", "terraform", *common]
-    if scope.plans:
-        files = [str(space.copy / p) for p in scope.plans]
-        return [exe, "--file", *files, "--framework", "terraform_plan", *common]
-    return None
+        return [(None, [exe, "--directory", str(space.copy), "--framework", "terraform", *CHECKOV_COMMON])]
+    return [
+        (plan, [exe, "--file", str(space.copy / plan), "--framework", "terraform_plan", *CHECKOV_COMMON])
+        for plan in scope.plans
+    ]
 
 
-def strip_checkov(data: object) -> object:
+def _relative_to_copy(path: str, copy_prefix: str) -> str:
+    if copy_prefix and path.startswith(copy_prefix):
+        path = path[len(copy_prefix):]
+    return path.lstrip("/\\").replace("\\", "/")
+
+
+def strip_checkov(data: object, copy_prefix: str = "", plan: str | None = None) -> object:
     """checkov's JSON with each record cut down to CHECKOV_KEEP and passed
-    checks dropped, so no code, secret or absolute path is kept."""
+    checks dropped, so no code, secret or absolute path is kept. Files
+    checkov could not parse are kept as relative paths under
+    parsing_errors. For a plan scan, `plan` (its path in the reviewed
+    tree) replaces checkov's base name in file_path."""
     reports = data if isinstance(data, list) else [data]
     out: list[Any] = []
     for report in reports:
@@ -634,36 +739,64 @@ def strip_checkov(data: object) -> object:
         for record in kept.get("failed_checks", []) + kept.get("skipped_checks", []):
             if isinstance(record.get("check_result"), dict):
                 record["check_result"] = {k: record["check_result"][k] for k in check_result_keys if k in record["check_result"]}
+            if plan is not None:
+                record["file_path"] = "/" + plan
+        errors = results.get("parsing_errors")
+        if isinstance(errors, list) and errors:
+            kept["parsing_errors"] = sorted({_relative_to_copy(str(e), copy_prefix) for e in errors})
         out.append({"check_type": report.get("check_type"), "results": kept})
     return out
+
+
+def checkov_parsing_errors(raw: object) -> list[str]:
+    """Files checkov could not parse, from stripped output."""
+    found: set[str] = set()
+    for report in raw if isinstance(raw, list) else [raw]:
+        errors = _obj(_obj(report).get("results")).get("parsing_errors")
+        if isinstance(errors, list):
+            found |= {str(e) for e in errors}
+    return sorted(found)
 
 
 def run_checkov(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[str, Any], object]:
     exe = find_tool("checkov", roots)
     if exe is None:
         return _status("not installed"), []
-    command = checkov_command(exe, space, scope)
-    if command is None:
+    commands = checkov_commands(exe, space, scope)
+    if not commands:
         return _status("skipped", error="no Terraform files or plan in scope"), []
     env = tool_env(space.work, {"CKV_SKIP_PACKAGE_UPDATE_CHECK": "true", "BC_SKIP_MAPPING": "TRUE"})
-    shown = [Path(exe).name, *[a.replace(str(space.copy), "<copy>") for a in command[1:]]]
+    shown = [Path(exe).name, *[a.replace(str(space.copy), "<copy>") for a in commands[0][1][1:]]]
     try:
         version_proc = run_command([exe, "--version"], space.work, env)
-        proc = run_command(command, space.work, env)
     except subprocess.TimeoutExpired:
         return _status("failed", command=shown, error=f"timed out after {TIMEOUT_SECONDS} s"), []
     except OSError as exc:
         return _status("failed", command=shown, error=str(exc)[:MESSAGE_LIMIT]), []
     version = (version_proc.stdout.strip().splitlines() or [None])[-1]
-    if proc.returncode != 0:
-        return _status("failed", version=version, command=shown, exit_code=proc.returncode, error=_tail(proc.stderr)), []
-    try:
-        data = json.loads(proc.stdout) if proc.stdout.strip() else None
-    except ValueError:
-        data = None
-    if not isinstance(data, (dict, list)):
-        return _status("failed", version=version, command=shown, exit_code=0, error="no JSON report"), []
-    return _status("ran", version=version, command=shown, exit_code=0), strip_checkov(data)
+    raw: list[Any] = []
+    for plan, command in commands:
+        try:
+            proc = run_command(command, space.work, env)
+        except subprocess.TimeoutExpired:
+            return _status("failed", version=version, command=shown, error=f"timed out after {TIMEOUT_SECONDS} s"), []
+        except OSError as exc:
+            return _status("failed", version=version, command=shown, error=str(exc)[:MESSAGE_LIMIT]), []
+        if proc.returncode != 0:
+            return _status("failed", version=version, command=shown, exit_code=proc.returncode, error=_tail(proc.stderr)), []
+        try:
+            data = json.loads(proc.stdout) if proc.stdout.strip() else None
+        except ValueError:
+            data = None
+        if not isinstance(data, (dict, list)):
+            return _status("failed", version=version, command=shown, exit_code=0, error="no JSON report"), []
+        stripped = strip_checkov(data, str(space.copy), plan)
+        raw += stripped if isinstance(stripped, list) else [stripped]
+    status = _status("ran", version=version, command=shown, exit_code=0)
+    errors = checkov_parsing_errors(raw)
+    if errors:
+        status["parsing_errors"] = errors
+    return status, raw
 
 
 def normalise_checkov(raw: object) -> tuple[list[dict[str, Any]], int]:
@@ -712,47 +845,64 @@ def normalise_checkov(raw: object) -> tuple[list[dict[str, Any]], int]:
 # ---------------------------------------------------------------- trivy (leads)
 
 
-def trivy_command(exe: str, space: ScanSpace, scope: Scope) -> list[str] | None:
-    targets = [str(space.copy)] if scope.modules else [str(space.copy / p) for p in scope.plans[:1]]
-    if not targets:
-        return None
+def trivy_commands(exe: str, space: ScanSpace, scope: Scope) -> list[list[str]]:
+    """The fixed trivy commands: the copied tree, or each copied plan for a
+    plan-only review."""
+    targets = [str(space.copy)] if scope.modules else [str(space.copy / p) for p in scope.plans]
     empty_config, empty_ignore = space.work / "trivy.yaml", space.work / "trivyignore"
     return [
-        exe, "config", "--format", "json", "--quiet", "--skip-check-update",
-        "--config", str(empty_config), "--ignorefile", str(empty_ignore),
-        "--cache-dir", str(space.work / "trivy-cache"), *targets,
+        [
+            exe, "config", "--format", "json", "--quiet", "--skip-check-update",
+            "--config", str(empty_config), "--ignorefile", str(empty_ignore),
+            "--cache-dir", str(space.work / "trivy-cache"), target,
+        ]
+        for target in targets
     ]
 
 
 def run_trivy(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[str, Any], object]:
     """trivy, only if it is already installed. Its findings are leads for
-    reading and never confirm a finding."""
+    reading and never confirm a finding. It is skipped when the code calls
+    remote modules: trivy downloads every remote module source while it
+    scans, and cannot be told not to, so an untrusted repository could make
+    this machine contact hosts of its choosing."""
     exe = find_tool("trivy", roots)
     if exe is None:
         return _status("not installed"), {}
-    command = trivy_command(exe, space, scope)
-    if command is None:
+    if scope.remote_sources and scope.modules:
+        return _status("skipped", error="the code calls remote modules, which trivy would download; not run"), {}
+    commands = trivy_commands(exe, space, scope)
+    if not commands:
         return _status("skipped", error="no Terraform files or plan in scope"), {}
     (space.work / "trivy.yaml").write_text("{}\n", encoding="utf-8")
     (space.work / "trivyignore").write_text("", encoding="utf-8")
-    env = tool_env(space.work)
-    shown = [Path(exe).name, *[a.replace(str(space.copy), "<copy>").replace(str(space.work), "<work>") for a in command[1:]]]
+    env = tool_env(space.work, {"AWS_EC2_METADATA_DISABLED": "true", "GIT_TERMINAL_PROMPT": "0"})
+    shown = [Path(exe).name, *[a.replace(str(space.copy), "<copy>").replace(str(space.work), "<work>") for a in commands[0][1:]]]
     try:
         version_proc = run_command([exe, "--version"], space.work, env)
-        proc = run_command(command, space.work, env)
     except subprocess.TimeoutExpired:
         return _status("failed", command=shown, error=f"timed out after {TIMEOUT_SECONDS} s"), {}
     except OSError as exc:
         return _status("failed", command=shown, error=str(exc)[:MESSAGE_LIMIT]), {}
     match = re.search(r"Version:\s*(\S+)", version_proc.stdout)
     version = match.group(1) if match else None
-    try:
-        data = json.loads(proc.stdout) if proc.stdout.strip() else None
-    except ValueError:
-        data = None
-    if proc.returncode != 0 or not isinstance(data, dict):
-        return _status("failed", version=version, command=shown, exit_code=proc.returncode, error=_tail(proc.stderr) or "no JSON report"), {}
-    return _status("ran", version=version, command=shown, exit_code=0, role="leads only"), data
+    results: list[Any] = []
+    for command in commands:
+        try:
+            proc = run_command(command, space.work, env)
+        except subprocess.TimeoutExpired:
+            return _status("failed", version=version, command=shown, error=f"timed out after {TIMEOUT_SECONDS} s"), {}
+        except OSError as exc:
+            return _status("failed", version=version, command=shown, error=str(exc)[:MESSAGE_LIMIT]), {}
+        try:
+            data = json.loads(proc.stdout) if proc.stdout.strip() else None
+        except ValueError:
+            data = None
+        if proc.returncode != 0 or not isinstance(data, dict):
+            return _status("failed", version=version, command=shown, exit_code=proc.returncode, error=_tail(proc.stderr) or "no JSON report"), {}
+        found = data.get("Results")
+        results += found if isinstance(found, list) else []
+    return _status("ran", version=version, command=shown, exit_code=0, role="leads only"), {"Results": results}
 
 
 def normalise_trivy(raw: object, space_copy: str = "") -> tuple[list[dict[str, Any]], int]:
@@ -841,7 +991,13 @@ def scan(paths: list[str], cwd: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     findings = sorted(t_findings + c_findings + v_findings, key=sort_key)
     report = {
         "tools": {"tflint": tflint_status, "checkov": checkov_status, "trivy": trivy_status},
-        "scope": {"modules": scope.modules, "plans": scope.plans, "files": len(scope.files)},
+        "scope": {
+            "modules": scope.modules,
+            "plans": scope.plans,
+            "files": len(scope.files),
+            "local_modules_copied": scope.called,
+            "remote_module_sources": scope.remote_sources,
+        },
         "findings": [f for f in findings if f["role"] != "not-raised"],
         "not_raised": group_not_raised(findings),
         "unparsed": {"tflint": t_unparsed, "checkov": c_unparsed, "trivy": v_unparsed},

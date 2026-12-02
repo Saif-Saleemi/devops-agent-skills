@@ -20,9 +20,10 @@ From each `resource_changes[].change.actions`:
 | `["read"]` | read (data sources; not in the headline numbers) |
 | `["no-op"]` | nothing to do |
 
-Anything else is `other`: list it and raise TFR-PLAN-006. Terraform's own
-summary counts a replace as one add and one destroy; the script gives
-both, so the user can match them with `terraform plan` output.
+Anything else is `other`: list it and raise TFR-PLAN-006. `terraform plan`
+sums a replace as one add and one destroy; the script also gives the
+counts that way (`terraform_summary`), so the user can match them with
+the plan output.
 
 `action_reason` says why: `replace_because_cannot_update` (an attribute
 that forces replacement changed; `replace_paths` names it),
@@ -64,6 +65,11 @@ unknown reasons as unspecified.
   shown may be incomplete; ask for a fresh plan.
 - Resources being imported (`importing`) or moved (`previous_address`)
   are listed, not raised.
+- A delete with `deposed` set removes a leftover object from a failed
+  create-before-destroy, not the live one: list it, but it is not a
+  stateful impact.
+- The script refuses state JSON (`terraform show -json` with no plan
+  file): it has no planned changes. Ask for the plan's JSON instead.
 
 ## Stateful types
 

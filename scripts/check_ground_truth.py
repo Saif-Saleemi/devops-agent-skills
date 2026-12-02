@@ -105,8 +105,11 @@ def normalise(raw_zizmor: list[Any], raw_actionlint: list[Any], cwd: Path) -> di
 
 
 def _git_copy(fixture: Path, dest: Path) -> Path:
+    """The fixture as a fresh git repository, as an eval run sees it.
+    `.terraform/` is left out: `terraform init` (CI validates the fixtures
+    first) leaves provider binaries there, which a scan never reads."""
     repo = dest / "repo"
-    shutil.copytree(fixture, repo)
+    shutil.copytree(fixture, repo, ignore=shutil.ignore_patterns(".terraform"))
     for args in (
         ["init", "-q", "-b", "main"],
         ["add", "-A"],

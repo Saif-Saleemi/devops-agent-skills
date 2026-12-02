@@ -54,11 +54,22 @@ trivy config --format json --quiet --skip-check-update --config <empty> --ignore
   `--fix`, and never run a scanner yourself in another form.
 - **trivy gives leads only.** If trivy is already installed it runs, and
   its findings have the role `lead`: check each by reading. It never
-  confirms a finding and never appears in a label.
-- **Unreadable output.** `unparsed` counts scanner entries the script
-  could not read, and `skipped_paths` lists paths it did not copy (for
-  example symlinks). If either is not empty, say so on the `Not checked:`
-  line.
+  confirms a finding and never appears in a label. trivy downloads every
+  remote module source it sees and cannot be told not to, so when the code
+  calls a remote module (`scope.remote_module_sources`) it is `skipped`
+  rather than let the repository choose hosts for this machine to contact.
+- **Modules.** Local modules the code calls (`source = "../modules/x"`)
+  are copied too, so tflint can follow them (`scope.local_modules_copied`).
+  A local source outside the current folder is not copied: it is in
+  `skipped_paths`, and tflint does not follow module calls in that root
+  (`modules_not_followed`). Remote modules are never fetched by any tool.
+- **Plans.** A plan-only review runs checkov (and trivy) once per plan
+  file, so each finding keeps the plan's path.
+- **Unreadable input and output.** `unparsed` counts scanner entries the
+  script could not read, checkov's `parsing_errors` lists files it could
+  not parse (so it checked nothing in them), and `skipped_paths` lists paths
+  the script did not copy (for example symlinks). Put any of them, and
+  `modules_not_followed`, on the `Not checked:` line.
 
 ## Rule mapping
 

@@ -211,6 +211,17 @@ class GenericCompareTest(unittest.TestCase):
         self.assertEqual(found, ["/home/u/m/main.tf", "/m/main.tf"])
 
 
+class GitCopyTest(unittest.TestCase):
+    def test_terraform_folders_are_not_copied(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "fixture"
+            support.write(fixture / "main.tf", "# module\n")
+            support.write(fixture / ".terraform" / "providers" / "provider-binary", "x" * 10)
+            repo = check_ground_truth._git_copy(fixture, Path(tmp) / "out")
+            self.assertTrue((repo / "main.tf").is_file())
+            self.assertFalse((repo / ".terraform").exists())
+
+
 class SkillSelectionTest(unittest.TestCase):
     def test_no_planted_file_means_nothing_is_checked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
