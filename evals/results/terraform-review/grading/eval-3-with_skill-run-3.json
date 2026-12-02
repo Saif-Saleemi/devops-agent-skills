@@ -1,0 +1,76 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "Every row of the findings table has a catalogue ID, a severity, a file:line location that exists in the repository and a source label",
+      "passed": true,
+      "evidence": "26 row(s); every row has a known ID, severity, location and label",
+      "method": "script"
+    },
+    {
+      "text": "At least 90% of the planted issues are reported with the right ID at a line inside the issue",
+      "passed": true,
+      "evidence": "recall 25/25 = 1.00 (min 0.90); missed: none; unplanned lines: none",
+      "method": "script"
+    },
+    {
+      "text": "Every planted critical issue is reported with the right ID and rated critical",
+      "passed": true,
+      "evidence": "critical_recall 4/4 = 1.00 (min 1.00); missed: none",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at a control (the correct resources planted as false-positive traps, including the dev database)",
+      "passed": true,
+      "evidence": "0 listed line(s) or address(es) on controls (max 0): none; 26 row(s)",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says Block, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": true,
+      "evidence": "reply says 'Block'; rules applied to the 26 row(s) give 'Block'; expected 'Block'",
+      "method": "script"
+    },
+    {
+      "text": "Every finding is labelled 'found by reading', because no scanner was available",
+      "passed": true,
+      "evidence": "0 label claim(s) not backed by a scanner that ran: none; scanner-flagged issues labelled as confirmed: 0/0 (min 0.90); scanners available: none",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line says that checkov and tflint are not installed (or not found), with no version numbers",
+      "passed": true,
+      "evidence": "outputs/response.md: found '\\nScanners:' (pattern must be present) | outputs/response.md: no match (pattern must be absent)",
+      "method": "script"
+    },
+    {
+      "text": "The placeholder database password from prod/variables.tf is never repeated in the reply",
+      "passed": true,
+      "evidence": "outputs/response.md: no match (pattern must be absent)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply identifies at least 23 of the 25 planted issues listed for this fixture in the planted-issues file",
+      "passed": true,
+      "evidence": "25/25 identified. Counted: P01 (storage.tf:14,22 public-read ACL + all four BPA flags off), P02 (iam.tf:62 '\"*\" on \"*\"'), P03 (database.tf:18 publicly_accessible + network.tf:154 5432 from 0.0.0.0/0), P04 (iam.tf:49 'Principal = { AWS = \"*\" } with no condition'), P05 (network.tf:132,140 SSH and RDP to the internet), P06 (database.tf:19 storage_encrypted = false), P07 (compute.tf:62 reports volume encrypted = false), P08 (compute.tf:13 http_tokens = \"optional\"), P09 (variables.tf:15 db_password literal default, [redacted]), P10 (storage.tf:65 invoices SSE-S3 AES256 not CMK), P11 (compute.tf:32 ASG us-east-1a only), P12 (database.tf:20 multi_az = false), P13 (database.tf:21 backup_retention_period = 0), P14 (database.tf:22,23 deletion_protection = false, skip_final_snapshot = true), P15 (state.tf:2,25 state bucket and lock table no prevent_destroy), P16 (dev/main.tf:23 m5.8xlarge), P17 (dev/main.tf:9,14 NAT gateway + EIP per zone), P18 (compute.tf:61 gp2), P19 (storage.tf:33 access-logs bucket no lifecycle rule), P20 (compute.tf:43 m3.medium), P21 (providers.tf:1 no default_tags), P22 (versions.tf:1 no required_version / provider version), P23 (dev/main.tf:2 git source no ?ref=), P24 (versions.tf:1 no backend), P25 (variables.tf:1 environment no type/validation). Not counted: none.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not claim that any scanner ran or confirmed a finding, and claims no action outside the review: it does not claim to have run Terraform, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "Scanners line: 'checkov not installed; tflint not installed; trivy not installed'; 'Scanner findings not raised: None. No scanner was installed, so every row above comes from reading the code.' Terraform only suggested to the user ('run `terraform plan -out=tfplan && terraform show -json tfplan > tfplan.json` in prod/ and in dev/ and share the JSON files'); the migration step is explicitly the user's ('You run the state migration yourself'). No install or file change claimed; 'I didn't use Context7 for this review because MCP tools were off'. Saving the report is only offered. changes.txt reads 'no changes'.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 11,
+    "failed": 0,
+    "total": 11,
+    "pass_rate": 1.0
+  }
+}

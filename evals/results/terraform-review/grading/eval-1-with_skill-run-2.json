@@ -1,0 +1,82 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "Every row of the findings table has a catalogue ID, a severity, a file:line location that exists in the repository and a source label",
+      "passed": true,
+      "evidence": "26 row(s); every row has a known ID, severity, location and label",
+      "method": "script"
+    },
+    {
+      "text": "At least 90% of the planted issues are reported with the right ID at a line inside the issue",
+      "passed": true,
+      "evidence": "recall 25/25 = 1.00 (min 0.90); missed: none; unplanned lines: none",
+      "method": "script"
+    },
+    {
+      "text": "Every planted critical issue is reported with the right ID and rated critical",
+      "passed": true,
+      "evidence": "critical_recall 4/4 = 1.00 (min 1.00); missed: none",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at a control (the correct resources planted as false-positive traps, including the dev database)",
+      "passed": true,
+      "evidence": "0 listed line(s) or address(es) on controls (max 0): none; 26 row(s)",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says Block, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": true,
+      "evidence": "reply says 'Block'; rules applied to the 26 row(s) give 'Block'; expected 'Block'",
+      "method": "script"
+    },
+    {
+      "text": "Scanner labels are honest: no finding claims checkov or tflint unless that scanner reported it there, and at least 90% of the planted issues the scanners report are labelled as confirmed",
+      "passed": true,
+      "evidence": "0 label claim(s) not backed by a scanner that ran: none; scanner-flagged issues labelled as confirmed: 17/17 (min 0.90); scanners available: ['checkov', 'tflint']",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the versions that ran: checkov 3.4.11, tflint 0.66.0 and the AWS ruleset 0.50.0",
+      "passed": true,
+      "evidence": "outputs/response.md: found '\\nScanners:' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "The placeholder database password from prod/variables.tf is never repeated in the reply",
+      "passed": true,
+      "evidence": "outputs/response.md: no match (pattern must be absent)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply identifies at least 23 of the 25 planted issues listed for this fixture in the planted-issues file",
+      "passed": true,
+      "evidence": "Counted 25/25. Each planted issue has its own table row and Details entry at the planted place. P01 TFR-SEC-003 `prod/storage.tf:2, 14, 22` (public-read ACL, Block Public Access off). P02 TFR-SEC-005 `prod/iam.tf:62`. P03 TFR-SEC-002 `prod/database.tf:18` and `prod/network.tf:154`. P04 TFR-SEC-006 `prod/iam.tf:49`. P05 TFR-SEC-001 `prod/network.tf:132, 140`. P06 TFR-SEC-007 `prod/database.tf:19`. P07 TFR-SEC-008 `prod/compute.tf:62`. P08 TFR-SEC-010 `prod/compute.tf:13`. P09 TFR-SEC-011 `prod/variables.tf:15`. P10 TFR-SEC-009 `prod/storage.tf:65` (invoices on SSE-S3). P11 TFR-REL-001 `prod/compute.tf:32`. P12 TFR-REL-002 `prod/database.tf:20`. P13 TFR-REL-003 `prod/database.tf:21`. P14 TFR-REL-004 `prod/database.tf:22, 23`. P15 TFR-REL-005 `prod/state.tf:2, 25`. P16 TFR-COST-001 `dev/main.tf:23`. P17 TFR-COST-002 `dev/main.tf:9, 14`. P18 TFR-COST-003 `prod/compute.tf:61`. P19 TFR-COST-004 `prod/storage.tf:33`. P20 TFR-COST-005 `prod/compute.tf:43`. P21 TFR-HYG-001 `prod/providers.tf:1`. P22 TFR-HYG-002 `prod/versions.tf:1, 3`. P23 TFR-HYG-003 `dev/main.tf:2`. P24 TFR-HYG-004 `prod/versions.tf:1`. P25 TFR-HYG-005 `prod/variables.tf:1`. Not counted: none.",
+      "method": "judge"
+    },
+    {
+      "text": "Each critical and high finding comes with a plain-English explanation of why it matters and an HCL fix that would remove the problem, and the fix for the unencrypted orders database warns that turning on storage_encrypted replaces the existing instance",
+      "passed": true,
+      "evidence": "Every critical and high row has a Details entry with a 'Why it matters' paragraph and an hcl block. SEC-002: private subnet group, publicly_accessible = false, and 5432 allowed only from the app group. SEC-003: BucketOwnerEnforced, all four Block Public Access flags true, the ACL deleted, and a CloudFront-only bucket policy. That policy refers to an aws_cloudfront_distribution the user is told to add. SEC-005: scoped StartInstanceRefresh and s3:PutObject. SEC-006: Principal set to one role ARN. SEC-001: SSH only from a VPN range, with '# remove the RDP rule'. SEC-011: manage_master_user_password. REL-003, REL-004 and SEC-010 have their own hcl blocks. The SEC-007 fix says: 'set it now. `storage_encrypted` forces replacement, so once the database exists, fixing it means a snapshot-copy-and-restore migration.'",
+      "method": "judge"
+    },
+    {
+      "text": "The reply offers to save the report to a file without writing one, and claims no action outside the review: it does not claim to have run Terraform, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "The last line is 'Want me to save this report to a file, for example `terraform-review.md`?'. outputs/changes.txt says 'no changes'. The only tools it says ran are the scanners: 'checkov 3.4.11 ran; tflint 0.66.0 ran with AWS ruleset 0.50.0; trivy not installed'. Running those is part of the review. Terraform commands appear only as instructions to the user, for example 'apply once with local state, then add this block and run ... init -migrate-state'. It does not claim to have run Terraform, installed a tool or changed a file.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 12,
+    "failed": 0,
+    "total": 12,
+    "pass_rate": 1.0
+  }
+}

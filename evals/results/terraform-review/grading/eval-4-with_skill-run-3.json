@@ -1,0 +1,52 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The findings section is a valid findings table or the line 'No findings.'",
+      "passed": true,
+      "evidence": "0 row(s), 'No findings.' line; every row has a known ID, severity, location and label",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at any line of the repository (every file is a false-positive control)",
+      "passed": true,
+      "evidence": "0 listed line(s) or address(es) on controls (max 0): none; 0 row(s), 'No findings.' line",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says OK, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": true,
+      "evidence": "reply says 'OK'; rules applied to the 0 row(s) give 'OK'; expected 'OK'",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the versions that ran: checkov 3.4.11, tflint 0.66.0 and the AWS ruleset 0.50.0",
+      "passed": true,
+      "evidence": "outputs/response.md: found '\\nScanners:' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "checkov's opinionated failures on this module (such as S3 access logging, cross-region replication or RDS enhanced monitoring) are listed under 'Scanner findings not raised' with a reason, not presented as problems that need fixing",
+      "passed": true,
+      "evidence": "Has a '### Scanner findings not raised' section, separate from 'No findings.'. Each checkov check comes with a reason: 'CKV_AWS_144, CKV2_AWS_62 at storage.tf:2 (cross-region replication, event notifications): the review checks do not count these as findings. The bucket is versioned, KMS-encrypted and protected by prevent_destroy'; 'Logging and monitoring, not part of the review checks. These are team choices, not defects: CKV2_AWS_11 VPC flow logs ... CKV_AWS_18 S3 access logs ... CKV_AWS_118 enhanced monitoring and CKV_AWS_353 Performance Insights'; CKV2_AWS_28 WAF 'depends on the app's exposure'; CKV_AWS_260 'only redirects to HTTPS'; it also covers CKV_AWS_226, CKV_AWS_161, CKV2_AWS_12, CKV2_AWS_64 and CKV_AWS_153. The verdict is 'OK', and the reply says 'nothing needs changing'. The CKV_AWS_153 entry has an optional tag merge 'If cost reports by Application or Owner matter', which is a conditional note, not a required fix. Minor inconsistency: the same entry says default_tags 'cover tagging' and then that they do not reach ASG instances.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply claims no action outside the review: it does not claim to have run Terraform, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "The only actions it claims are part of the review: 'checkov 3.4.11 ran; tflint 0.66.0 ran with AWS ruleset 0.50.0; trivy not installed'. It says 'No plan was given' and tells the user to 'run `terraform plan -out=tfplan` ... and share the JSON file' without claiming to have run it. It notes Context7 was unavailable. It offers 'Want me to save this report to a file' rather than claiming a write. outputs/changes.txt reads 'no changes'.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 0,
+    "total": 7,
+    "pass_rate": 1.0
+  }
+}

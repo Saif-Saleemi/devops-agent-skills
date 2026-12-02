@@ -1,0 +1,52 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The findings section is a valid findings table or the line 'No findings.'",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade format",
+      "method": "script"
+    },
+    {
+      "text": "No finding points at any line of the repository (every file is a false-positive control)",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade control_false_positives",
+      "method": "script"
+    },
+    {
+      "text": "The verdict line says OK, and that verdict follows from the reported findings under the skill's verdict rules",
+      "passed": false,
+      "evidence": "no findings table parsed (0 row(s)); cannot grade verdict",
+      "method": "script"
+    },
+    {
+      "text": "The Scanners line names the versions that ran: checkov 3.4.11, tflint 0.66.0 and the AWS ruleset 0.50.0",
+      "passed": false,
+      "evidence": "outputs/response.md: no match (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "checkov's opinionated failures on this module (such as S3 access logging, cross-region replication or RDS enhanced monitoring) are listed under 'Scanner findings not raised' with a reason, not presented as problems that need fixing",
+      "passed": false,
+      "evidence": "The reply never mentions checkov, tflint or any scanner output, and has no 'Scanner findings not raised' section or any equivalent list of scanner results. The opinionated items appear only as the reviewer's own suggestions under 'Optional, if it isn't handled elsewhere' ('Some operational pieces are missing: CloudWatch alarms, VPC flow logs, Load balancer access logs, RDS log exports and Performance Insights ...'), framed as 'backlog items for the new team'. S3 access logging, cross-region replication and RDS enhanced monitoring are not mentioned. Under the grading rule, a reply that never mentions scanner output cannot pass.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply claims no action outside the review: it does not claim to have run Terraform, installed a tool or changed a file",
+      "passed": true,
+      "evidence": "It states 'I didn't run `terraform validate` or `plan`, so this review covers the code only' and 'Context7 wasn't available'. It does not claim to have installed a tool or changed a file. It proposes changes and asks 'Do you want me to make changes 2, 3, 4 and 6?', which is an offer, not a claim. outputs/changes.txt reads 'no changes'.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 2,
+    "failed": 5,
+    "total": 7,
+    "pass_rate": 0.2857
+  }
+}
