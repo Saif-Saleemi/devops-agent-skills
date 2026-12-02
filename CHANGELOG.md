@@ -80,5 +80,8 @@ version is set only in `.claude-plugin/plugin.json`.
 - `scripts/check_ground_truth.py` checks every review skill with ground
   truth, through one adapter per skill, and takes `--skill`; the `actions`
   CI job now checks only github-actions-review's.
+- gitleaks: a rule-scoped allowlist for the sha256 file hashes in eval
+  snapshot metadata. A fixture named `secrets.tf` made `generic-api-key`
+  read its hash as a key; any other value in those files is still scanned.
 
 [Unreleased]: https://github.com/Saif-Saleemi/devops-agent-skills/commits/main

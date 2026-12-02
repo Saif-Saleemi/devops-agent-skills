@@ -6,7 +6,22 @@ title = "devops-agent-skills"
 [extend]
 useDefault = true
 
-# No allowlists yet. If a test fixture ever needs an obviously fake secret,
-# add an [[allowlists]] entry with condition = "AND" that matches both the
-# fixture's path and the placeholder value, with a description saying why,
-# so a real secret anywhere else still fails the scan.
+# Keep allowlists narrow: a rule-scoped [[rules.allowlists]] entry with
+# condition = "AND" that matches both the path and the value, with a
+# description saying why, so a real secret anywhere else still fails the
+# scan. Avoid global path allowlists: `gitleaks dir` skips matching files
+# entirely, whatever the condition.
+
+# Eval snapshots record the sha256 of every hashed file, keyed by its path.
+# The key of a fixture named secrets.tf makes the generic-api-key rule read
+# that hash as a key. This rule-scoped allowlist ignores only a bare
+# 64-hex-digit value in an eval snapshot's meta.json (a global path
+# allowlist would make directory scans skip the whole file).
+[[rules]]
+id = "generic-api-key"
+
+    [[rules.allowlists]]
+    description = "sha256 file hashes in eval snapshot metadata"
+    condition = "AND"
+    paths = ['''(^|/)evals/results/[^/]+/meta\.json$''']
+    regexes = ['''^[0-9a-f]{64}$''']
