@@ -31,7 +31,9 @@ writes nothing in the repository:
   if already installed, runs without check updates, version check or
   telemetry, and its findings are leads only: they never confirm a
   finding. trivy downloads every remote module source it sees, so it is
-  skipped when the code calls one, or a module block cannot be read.
+  skipped when the code calls one, a module block cannot be read, or the
+  script cannot rule a hidden one out; its HTTP and git traffic is also
+  sent to a closed local port.
 - Tools are taken only from absolute PATH entries outside the reviewed
   tree, and never through a symlink into it. Any other tool is reported as
   "not installed" (with a note when a copy exists inside the tree).
@@ -64,7 +66,7 @@ import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 TIMEOUT_SECONDS = 300
 COPY_SUFFIXES = (".tf", ".tf.json", ".tfvars", ".tfvars.json")
@@ -171,6 +173,9 @@ class Scope:
     unresolved: list[str] = field(default_factory=list)
     # Module sources that are not local paths; trivy would download them.
     remote_sources: list[str] = field(default_factory=list)
+    # Files that might hide a module call (see module_sources); trivy is
+    # skipped for them too.
+    doubts: list[str] = field(default_factory=list)
 
 
 def _rel(path: Path, cwd: Path) -> str | None:
@@ -203,6 +208,8 @@ def plan_problem(path: Path) -> str | None:
         return "not UTF-8 text"
     except json.JSONDecodeError as exc:
         return f"not valid JSON (line {exc.lineno}, column {exc.colno}); it may be cut short"
+    except RecursionError:
+        return "JSON nested too deeply"
     if not isinstance(data, dict) or "format_version" not in data:
         return "not `terraform show -json` output"
     if "resource_changes" not in data and "planned_values" not in data:
@@ -248,20 +255,33 @@ def _consider(path: Path, cwd: Path, scope: Scope, explicit: bool) -> None:
 
 # ---------------------------------------------------------------- module sources
 
-IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
-HEREDOC_RE = re.compile(r"<<-?([A-Za-z_][A-Za-z0-9_]*)[ \t]*\n")
+IDENT_RE = re.compile(r"[^\W\d][\w-]*")
+HEREDOC_RE = re.compile(r"<<-?([^\W\d][\w-]*)[^\S\n]*\n")
+# The word `module` standing alone: every one must be the keyword of a
+# module block the reader parsed, or the file may hide one.
+MODULE_WORD_RE = re.compile(r"(?<![\w.-])module(?![\w.-])")
+# Line breaks and spaces HCL and this reader may not agree on.
+UNUSUAL_RE = re.compile("[\r\f\v\x85  ﻿]")
+ESCAPES = {'"': '"', "\\": "\\", "n": "\n", "r": "\r", "t": "\t"}
 
 
 class HclError(ValueError):
     """The text could not be read safely (an unclosed string, comment or
-    heredoc)."""
+    heredoc, or duplicate JSON keys)."""
+
+
+class ModuleRead(NamedTuple):
+    """What one Terraform file says about its module calls."""
+
+    sources: list[str]  # plain string sources, unescaped
+    problems: list[str]  # module blocks (or the file) that could not be read
+    doubts: list[str]  # reasons the file might hide a module block
 
 
 def _skip_string(text: str, i: int) -> tuple[int, str]:
     """From the opening quote at i, the index after the closing quote and
-    the string's literal text. Template interpolations (${...}, %{...}),
-    which may hold nested strings, are skipped; a string that contains one
-    is returned with its raw text."""
+    the string's raw text (escapes kept). Template interpolations (${...},
+    %{...}), which may hold nested strings, are skipped and kept raw."""
     assert text[i] == '"'
     i += 1
     out: list[str] = []
@@ -296,11 +316,39 @@ def _skip_string(text: str, i: int) -> tuple[int, str]:
     raise HclError("unclosed string")
 
 
-def hcl_tokens(text: str) -> list[tuple[str, str]]:
-    """Tokens of HCL text: ("ident", name), ("str", literal text), or
-    ("punct", "{" | "}" | "=" | other). Comments and heredocs are dropped.
-    Raises HclError on anything it cannot read safely."""
-    tokens: list[tuple[str, str]] = []
+def unescape(raw: str) -> str | None:
+    """An HCL quoted string's value from its raw text, or None for an
+    escape this reader does not know."""
+    out: list[str] = []
+    i = 0
+    while i < len(raw):
+        if raw[i] != "\\":
+            out.append(raw[i])
+            i += 1
+            continue
+        code = raw[i + 1 : i + 2]
+        if code in ESCAPES:
+            out.append(ESCAPES[code])
+            i += 2
+            continue
+        width = {"u": 4, "U": 8}.get(code)
+        digits = raw[i + 2 : i + 2 + width] if width else ""
+        if not width or len(digits) != width or not all(c in "0123456789abcdefABCDEF" for c in digits):
+            return None
+        value = int(digits, 16)
+        if value > 0x10FFFF:
+            return None
+        out.append(chr(value))
+        i += 2 + width
+    return "".join(out)
+
+
+def hcl_tokens(text: str) -> list[tuple[str, str, int]]:
+    """Tokens of HCL text as (kind, value, offset): ("ident", name),
+    ("str", raw text), or ("punct", "{" | "}" | "=" | other). Comments and
+    heredocs are dropped. Raises HclError on anything it cannot read
+    safely."""
+    tokens: list[tuple[str, str, int]] = []
     i = 0
     while i < len(text):
         ch = text[i]
@@ -315,90 +363,127 @@ def hcl_tokens(text: str) -> list[tuple[str, str]]:
                 raise HclError("unclosed comment")
             i = end + 2
         elif ch == '"':
+            start = i
             i, value = _skip_string(text, i)
-            tokens.append(("str", value))
+            tokens.append(("str", value, start))
         elif text.startswith("<<", i):
             match = HEREDOC_RE.match(text, i)
             if not match:
-                tokens.append(("punct", "<"))
+                tokens.append(("punct", "<", i))
                 i += 1
                 continue
             marker = match.group(1)
-            closing = re.compile(rf"^[ \t]*{re.escape(marker)}[ \t]*$", re.M)
+            closing = re.compile(rf"^[^\S\n]*{re.escape(marker)}[^\S\n]*$", re.M)
             found = closing.search(text, match.end())
             if not found:
                 raise HclError("unclosed heredoc")
+            tokens.append(("str", "", i))
             i = found.end()
-            tokens.append(("str", ""))
         else:
             match = IDENT_RE.match(text, i)
             if match:
-                tokens.append(("ident", match.group(0)))
+                tokens.append(("ident", match.group(0), i))
                 i = match.end()
             else:
-                tokens.append(("punct", ch))
+                tokens.append(("punct", ch, i))
                 i += 1
     return tokens
 
 
-def module_sources(text: str, is_json: bool) -> tuple[list[str], list[str]]:
-    """(sources, problems) for the module blocks of one Terraform file.
-    Only module blocks count: providers have a `source` too. A module block
-    whose source is not a plain string, or a file that cannot be read, gives
-    a problem instead, so callers can fail closed."""
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """json.loads object hook: HCL's JSON reader keeps every duplicate key
+    as another block, json.loads only the last, so refuse them."""
+    keys = [key for key, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise HclError("duplicate JSON keys")
+    return dict(pairs)
+
+
+def _json_module_sources(text: str) -> ModuleRead:
+    try:
+        data = json.loads(text, object_pairs_hook=_unique_keys)
+    except HclError as exc:
+        return ModuleRead([], [str(exc)], [])
+    except (ValueError, RecursionError):
+        return ModuleRead([], ["not valid JSON (or nested too deeply)"], [])
+    modules = data.get("module") if isinstance(data, dict) else None
+    if modules is None:
+        return ModuleRead([], [], [])
+    bodies: list[Any] = []
+    for value in modules if isinstance(modules, list) else [modules]:
+        if not isinstance(value, dict):
+            return ModuleRead([], ["unexpected module structure"], [])
+        for item in value.values():
+            bodies += item if isinstance(item, list) else [item]
+    sources = [b["source"] for b in bodies if isinstance(b, dict) and isinstance(b.get("source"), str)]
+    problems = ["a module block has no plain string source"] if len(sources) != len(bodies) else []
+    return ModuleRead(sources, problems, [])
+
+
+def module_sources(text: str, is_json: bool) -> ModuleRead:
+    """The module calls of one Terraform file. Only module blocks count:
+    providers have a `source` too. It fails closed in two ways:
+
+    - a module block whose source is not one plain string, or a file the
+      reader cannot read, is a problem (callers treat it as remote);
+    - every standalone word `module` must be the keyword of a block the
+      reader parsed. If one is not (a comment, a string, or a block the
+      reader misread), it is a doubt: the file might hide a module call,
+      so trivy, which would download it, is not run."""
     if is_json:
-        try:
-            data = json.loads(text)
-        except ValueError:
-            return [], ["not valid JSON"]
-        modules = data.get("module") if isinstance(data, dict) else None
-        if modules is None:
-            return [], []
-        bodies: list[Any] = []
-        for value in modules if isinstance(modules, list) else [modules]:
-            if not isinstance(value, dict):
-                return [], ["unexpected module structure"]
-            for item in value.values():
-                bodies += item if isinstance(item, list) else [item]
-        sources = [b["source"] for b in bodies if isinstance(b, dict) and isinstance(b.get("source"), str)]
-        problems = ["a module block has no plain string source"] if len(sources) != len(bodies) else []
-        return sources, problems
+        return _json_module_sources(text)
+    text = text.replace("\r\n", "\n")
+    if "module" not in text:
+        return ModuleRead([], [], [])
+    if UNUSUAL_RE.search(text):
+        return ModuleRead([], ["unusual line break or space character (form feed, lone carriage return...)"], [])
     try:
         tokens = hcl_tokens(text)
     except HclError as exc:
-        return [], [str(exc)]
+        return ModuleRead([], [str(exc)], [])
+    except RecursionError:
+        return ModuleRead([], ["strings nested too deeply"], [])
     sources: list[str] = []
     problems: list[str] = []
+    keywords: set[int] = set()
     depth = 0
     n = 0
     while n < len(tokens):
-        kind, value = tokens[n]
+        kind, value, offset = tokens[n]
         if depth == 0 and kind == "ident" and value == "module":
+            keywords.add(offset)
             label = tokens[n + 1] if n + 1 < len(tokens) else None
             brace = tokens[n + 2] if n + 2 < len(tokens) else None
-            if not label or label[0] not in ("str", "ident") or brace != ("punct", "{"):
+            if not label or label[0] not in ("str", "ident") or not brace or brace[:2] != ("punct", "{"):
                 problems.append("a module block could not be read")
                 n += 1
                 continue
-            body_depth, m, source = 1, n + 3, ""
+            body_depth, m, found = 1, n + 3, []
             while m < len(tokens) and body_depth:
-                token = tokens[m]
+                token = tokens[m][:2]
                 if token == ("punct", "{"):
                     body_depth += 1
                 elif token == ("punct", "}"):
                     body_depth -= 1
-                elif body_depth == 1 and token == ("ident", "source") and m + 2 < len(tokens) and tokens[m + 1] == ("punct", "="):
+                elif body_depth == 1 and token == ("ident", "source") and m + 2 < len(tokens) and tokens[m + 1][:2] == ("punct", "="):
                     assigned = tokens[m + 2]
-                    following = tokens[m + 3] if m + 3 < len(tokens) else ("punct", "}")
+                    following = tokens[m + 3] if m + 3 < len(tokens) else ("punct", "}", 0)
                     # Plain: one string without interpolation that is the
                     # whole expression (the next argument or `}` follows).
-                    plain = assigned[0] == "str" and "${" not in assigned[1] and (following[0] == "ident" or following == ("punct", "}"))
-                    source = assigned[1] if plain else ""
+                    plain = (
+                        assigned[0] == "str"
+                        and "${" not in assigned[1]
+                        and "%{" not in assigned[1]
+                        and (following[0] == "ident" or following[:2] == ("punct", "}"))
+                    )
+                    found.append(unescape(assigned[1]) if plain else None)
                 m += 1
             if body_depth:
                 problems.append("a module block is not closed")
-            elif source:
-                sources.append(source)
+            elif len(found) > 1:
+                problems.append("a module block has more than one source")
+            elif found and found[0]:
+                sources.append(found[0])
             else:
                 problems.append("a module block has no plain string source")
             n = m
@@ -408,23 +493,50 @@ def module_sources(text: str, is_json: bool) -> tuple[list[str], list[str]]:
         elif (kind, value) == ("punct", "}"):
             depth = max(depth - 1, 0)
         n += 1
-    return sources, problems
+    doubts = [
+        f"line {text.count(chr(10), 0, match.start()) + 1}: the word `module` is not a module block the script could read"
+        for match in MODULE_WORD_RE.finditer(text)
+        if match.start() not in keywords
+    ]
+    return ModuleRead(sources, problems, doubts)
+
+
+LOCAL_PREFIXES = ("./", "../", ".\\", "..\\")
 
 
 def is_local_source(source: str) -> bool:
-    return source.startswith(("./", "../"))
+    """A local path, as Terraform reads it (backslashes too)."""
+    return source.startswith(LOCAL_PREFIXES)
+
+
+REDACT_RE = re.compile(r"(://)[^/@\s]+@|((?:sshkey|token|password)=)[^&\s]+", re.I)
+
+
+def redact_source(source: str) -> str:
+    """A module source without credentials (user:password@, sshkey=...),
+    which some sources carry."""
+    return REDACT_RE.sub(lambda m: f"{m.group(1)}[redacted]@" if m.group(1) else f"{m.group(2)}[redacted]", source)
+
+
+def _read_terraform(path: Path) -> str:
+    """A Terraform file's text, exactly as written (no newline
+    translation). Raises OSError, or ValueError if it is not UTF-8."""
+    return path.read_bytes().decode("utf-8-sig")
 
 
 def _follow_modules(scope: Scope, cwd: Path) -> None:
     """Copy the local modules that the reviewed code calls, so tflint can
     follow them, and record what cannot be followed:
 
-    - remote module sources (and module blocks that cannot be read, which
-      count as remote, so trivy is skipped: it would download them);
-    - local sources outside the current folder, or missing, which are not
-      copied: every root that reaches one, directly or through other local
-      modules, is marked unresolved, and tflint does not follow module
-      calls there."""
+    - remote module sources, and module blocks or files that cannot be
+      read (which count as remote): trivy is skipped, it would download
+      them;
+    - doubts: words `module` that are not a block the reader parsed, so a
+      module call might be hidden: trivy is skipped too;
+    - local sources outside the current folder, missing or unreadable,
+      which are not copied: every root that reaches one, directly or
+      through other local modules, is marked unresolved, and tflint does
+      not follow module calls there."""
     reach: dict[str, set[str]] = {root: {root} for root in scope.modules}
     queue = sorted(reach)
     while queue:
@@ -432,41 +544,50 @@ def _follow_modules(scope: Scope, cwd: Path) -> None:
         roots = reach[folder]
         for rel in [f for f in scope.files if posixpath_dir(f) == folder and f.endswith(MODULE_SUFFIXES)]:
             try:
-                text = (cwd / rel).read_text(encoding="utf-8-sig", errors="replace")
+                read = module_sources(_read_terraform(cwd / rel), rel.endswith(".json"))
             except OSError as exc:
-                sources, problems = [], [f"unreadable ({exc.strerror or exc})"]
-            else:
-                sources, problems = module_sources(text, rel.endswith(".json"))
-            for problem in problems:
+                read = ModuleRead([], [f"unreadable ({exc.strerror or exc})"], [])
+            except ValueError:
+                read = ModuleRead([], ["not UTF-8 text"], [])
+            for problem in read.problems:
                 scope.remote_sources.append(f"{rel}: {problem}")
                 scope.unresolved.extend(roots)
-            for source in sources:
+            scope.doubts.extend(f"{rel}: {doubt}" for doubt in read.doubts)
+            for source in read.sources:
                 if not is_local_source(source):
-                    scope.remote_sources.append(f"{rel}: {source}")
+                    scope.remote_sources.append(f"{rel}: {redact_source(source)}")
                     continue
-                target = os.path.normpath(os.path.join(folder, source)).replace(os.sep, "/")
+                target = os.path.normpath(os.path.join(folder, source.replace("\\", "/"))).replace(os.sep, "/")
                 target_dir = cwd / target
+                where = f"{rel}: {source}"
                 if target == ".." or target.startswith("../") or not _inside(target_dir, cwd):
-                    scope.skipped.append({"path": f"{rel}: {source}", "reason": "local module outside the current folder; not copied"})
+                    scope.skipped.append({"path": where, "reason": "local module outside the current folder; not copied"})
                     scope.unresolved.extend(roots)
                     continue
                 if not target_dir.is_dir() or target_dir.is_symlink():
-                    scope.skipped.append({"path": f"{rel}: {source}", "reason": "local module folder not found (or a symlink); not copied"})
+                    scope.skipped.append({"path": where, "reason": "local module folder not found (or a symlink); not copied"})
                     scope.unresolved.extend(roots)
                     continue
                 known = reach.setdefault(target, set())
                 if roots <= known:
                     continue
+                if target not in scope.modules and target not in scope.called:
+                    try:
+                        names = sorted(os.listdir(target_dir))
+                    except OSError as exc:
+                        scope.skipped.append({"path": where, "reason": f"local module folder unreadable: {exc.strerror or exc}"})
+                        scope.unresolved.extend(roots)
+                        continue
+                    scope.called.append(target)
+                    for name in names:
+                        _consider(target_dir / name, cwd, scope, explicit=False)
                 known |= roots
                 queue.append(target)
-                if target not in scope.modules and target not in scope.called:
-                    scope.called.append(target)
-                    for name in sorted(os.listdir(target_dir)):
-                        _consider(target_dir / name, cwd, scope, explicit=False)
     scope.files = sorted(set(scope.files))
     scope.called = sorted(set(scope.called))
     scope.unresolved = sorted(set(scope.unresolved) & set(scope.modules))
     scope.remote_sources = sorted(set(scope.remote_sources))
+    scope.doubts = sorted(set(scope.doubts))
 
 
 def _dot_folder_has_terraform(folder: Path) -> bool:
@@ -731,6 +852,9 @@ class ScanSpace:
         for folder in (self.copy, self.work):
             if folder.exists() and not _remove_tree(folder):
                 self.leftover.append(str(folder))
+                # Said here too, so an error exit cannot hide it.
+                print(f"run_tf_scanners: could not remove the temporary folder {folder}; "
+                      "delete it by hand (it may hold *.tfvars values)", file=sys.stderr)
 
 
 def make_copy(scope: Scope, cwd: Path, dest: Path) -> list[dict[str, str]]:
@@ -1106,6 +1230,19 @@ def normalise_checkov(raw: object) -> tuple[list[dict[str, Any]], int]:
 # ---------------------------------------------------------------- trivy (leads)
 
 
+# A second line of defence against module downloads, should the reader
+# miss one: HTTP(S) goes to a closed local port, git may use only local
+# files, and ssh fails. trivy and git honour the proxy variables.
+DEAD_PROXY = "http://127.0.0.1:9"
+TRIVY_ENV = {
+    "AWS_EC2_METADATA_DISABLED": "true",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_ALLOW_PROTOCOL": "file",
+    "GIT_SSH_COMMAND": "false",
+    **{name: DEAD_PROXY for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")},
+}
+
+
 def trivy_commands(exe: str, space: ScanSpace, scope: Scope) -> list[list[str]]:
     """The fixed trivy commands: the copied tree, or each copied plan for a
     plan-only review."""
@@ -1133,14 +1270,15 @@ def run_trivy(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[s
     exe = find_tool("trivy", roots)
     if exe is None:
         return missing_tool_status("trivy"), {}
-    if scope.remote_sources and scope.modules:
-        return _status("skipped", error="the code calls remote (or unreadable) modules, which trivy would download; not run"), {}
+    if scope.modules and (scope.remote_sources or scope.doubts):
+        reason = "the code calls remote (or unreadable) modules" if scope.remote_sources else "the script cannot rule out a hidden module call"
+        return _status("skipped", error=f"{reason}, which trivy would download; not run", module_doubts=scope.doubts), {}
     commands = trivy_commands(exe, space, scope)
     if not commands:
         return _status("skipped", error="no Terraform files or plan in scope"), {}
     (space.work / "trivy.yaml").write_text("{}\n", encoding="utf-8")
     (space.work / "trivyignore").write_text("", encoding="utf-8")
-    env = tool_env(space.work, {"AWS_EC2_METADATA_DISABLED": "true", "GIT_TERMINAL_PROMPT": "0"})
+    env = tool_env(space.work, TRIVY_ENV)
     shown = [Path(exe).name, *[a.replace(str(space.copy), "<copy>").replace(str(space.work), "<work>") for a in commands[0][1:]]]
     try:
         version_proc = run_command([exe, "--version"], space.work, env)
@@ -1280,16 +1418,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("paths", nargs="*", help='folders or files to review (default ".")')
     args = parser.parse_args(argv)
-    # A SIGTERM (a caller's timeout, say) becomes SystemExit, so ScanSpace
-    # still removes the copy, which may hold *.tfvars secrets.
+    # A SIGTERM (a caller's timeout, say) or SIGHUP becomes SystemExit, so
+    # ScanSpace still removes the copy, which may hold *.tfvars secrets.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    if hasattr(signal, "SIGHUP"):
+        signal.signal(signal.SIGHUP, lambda *_: sys.exit(129))
     try:
         report, _ = scan(args.paths or ["."], Path.cwd())
     except (OSError, ValueError) as exc:
         print(f"run_tf_scanners: {exc}", file=sys.stderr)
         return 1
-    for folder in report.get("cleanup_failed", []):
-        print(f"run_tf_scanners: could not remove the temporary folder {folder}; delete it by hand", file=sys.stderr)
     sys.stdout.write(compact_json(report))
     return 0
 

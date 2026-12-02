@@ -9,6 +9,8 @@ failure.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -464,9 +466,9 @@ class ModuleSourceTest(unittest.TestCase):
               version = "5.1.2"
             }
             """)
-        self.assertEqual(rts.module_sources(text, False), (["../../modules/net", "terraform-aws-modules/vpc/aws"], []))
+        self.assertEqual(rts.module_sources(text, False), (["../../modules/net", "terraform-aws-modules/vpc/aws"], [], []))
         json_text = json.dumps({"module": {"a": {"source": "./a"}, "b": [{"source": "git::https://git.example.com/b.git"}]}})
-        self.assertEqual(rts.module_sources(json_text, True), (["./a", "git::https://git.example.com/b.git"], []))
+        self.assertEqual(rts.module_sources(json_text, True), (["./a", "git::https://git.example.com/b.git"], [], []))
 
     def test_local_modules_are_copied_and_outside_ones_listed(self) -> None:
         support.write(self.repo / "envs" / "prod" / "main.tf", 'module "net" {\n  source = "../../modules/net"\n}\n')
@@ -505,6 +507,10 @@ class RemoteModuleTrivyTest(ScanTestCase):
         self.scan(env)
         call = next(c for c in env.calls() if c["tool"] == "trivy" and "--version" not in c["argv"])
         self.assertEqual((call["env"]["AWS_EC2_METADATA_DISABLED"], call["env"]["GIT_TERMINAL_PROMPT"]), ("true", "0"))
+        # The second line of defence against module downloads.
+        for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+            self.assertEqual(call["env"][name], "http://127.0.0.1:9")
+        self.assertEqual((call["env"]["GIT_ALLOW_PROTOCOL"], call["env"]["GIT_SSH_COMMAND"]), ("file", "false"))
 
 
 class CheckovDetailsTest(ScanTestCase):
@@ -744,6 +750,13 @@ EVASIVE_MODULES = {
     "expression source": 'module "x" {\n  source = local.src\n}\n',
     "interpolated source": 'module "x" {\n  source = "${var.base}/x"\n}\n',
     "unclosed string": 'module "x" {\n  source = "./x\n}\n',
+    # Found by the re-review; tflint parses each of these and sees the module.
+    "hyphen in a heredoc marker": 't = <<END-X\n{\nEND-X\n\nmodule "x" {\n  source = "git::https://git.example.com/x.git"\n}\n',
+    "form feed after a heredoc marker": 'locals {\n  t = <<EOT\nx\nEOT\f\n}\nmodule "x" {\n  source = "git::https://git.example.com/x.git"\n}\n# EOT\n',
+    "interpolation in a heredoc": 'locals {\n  t = <<true\n${\ntrue\n} /*\ntrue\n}\nmodule "x" {\n  source = "git::https://git.example.com/x.git"\n}\n# */\n',
+    "comment in an interpolation": 'locals {\n  t = "${1 /* {{ */}" # "\n}\nmodule "x" {\n  source = "git::https://git.example.com/x.git"\n}\n# }"\n',
+    "lone carriage return in a comment": '# note\r/*\nmodule "x" {\n  source = "git::https://git.example.com/x.git"\n}\n# */\n',
+    "a second source": 'module "x" {\n  source = "git::https://git.example.com/x.git"\n  d = 1\n  source = "./x"\n}\n',
 }
 
 
@@ -754,21 +767,47 @@ class EvasiveModuleTest(unittest.TestCase):
     def test_each_form_is_caught(self) -> None:
         for name, text in EVASIVE_MODULES.items():
             with self.subTest(form=name):
-                sources, problems = rts.module_sources(text, False)
-                remote = [s for s in sources if not rts.is_local_source(s)]
-                self.assertTrue(remote or problems, f"{name}: {sources} {problems}")
+                read = rts.module_sources(text, False)
+                remote = [s for s in read.sources if not rts.is_local_source(s)]
+                self.assertTrue(remote or read.problems or read.doubts, f"{name}: {read}")
                 with tempfile.TemporaryDirectory() as tmp:
                     repo = Path(tmp)
-                    support.write(repo / "main.tf", text)
-                    self.assertTrue(rts.collect_scope(["."], repo).remote_sources)
+                    (repo / "main.tf").write_bytes(text.encode())
+                    scope = rts.collect_scope(["."], repo)
+                    self.assertTrue(scope.remote_sources or scope.doubts)
 
     def test_other_source_arguments_are_not_modules(self) -> None:
         text = 'resource "aws_s3_object" "x" {\n  source = "https://example.com/file"\n}\n'
-        self.assertEqual(rts.module_sources(text, False), ([], []))
+        self.assertEqual(rts.module_sources(text, False), ([], [], []))
 
     def test_bad_json_fails_closed(self) -> None:
-        self.assertEqual(rts.module_sources("{not json", True), ([], ["not valid JSON"]))
-        self.assertTrue(rts.module_sources(json.dumps({"module": {"x": {"source": 5}}}), True)[1])
+        self.assertEqual(rts.module_sources("{not json", True), ([], ["not valid JSON (or nested too deeply)"], []))
+        self.assertTrue(rts.module_sources(json.dumps({"module": {"x": {"source": 5}}}), True).problems)
+        # json.loads keeps only the last duplicate key; HCL keeps both.
+        duplicate = '{"module": {"x": {"source": "git::https://git.example.com/x.git"}}, "module": {"y": {"source": "./y"}}}'
+        self.assertEqual(rts.module_sources(duplicate, True).problems, ["duplicate JSON keys"])
+        deep = '{"a": ' * 100000 + "1" + "}" * 100000
+        self.assertTrue(rts.module_sources(deep, True).problems)
+
+    def test_deep_nesting_is_a_problem_not_a_crash(self) -> None:
+        text = 'module "x" {\n  source = "' + "${\"" * 3000 + "\"}" * 3000 + '"\n}\n'
+        self.assertTrue(rts.module_sources(text, False).problems)
+
+    def test_comments_mentioning_modules_are_doubts_not_problems(self) -> None:
+        text = '# The network module lives in ./modules/net\nmodule "net" {\n  source = "./modules/net"\n}\noutput "id" {\n  value = module.net.id\n}\n'
+        read = rts.module_sources(text, False)
+        self.assertEqual((read.sources, read.problems), (["./modules/net"], []))
+        self.assertEqual(read.doubts, ["line 1: the word `module` is not a module block the script could read"])
+
+    def test_escapes_and_backslash_paths(self) -> None:
+        text = 'module "a" {\n  source = "..\\\\modules\\\\app"\n}\nmodule "b" {\n  source = "\\u002e/b"\n}\n'
+        self.assertEqual(rts.module_sources(text, False).sources, ["..\\modules\\app", "./b"])
+        self.assertTrue(rts.is_local_source("..\\modules\\app"))
+        self.assertIsNone(rts.unescape("\\q"))
+
+    def test_credentials_in_sources_are_redacted(self) -> None:
+        self.assertEqual(rts.redact_source("git::https://user:pass@git.example.com/x.git?ref=v1"), "git::https://[redacted]@git.example.com/x.git?ref=v1")
+        self.assertEqual(rts.redact_source("git::ssh://git@git.example.com/x.git?sshkey=AAAA&ref=v1"), "git::ssh://[redacted]@git.example.com/x.git?sshkey=[redacted]&ref=v1")
 
 
 class NestedModuleTest(ScanTestCase):
@@ -893,9 +932,11 @@ class ToolFailureTest(ScanTestCase):
 
     def test_cleanup_failure_is_reported(self) -> None:
         env = Env(self.root, {})
-        with mock.patch.object(rts, "_remove_tree", return_value=False):
+        with mock.patch.object(rts, "_remove_tree", return_value=False), contextlib.redirect_stderr(io.StringIO()) as err:
             report = self.scan(env)
         self.assertEqual(len(report["cleanup_failed"]), 2)
+        # Also on stderr at once, so an error exit cannot hide it.
+        self.assertEqual(err.getvalue().count("could not remove the temporary folder"), 2)
         for folder in report["cleanup_failed"]:
             shutil.rmtree(folder, ignore_errors=True)
 
@@ -935,6 +976,36 @@ class ToolLookupTest(ScanTestCase):
         env.environ["PATH"] = os.pathsep.join([str(local_bin), env.environ["PATH"]])
         report = self.scan(env)
         self.assertEqual(report["tools"]["checkov"]["status"], "ran")
+
+
+class ModuleDoubtTest(ScanTestCase):
+    def test_trivy_is_skipped_when_a_module_call_cannot_be_ruled_out(self) -> None:
+        support.write(self.repo / "main.tf", 't = <<END-X\n{\nEND-X\n\n# the network module\n')
+        env = Env(self.root, {"tflint": "ok", "checkov": "ok", "trivy": "ok"})
+        report = self.scan(env)
+        trivy = report["tools"]["trivy"]
+        self.assertEqual(trivy["status"], "skipped")
+        self.assertIn("cannot rule out a hidden module call", trivy["error"])
+        self.assertEqual(trivy["module_doubts"], ["main.tf: line 5: the word `module` is not a module block the script could read"])
+        self.assertFalse([c for c in env.calls() if c["tool"] == "trivy"])
+        # A doubt is not a remote module: it stays out of the scope.
+        self.assertEqual(report["scope"]["remote_module_sources"], [])
+
+    def test_backslash_local_sources_are_followed(self) -> None:
+        support.write(self.repo / "envs" / "prod" / "main.tf", 'module "app" {\n  source = "..\\\\..\\\\modules\\\\net"\n}\n')
+        scope = rts.collect_scope(["envs"], self.repo)
+        self.assertEqual((scope.called, scope.unresolved, scope.remote_sources), (["modules/net"], [], []))
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read any folder")
+    def test_an_unreadable_module_folder_is_recorded(self) -> None:
+        support.write(self.repo / "envs" / "prod" / "main.tf", 'module "app" {\n  source = "../../modules/net"\n}\n')
+        (self.repo / "modules" / "net").chmod(0)
+        try:
+            scope = rts.collect_scope(["envs"], self.repo)
+        finally:
+            (self.repo / "modules" / "net").chmod(0o755)
+        self.assertEqual(scope.unresolved, ["envs/prod"])
+        self.assertIn("local module folder unreadable", " ".join(s["reason"] for s in scope.skipped))
 
 
 class CopyLayerTest(unittest.TestCase):

@@ -61,8 +61,10 @@ trivy config --format json --quiet --skip-check-update --skip-version-check
   confirms a finding and never appears in a label. trivy downloads every
   remote module source it sees and cannot be told not to, so when the code
   calls a remote module, or has a module block the script cannot read
-  (`scope.remote_module_sources`), it is `skipped` rather than let the
-  repository choose hosts for this machine to contact.
+  (`scope.remote_module_sources`), or the script cannot rule out a hidden
+  one (`module_doubts` in trivy's status, often just a comment that
+  mentions a module), it is `skipped` rather than let the repository
+  choose hosts for this machine to contact.
 - **Modules.** Local modules the code calls (`source = "../modules/x"`)
   are copied too, so tflint can follow them (`scope.local_modules_copied`).
   A local source outside the current folder, or missing, is not copied:

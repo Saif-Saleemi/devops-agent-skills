@@ -67,5 +67,6 @@ the real tools in CI. Tools are never taken from inside the reviewed
 repository. The skill's scripts never install or download anything, and
 never pass `--init` or `--fix`. trivy downloads remote Terraform modules
 while it scans, with no way to turn that off, so the script skips trivy
-when the reviewed code calls a remote module or has a module block it
-cannot read.
+when the reviewed code calls a remote module, has a module block it
+cannot read, or might hide one; trivy also runs with its HTTP and git
+traffic pointed at a closed local port.

@@ -221,6 +221,9 @@ def main(argv: list[str] | None = None) -> int:
                 "for example: terraform show -json tfplan | Out-File -Encoding utf8 tfplan.json"
             )
         summary = summarise(json.loads(raw.decode("utf-8-sig")))
+    except RecursionError:
+        print(f"plan_impact: {args[0]}: JSON nested too deeply", file=sys.stderr)
+        return 1
     except (OSError, ValueError) as exc:
         # json.JSONDecodeError, UnicodeDecodeError and PlanError are
         # ValueErrors. The message names the problem, never the content.
