@@ -121,6 +121,17 @@ def _path_names(paths: object) -> list[str]:
     return names
 
 
+def _is_stateful_impact(entry: dict[str, Any]) -> bool:
+    """True when the change replaces or deletes a live stateful object (not
+    a deposed one). Fail closed: an unknown action list that deletes one
+    counts as an impact too."""
+    if not entry["stateful"] or entry.get("deposed"):
+        return False
+    if entry["action"] in ("replace", "delete"):
+        return True
+    return entry["action"] == "other" and "delete" in entry.get("actions", [])
+
+
 def summarise(plan: object) -> dict[str, Any]:
     """The impact summary of a parsed plan JSON document."""
     if not isinstance(plan, dict):
@@ -192,15 +203,7 @@ def summarise(plan: object) -> dict[str, Any]:
             "destroy": counts["delete"] + counts["replace"],
             "import": sum(1 for e in entries if e.get("importing")),
         },
-        # Fail closed: an unknown action list that deletes a stateful object
-        # counts as an impact too.
-        "stateful_impacts": [
-            e["address"]
-            for e in entries
-            if e["stateful"]
-            and not e.get("deposed")
-            and (e["action"] in ("replace", "delete") or (e["action"] == "other" and "delete" in e.get("actions", [])))
-        ],
+        "stateful_impacts": [e["address"] for e in entries if _is_stateful_impact(e)],
         "changes": entries,
     }
 

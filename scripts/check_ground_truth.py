@@ -233,12 +233,13 @@ def tf_live_run(fixture: Path) -> tuple[dict[str, str], dict[str, Any], list[str
             problems.append(f"{tool} {status['status']}: {status.get('error') or 'needed by --live and --update'}")
             continue
         versions[tool] = status.get("version") or "unknown"
-    if report["tools"]["checkov"].get("parsing_errors"):
-        problems.append(f"checkov could not parse {report['tools']['checkov']['parsing_errors']}")
-    if report["tools"]["tflint"].get("modules_not_followed"):
-        problems.append(f"tflint did not follow the modules of {report['tools']['tflint']['modules_not_followed']}")
-    aws = report["tools"]["tflint"].get("aws_ruleset")
-    if report["tools"]["tflint"]["status"] == "ran":
+    checkov, tflint = report["tools"]["checkov"], report["tools"]["tflint"]
+    if checkov.get("parsing_errors"):
+        problems.append(f"checkov could not parse {checkov['parsing_errors']}")
+    if tflint.get("modules_not_followed"):
+        problems.append(f"tflint did not follow the modules of {tflint['modules_not_followed']}")
+    aws = tflint.get("aws_ruleset")
+    if tflint["status"] == "ran":
         if aws is None:
             problems.append("the tflint AWS ruleset is not installed; --live and --update need it")
         else:

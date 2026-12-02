@@ -279,7 +279,10 @@ def _skip_string(text: str, i: int) -> tuple[int, str]:
                 if text[j] == '"':
                     j, _ = _skip_string(text, j)
                     continue
-                depth += {"{": 1, "}": -1}.get(text[j], 0)
+                if text[j] == "{":
+                    depth += 1
+                elif text[j] == "}":
+                    depth -= 1
                 j += 1
             if depth:
                 raise HclError("unclosed template interpolation")
@@ -377,22 +380,25 @@ def module_sources(text: str, is_json: bool) -> tuple[list[str], list[str]]:
                 problems.append("a module block could not be read")
                 n += 1
                 continue
-            body_depth, m, found = 1, n + 3, None
+            body_depth, m, source = 1, n + 3, ""
             while m < len(tokens) and body_depth:
-                tk = tokens[m]
-                if tk == ("punct", "{"):
+                token = tokens[m]
+                if token == ("punct", "{"):
                     body_depth += 1
-                elif tk == ("punct", "}"):
+                elif token == ("punct", "}"):
                     body_depth -= 1
-                elif body_depth == 1 and tk == ("ident", "source") and m + 2 < len(tokens) and tokens[m + 1] == ("punct", "="):
-                    nxt, after = tokens[m + 2], tokens[m + 3] if m + 3 < len(tokens) else ("punct", "}")
-                    plain = nxt[0] == "str" and "${" not in nxt[1] and (after[0] == "ident" or after == ("punct", "}"))
-                    found = nxt[1] if plain else ""
+                elif body_depth == 1 and token == ("ident", "source") and m + 2 < len(tokens) and tokens[m + 1] == ("punct", "="):
+                    assigned = tokens[m + 2]
+                    following = tokens[m + 3] if m + 3 < len(tokens) else ("punct", "}")
+                    # Plain: one string without interpolation that is the
+                    # whole expression (the next argument or `}` follows).
+                    plain = assigned[0] == "str" and "${" not in assigned[1] and (following[0] == "ident" or following == ("punct", "}"))
+                    source = assigned[1] if plain else ""
                 m += 1
             if body_depth:
                 problems.append("a module block is not closed")
-            elif found:
-                sources.append(found)
+            elif source:
+                sources.append(source)
             else:
                 problems.append("a module block has no plain string source")
             n = m
@@ -428,10 +434,9 @@ def _follow_modules(scope: Scope, cwd: Path) -> None:
             try:
                 text = (cwd / rel).read_text(encoding="utf-8-sig", errors="replace")
             except OSError as exc:
-                scope.remote_sources.append(f"{rel}: unreadable ({exc.strerror or exc})")
-                scope.unresolved.extend(roots)
-                continue
-            sources, problems = module_sources(text, rel.endswith(".json"))
+                sources, problems = [], [f"unreadable ({exc.strerror or exc})"]
+            else:
+                sources, problems = module_sources(text, rel.endswith(".json"))
             for problem in problems:
                 scope.remote_sources.append(f"{rel}: {problem}")
                 scope.unresolved.extend(roots)
@@ -440,11 +445,12 @@ def _follow_modules(scope: Scope, cwd: Path) -> None:
                     scope.remote_sources.append(f"{rel}: {source}")
                     continue
                 target = os.path.normpath(os.path.join(folder, source)).replace(os.sep, "/")
-                if target == ".." or target.startswith("../") or not _inside(cwd / target, cwd):
+                target_dir = cwd / target
+                if target == ".." or target.startswith("../") or not _inside(target_dir, cwd):
                     scope.skipped.append({"path": f"{rel}: {source}", "reason": "local module outside the current folder; not copied"})
                     scope.unresolved.extend(roots)
                     continue
-                if not (cwd / target).is_dir() or (cwd / target).is_symlink():
+                if not target_dir.is_dir() or target_dir.is_symlink():
                     scope.skipped.append({"path": f"{rel}: {source}", "reason": "local module folder not found (or a symlink); not copied"})
                     scope.unresolved.extend(roots)
                     continue
@@ -455,8 +461,8 @@ def _follow_modules(scope: Scope, cwd: Path) -> None:
                 queue.append(target)
                 if target not in scope.modules and target not in scope.called:
                     scope.called.append(target)
-                    for name in sorted(os.listdir(cwd / target)):
-                        _consider(cwd / target / name, cwd, scope, explicit=False)
+                    for name in sorted(os.listdir(target_dir)):
+                        _consider(target_dir / name, cwd, scope, explicit=False)
     scope.files = sorted(set(scope.files))
     scope.called = sorted(set(scope.called))
     scope.unresolved = sorted(set(scope.unresolved) & set(scope.modules))
@@ -478,6 +484,11 @@ def collect_scope(paths: list[str], cwd: Path) -> Scope:
     named explicitly, and only for a plan-only review. Local modules the
     code calls are added (see _follow_modules)."""
     scope = Scope()
+
+    def unreadable(exc: OSError) -> None:
+        where = _rel(Path(exc.filename), cwd) if exc.filename else None
+        scope.skipped.append({"path": where or str(exc.filename), "reason": f"unreadable folder: {exc.strerror or exc}"})
+
     for raw in paths:
         base = Path(os.path.abspath(cwd / raw))
         if base.is_symlink() or not base.is_dir():
@@ -489,11 +500,6 @@ def collect_scope(paths: list[str], cwd: Path) -> Scope:
         if _rel(base, cwd) is None:
             scope.skipped.append({"path": raw, "reason": "outside the current folder; run from the repository root"})
             continue
-
-        def unreadable(exc: OSError) -> None:
-            where = _rel(Path(exc.filename), cwd) if exc.filename else None
-            scope.skipped.append({"path": where or str(exc.filename), "reason": f"unreadable folder: {exc.strerror or exc}"})
-
         for dirpath, dirnames, filenames in os.walk(base, onerror=unreadable):
             here = Path(dirpath)
             for d in list(dirnames):
@@ -613,11 +619,12 @@ def _candidates(name: str) -> list[tuple[Path, Path]]:
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         if not entry or not os.path.isabs(entry):
             continue
+        directory = Path(entry)
         for ext in exts:
-            candidate = Path(entry) / f"{name}{ext}"
+            candidate = directory / f"{name}{ext}"
             try:
                 if candidate.is_file() and os.access(candidate, os.X_OK):
-                    found.append((Path(entry), candidate))
+                    found.append((directory, candidate))
             except OSError:
                 continue
     return found
@@ -635,7 +642,7 @@ def find_tool(name: str, roots: list[Path]) -> str | None:
     return None
 
 
-def missing_tool_status(name: str, roots: list[Path]) -> dict[str, Any]:
+def missing_tool_status(name: str) -> dict[str, Any]:
     """The status of a tool find_tool() did not return: "not installed",
     with a note when a copy exists only inside the reviewed tree."""
     if _candidates(name):
@@ -840,7 +847,7 @@ def run_tflint(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[
     raw output holds only the linted ones), and "failed" when none was."""
     exe = find_tool("tflint", roots)
     if exe is None:
-        return {**missing_tool_status("tflint", roots), "aws_ruleset": None}, {}
+        return {**missing_tool_status("tflint"), "aws_ruleset": None}, {}
     if not scope.modules:
         return _status("skipped", error="no .tf files in scope", aws_ruleset=None), {}
     folder, note = plugin_dir(roots)
@@ -1014,7 +1021,7 @@ def checkov_parsing_errors(raw: object) -> list[str]:
 def run_checkov(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[str, Any], object]:
     exe = find_tool("checkov", roots)
     if exe is None:
-        return missing_tool_status("checkov", roots), []
+        return missing_tool_status("checkov"), []
     commands = checkov_commands(exe, space, scope)
     if not commands:
         return _status("skipped", error="no Terraform files or plan in scope"), []
@@ -1125,7 +1132,7 @@ def run_trivy(scope: Scope, space: ScanSpace, roots: list[Path]) -> tuple[dict[s
     this machine contact hosts of its choosing."""
     exe = find_tool("trivy", roots)
     if exe is None:
-        return missing_tool_status("trivy", roots), {}
+        return missing_tool_status("trivy"), {}
     if scope.remote_sources and scope.modules:
         return _status("skipped", error="the code calls remote (or unreadable) modules, which trivy would download; not run"), {}
     commands = trivy_commands(exe, space, scope)

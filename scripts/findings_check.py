@@ -690,10 +690,8 @@ def run_check(root: Path, fixture: str, response: str, check: dict[str, Any]) ->
 
     if metric != "labels":
         return False, f"unknown metric {metric!r}"
-    scanners = set(check["scanners"])
-    not_ran = _scanners_not_ran(response, {tool for tools in planted["labels"].values() for tool in tools})
-    scanners -= not_ran
     labels: dict[str, list[str]] = planted["labels"]
+    scanners = set(check["scanners"]) - _scanners_not_ran(response, {tool for tools in labels.values() for tool in tools})
     findings: list[dict[str, Any]] = []
     if scanners:
         gt = load_json(root / entry["ground_truth"])
@@ -750,15 +748,15 @@ def _scanners_not_ran(response: str, tools: set[str]) -> set[str]:
     match = SCANNERS_LINE_RE.search(response)
     if not match:
         return set()
-    out: set[str] = set()
+    not_ran: set[str] = set()
     for part in re.split(r"[;,]", match.group(1)):
         # "tflint 0.66.0 ran (AWS ruleset not installed)" is about the
         # ruleset, not the tool.
         part = re.sub(r"\([^)]*\)|\b(?:aws\s+)?ruleset\b.*", "", part, flags=re.I)
         for tool in tools:
             if re.search(rf"\b{re.escape(tool)}\b", part, re.I) and NOT_RAN_RE.search(part):
-                out.add(tool)
-    return out
+                not_ran.add(tool)
+    return not_ran
 
 
 def _where(issue: dict[str, Any]) -> str:
