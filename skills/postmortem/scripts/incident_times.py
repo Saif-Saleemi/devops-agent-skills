@@ -277,7 +277,7 @@ class Times:
         self.files = files
         self.problems: list[str] = []
         self.resolved: dict[tuple[str, int], Moment] = {}  # for day_after
-        self.latest: dict[str, Moment] = {}  # per file, for check_order
+        self.latest: dict[tuple[str, str], Moment] = {}  # per file and zone, for _check_order
 
     # ---- the day
 
@@ -584,14 +584,17 @@ class Times:
 
     def _check_order(self, moment: Moment, by_order: bool) -> None:
         """Times that run backwards under a date that is not on their line: far
-        back looks like the next day, a little back is only out of order."""
-        if moment.day is None and not moment.stamp.unix:
+        back looks like the next day, a little back is only out of order. An
+        event is compared with the last one whose clock it can be compared
+        with: a line in another zone between them hides nothing."""
+        if moment.doubt or (moment.day is None and not moment.stamp.unix):
             return
-        before = self.latest.get(moment.file)
+        key = (moment.file, "known" if moment.offset is not None else (moment.label or "").upper())
+        before = self.latest.get(key)
         inherited = moment.stamp.day is None and not moment.stamp.unix and not by_order
         delta = difference(before, moment)[0] if before is not None and inherited else None
         if before is None or delta is None or delta >= timedelta(0):
-            self.latest[moment.file] = moment
+            self.latest[key] = moment
         elif -delta > timedelta(hours=NEXT_DAY_HOURS):
             self.problems.append(
                 f"event {moment.id} ({moment.source}): {moment.stamp.text} comes after {before.stamp.text} ({before.source}) "

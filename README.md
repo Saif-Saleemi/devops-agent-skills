@@ -246,8 +246,10 @@ verdict and a table. Two of the rows from one of the eval runs:
 ```
 
 **Known limit.** The script recognises common ways to write a date or a zone,
-not all of them. Compare the "As written" column with your sources before you
-share a draft.
+not all of them. A place it does not know, or one behind a dash or a table bar
+(`09:12 - London`), does not count as a zone, so the time gets the zone the
+file states. Compare the "As written" column with your sources before you share
+a draft.
 
 ## Scorecard
 

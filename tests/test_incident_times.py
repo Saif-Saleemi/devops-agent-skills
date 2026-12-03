@@ -338,6 +338,19 @@ class DateTest(TimesTestCase):
         self.assertEqual(result["timeline"][0]["confirm"], ["earlier than n.txt:2 above it: out of order, or the next day"])
 
 
+class OrderAcrossZonesTest(TimesTestCase):
+    def test_a_line_in_another_zone_does_not_hide_midnight(self) -> None:
+        for between in ("23:55 London on-call paged", "23:55 PST on-call paged", "23:55 Pacific: paged", "2:05-2:30 PM paged"):
+            for zone in ({"zone": "UTC", "zone_source": "n.txt:1"}, {}):
+                with self.subTest(between=between, zone=bool(zone)):
+                    self.put("n.txt", "3 nov 2026, all times utc" if zone else "3 nov 2026", "23:50 alert", between, "00:10 rollback done")
+                    files = {"n.txt": {"date": "2026-11-03", "date_source": "n.txt:1", **zone}}
+                    events = [{"id": "a", "source": "n.txt:2"}, {"id": "b", "source": "n.txt:3", **({"time": "2:05"} if "2:05" in between else {})}, {"id": "c", "source": "n.txt:4"}]
+                    result = self.run_it(files=files, events=events)
+                    self.assertIn("event c (n.txt:4): 00:10 comes after 23:50 (n.txt:2)", result["problems"][0])
+                    self.assertNotIn("2026-11-03 00:10", [row["time_utc"] for row in result["timeline"]])
+
+
 class FailClosedTest(TimesTestCase):
     """A line that shows something like a zone, a date or a half day of its
     own never gets the file's default."""
@@ -372,7 +385,7 @@ class FailClosedTest(TimesTestCase):
                     self.assertTrue(any("looks like another zone; UTC was given" in note for note in own["confirm"]))
 
     def test_a_place_that_is_an_ordinary_word_there(self) -> None:
-        for line in ("14:05 Central cache full", "14:05 Sofia restarted it"):
+        for line in ("14:05 Central cache full", "14:05 Sydney restarted it"):
             with self.subTest(line=line):
                 self.assertEqual(self.default(line)[0], it.UNKNOWN)
                 self.assertEqual(self.default(line, zone="UTC", zone_source="a.txt:2")[0], "2026-11-03 14:05")

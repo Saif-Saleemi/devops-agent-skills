@@ -121,14 +121,26 @@ class ZoneTextTest(unittest.TestCase):
     def test_a_region_or_city_right_after_the_time(self) -> None:
         places = (
             "Pacific", "Eastern", "Central", "Mountain", "US Pacific", "U.S. Eastern", "the East Coast", "London", "london", "New York", "Kolkata", "Tokyo",
-            "Sao Paulo", "S\u00e3o Paulo", "Port-au-Prince", "in Denver", "UK",
+            "in Denver", "UK", "Mumbai", "San Francisco", "US East", "U.S. West", "Germany", "London-time", "London/Dublin",
         )  # fmt: skip
+        if ts.zone_names():
+            places += ("Sao Paulo", "S\u00e3o Paulo", "Port-au-Prince", "Ho Chi Minh")
         for place in places:
             for line in (f"6:14 AM {place}", f"6:14 AM {place} rollback started", f"6:14am {place}: rollback", f"06:14, {place}, rollback", f"06:14 ({place}) rollback"):
                 with self.subTest(line=line):
                     stamp = ts.choose_stamp(line, None)
                     self.assertIsNone(stamp.offset)
                     self.assertTrue(stamp.zone_doubt)
+
+    def test_other_ways_to_set_a_place_beside_the_time(self) -> None:
+        for line in ("09:12 hrs London rollback", "6:14 AM London- rollback", "09:12 London.", "09:12 hrs Mumbai"):
+            with self.subTest(line=line):
+                self.assertTrue(ts.choose_stamp(line, None).zone_doubt)
+
+    def test_a_place_counts_for_every_time_on_the_line(self) -> None:
+        for line, wanted in (("6:14 AM Pacific started, 6:20 AM rolled back", "6:20 AM"), ("09:00 to 10:00 London", "09:00")):
+            with self.subTest(line=line):
+                self.assertTrue(ts.choose_stamp(line, wanted).beside_zoned)
 
     def test_every_city_of_the_zone_data(self) -> None:
         cities = {name.rsplit("/", 1)[1].replace("_", " ") for name in ts.zone_names() if name.startswith(ts.CITY_AREAS)}
@@ -148,7 +160,7 @@ class ZoneTextTest(unittest.TestCase):
     def test_words_that_are_no_place_beside_the_time(self) -> None:
         for line in (
             "14:02 canary failed", "14:02 Center pods down", "14:02 london-web-1 down", "14:02 london.example.com down", "14:02 London's pods", "14:02 Londoners",
-            "14:02 US customers see errors", "14:02 new pods", "14:02 rollback in London", "14:02 the rollback started",
+            "14:02 london/api down", "14:02 london-db down", "14:02 london@example.com", "14:02 london:8080 down", "14:02 US customers see errors", "14:02 new pods", "14:02 rollback in London", "14:02 the rollback started",
         ):  # fmt: skip
             with self.subTest(line=line):
                 stamp = ts.choose_stamp(line, None)

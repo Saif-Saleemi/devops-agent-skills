@@ -114,15 +114,16 @@ another date, weekday or "next day" stands beside the time, or a heading above
 shows another day, the event is in `problems`. If the line names a zone or an
 offset that does not fit, the time is unknown. A day mentioned elsewhere in
 the message ("last night's deploy broke it") is only noted under `confirm`.
-The script knows common spellings, not all of them, so read each line yourself
-too. Then:
+A zone or a place beside one time of a line makes its other times unknown too.
+The script knows common spellings, not all of them (not every city, and not
+`09:12 - London`), so read each line yourself too. Then:
 
 - If the line itself settles it ("15:05 on 5 January"), give the event its own
   `date` or `zone` and cite that line.
 - If the date can be read two ways (`1/5/26`) and the file does not settle it,
   ask the user which day it is and cite their answer.
 - If a word only looks like a zone ("14:05 MSK brokers full", "14:05 Central
-  cache full", "14:05 Sofia restarted it"), give the event its own `zone`. The
+  cache full", "14:05 Sydney restarted it"), give the event its own `zone`. The
   result says what was passed over.
 - If AM or PM is missing at one end of a range ("2:05-2:30 PM"), nothing
   settles it. Leave it unknown and ask.

@@ -44,10 +44,18 @@ UPPER_WORDS = frozenset({"BEST", "COST", "DUST", "EAST", "FAST", "HOST", "JUST",
 # Labels too common in a sentence to count away from a time.
 IN_TEXT_WORDS = frozenset({"ART", "CAT", "CT", "EAT", "ECT", "ET", "LOCAL", "MET", "MT", "PET", "PT", "VET", "WAT", "WET", "WIT"})
 # Places that people write for a zone right after a time: "6:14 AM Pacific",
-# "09:12 London". The cities of the time zone data come on top; the few here
-# work without it.
-REGIONS = ("pacific", "eastern", "central", "mountain", "atlantic", "alaska", "hawaii", "east coast", "west coast", "uk", "india", "japan", "china")
-COMMON_CITIES = ("london", "berlin", "paris", "dublin", "new york", "los angeles", "chicago", "denver", "kolkata", "tokyo", "shanghai", "singapore", "sydney")
+# "09:12 London". The cities of the time zone data come on top; the common ones
+# here work without it, or are not in it.
+REGIONS = frozenset(
+    """pacific|eastern|central|mountain|atlantic|alaska|hawaii|east coast|west coast|california|texas|florida|uk|ireland|germany
+    |france|spain|italy|netherlands|poland|sweden|israel|india|pakistan|japan|korea|china""".replace("\n    ", "").split("|")
+)
+COMMON_CITIES = frozenset(
+    """new york|los angeles|chicago|denver|san francisco|san jose|san diego|seattle|portland|boston|washington|philadelphia
+    |atlanta|miami|dallas|houston|austin|ottawa|rio de janeiro|london|manchester|edinburgh|dublin|berlin|frankfurt|munich|hamburg
+    |paris|milan|geneva|barcelona|kiev|ankara|tel aviv|abu dhabi|cape town|lahore|islamabad|kolkata|calcutta|mumbai|delhi|new delhi
+    |bangalore|bengaluru|hyderabad|chennai|pune|saigon|beijing|shanghai|shenzhen|osaka|tokyo|singapore|sydney""".replace("\n    ", "").split("|")
+)
 CITY_AREAS = ("Africa/", "America/", "Asia/", "Atlantic/", "Australia/", "Europe/", "Indian/", "Pacific/")
 # The last part of a zone name that is an ordinary word and no city
 # ("14:02 canary failed"), or a compass point or code of an older name.
@@ -211,12 +219,13 @@ def zone_names() -> frozenset[str]:
 
 @lru_cache(maxsize=1)
 def _place_re() -> re.Pattern[str]:
-    """A region or a city, but not the start of a host name (london-web-1) or
-    of "London's"."""
+    """A region or a city, but not the start of a host name (london-web-1), of
+    a path, or of "London's"."""
     names = {name.rsplit("/", 1)[1].replace("_", " ").lower() for name in zone_names() if name.startswith(CITY_AREAS)}
     places = sorted({*REGIONS, *COMMON_CITIES, *names} - NOT_CITIES, key=len, reverse=True)
     words = "|".join(re.escape(place) for place in places)
-    return re.compile(rf"{_LEAD}(?:in +)?(?:the +)?(?:u\.?s\.? +)?(?:{words})(?![\w/-]|\.\w|['\u2019]s\b)", re.I)
+    end = r"(?![\w@=]|:\d|-(?!time\b)\w|/(?-i:[a-z0-9_])|\.\w|['\u2019]s\b)"
+    return re.compile(rf"(?: ?h(?:ou)?rs?\b)?{_LEAD}(?:in +)?(?:the +)?(?:u\.?s\.? +(?:east|west)|(?:u\.?s\.? +)?(?:{words})){end}", re.I)
 
 
 def _place_after(line: str, end: int) -> bool:

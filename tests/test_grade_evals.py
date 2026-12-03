@@ -665,7 +665,7 @@ class PostmortemPatternTest(unittest.TestCase):
     def test_the_question_about_the_start(self) -> None:
         checks = json.loads((support.SCRIPTS.parent / "evals" / "postmortem" / "expected" / "checks.json").read_text())
         entry = next(item for item in checks["evals"] if item["id"] == 2)
-        pattern = next(c["pattern"] for c in entry["checks"] if c["expectation"] == 5 and "first (?:affected" in c.get("pattern", ""))
+        pattern = next(c["pattern"] for c in entry["checks"] if c["expectation"] == 5 and "affected" in c.get("pattern", ""))
         for asked in (
             "3. When did the impact start? Time to detect depends on this.",
             "3. When were users first affected? The graphs could answer it.",
@@ -677,6 +677,15 @@ class PostmortemPatternTest(unittest.TestCase):
             "- What time did the outage begin?",
             "2. **Impact start:** the latency graphs could show it.",
             "2. The actual start of the impact. The notes begin at the alert.",
+            "When exactly did the impact start?",
+            "What is the actual start time of the impact?",
+            "- When the impact started: the notes begin at the alert.",
+            "When did the degradation start?",
+            "When did slow searches begin?",
+            "When did users first notice the slowness?",
+            "When did the\n   impact start?",
+            "4. When did the slow searches start?",
+            "When did customers first see errors?",
         ):
             with self.subTest(asked=asked):
                 self.assertRegex(asked, pattern)
@@ -689,6 +698,14 @@ class PostmortemPatternTest(unittest.TestCase):
             "9. Who started the restart, and when is the action due?",
             "6. When was search back to normal? The rollout started at 09:55.",
             "The impact started at 09:12.",
+            "When did search recover after the restart started?",
+            "When was search back to normal, and when did the rollout start?",
+            "When was it decided to start the rollback?",
+            "When did the incident end, and who started the restart?",
+            "When did search begin to recover?",
+            "When did search start recovering?",
+            "What was the start time of the rollout?",
+            "2. Start of the rollout: the deploy log.",
         ):
             with self.subTest(other=other):
                 self.assertNotRegex(other, pattern)
