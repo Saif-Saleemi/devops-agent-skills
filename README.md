@@ -245,6 +245,13 @@ verdict and a table. Two of the rows from one of the eval runs:
 | PMR-ACT-002 | medium | `postmortems/2026-10-20-orders-api-outage.md:65, 68` | No owner | Owner: ____ (for the author to fill in; a role or a team is fine) |
 ```
 
+**Known limit.** The script recognises common ways to write a date or a zone,
+not all of them. One form it misses: in a file that says its times are UTC, a
+region or city in words right after the time and followed by more text, such as
+`6:14 AM Pacific rollback started`, is read as UTC without a note. `PT`, `PST`
+and `Pacific time` are caught. Compare the "As written" column with your
+sources before you share a draft.
+
 ## Scorecard
 
 Each eval runs 3 times with the skill and 3 times without it (the
