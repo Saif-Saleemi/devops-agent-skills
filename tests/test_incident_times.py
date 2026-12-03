@@ -347,7 +347,7 @@ class OrderAcrossZonesTest(TimesTestCase):
                     files = {"n.txt": {"date": "2026-11-03", "date_source": "n.txt:1", **zone}}
                     events = [{"id": "a", "source": "n.txt:2"}, {"id": "b", "source": "n.txt:3", **({"time": "2:05"} if "2:05" in between else {})}, {"id": "c", "source": "n.txt:4"}]
                     result = self.run_it(files=files, events=events)
-                    self.assertIn("event c (n.txt:4): 00:10 comes after 23:50 (n.txt:2)", result["problems"][0])
+                    self.assertRegex(result["problems"][0], r"event c \(n\.txt:4\): 00:10 comes after 23:5")
                     self.assertNotIn("2026-11-03 00:10", [row["time_utc"] for row in result["timeline"]])
 
 
@@ -382,10 +382,53 @@ class AfterAnUnclearZoneTest(TimesTestCase):
                 self.assertIn("it may be the next day", note[0])
         self.assertNotIn("confirm", self.rows("12:00 London paged", "08:00 rollback")["timeline"][0])
 
-    def test_without_a_file_zone_it_is_noted(self) -> None:
-        result = self.rows("23:50 London paged", "00:10 rollback", "00:40 over", zone=False, marks={"detected": "l3", "mitigated": "l4"})
+    def test_without_a_file_zone(self) -> None:
+        lines, marks = ("23:50 London paged", "00:10 rollback", "00:40 over"), {"detected": "l3", "mitigated": "l4"}
+        self.assertEqual(len(self.rows(*lines, zone=False)["problems"]), 2)
+        given = {"date": "2026-11-04", "date_source": "user: 4 nov 2026"}
+        result = self.rows(*lines, zone=False, events={3: given, 4: given}, marks=marks)
+        self.assertEqual((result["problems"], result["durations"]["time_to_mitigate"]["text"]), ([], "30 min"))
+
+    def test_a_line_whose_own_zone_is_unclear_is_only_noted(self) -> None:
+        for later in ("00:10 London rollback", "00:10 PST rollback"):
+            with self.subTest(later=later):
+                result = self.rows("23:50 alert", later, "00:20 over")
+                self.assertEqual(len(result["problems"]), 1)
+                self.assertIn("00:20 comes after 23:50", result["problems"][0])
+
+    def test_a_dated_line_on_a_later_or_an_earlier_day(self) -> None:
+        result = self.rows("2026-11-04 00:05 London on-call paged", "00:10 rollback done", "00:40 resolved")
+        self.assertEqual(len(result["problems"]), 2)
+        result = self.rows("2026-11-04 08:30 UTC all clear", "2026-11-03 13:50 UTC deploy started", "13:58 deploy finished", "14:05 errors start")
         self.assertEqual(result["problems"], [])
-        self.assertIn("it may be the next day", " ".join(result["durations"]["time_to_mitigate"]["confirm"]))
+        self.assertEqual(self.utc(result)["n.txt:4"], "2026-11-03 13:58")
+
+    def test_one_quote_for_every_event_still_shows_midnight(self) -> None:
+        given = {"date": "2026-11-03", "date_source": "user: the incident was on 3 nov 2026"}
+        for first in ("23:50 alert", "23:50 London alert"):
+            with self.subTest(first=first):
+                result = self.rows(first, "00:10 rollback done", "00:40 resolved", events={2: given, 3: given, 4: given})
+                rows = {row["source"]: row for row in result["timeline"]}
+                for source in ("n.txt:3", "n.txt:4"):
+                    self.assertIn("it may be the next day", " ".join(rows[source]["confirm"]))
+
+    def test_a_date_stated_between_two_lines_settles_the_day(self) -> None:
+        own = {"date": "2026-11-03", "date_source": "n.txt:3", "zone": "UTC", "zone_source": "n.txt:3"}
+        for first in ("19:41 IST alert acked", "19:41 London alert acked"):
+            with self.subTest(first=first):
+                self.put("n.txt", "3 nov 2026, all times utc", first, "Deploy log, 3 Nov 2026, times in UTC", "06:50 payments deployed", "06:40 forgot this one", "23:50 x", "00:10 y")
+                files = {"n.txt": {"date": "2026-11-03", "date_source": "n.txt:1", "zone": "UTC", "zone_source": "n.txt:1"}}
+                events = [{"id": "l2", "source": "n.txt:2"}, *({"id": f"l{n}", "source": f"n.txt:{n}", **own} for n in (4, 5, 6, 7))]
+                result = self.run_it(files=files, events=events)
+                self.assertEqual(self.utc(result)["n.txt:4"], "2026-11-03 06:50")
+                self.assertEqual(len(result["problems"]), 1)
+                self.assertIn("00:10 comes after 23:50", result["problems"][0])
+
+    def test_the_note_carries_on_until_the_clock_has_caught_up(self) -> None:
+        result = self.rows("18:05 London alert", "06:20 rollback done", "12:30 resolved", "18:10 review")
+        rows = {row["source"]: row for row in result["timeline"]}
+        self.assertEqual(result["problems"], [])
+        self.assertEqual(["confirm" in rows[f"n.txt:{n}"] for n in (3, 4, 5)], [True, True, False])
 
     def test_day_after_needs_a_clear_zone(self) -> None:
         for key in ("day_after", "same_day_as"):
@@ -422,7 +465,7 @@ class AfterAnUnclearZoneTest(TimesTestCase):
         self.assertEqual(self.run_it(files=files, events=[{"id": "a", "source": "a.txt:2"}, {"id": "b", "source": "b.txt:2"}])["problems"], [])
         self.put("n.txt", "3 nov, all times utc", "23:50 alert", "2026-11-03 23:55 paged", "00:10 rollback")
         files = {"n.txt": {"date": "11-03", "date_source": "n.txt:1", "zone": "UTC", "zone_source": "n.txt:1"}}
-        self.assertIn("00:10 comes after 23:50", self.run_it(files=files, events=[{"id": f"l{n}", "source": f"n.txt:{n}"} for n in (2, 3, 4)])["problems"][0])
+        self.assertIn("00:10 comes after 2026-11-03 23:55", self.run_it(files=files, events=[{"id": f"l{n}", "source": f"n.txt:{n}"} for n in (2, 3, 4)])["problems"][0])
 
     def test_a_file_without_a_zone_keeps_its_durations(self) -> None:
         marks = {"detected": "l2", "mitigated": "l3"}

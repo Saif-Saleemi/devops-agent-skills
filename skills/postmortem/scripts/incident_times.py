@@ -208,7 +208,8 @@ class Moment:
     day: date | None = None
     has_year: bool = True
     shows_a_day: bool = False  # the line hints at a day that could not be used
-    day_given: bool = False  # its own date, from its own line or the user
+    day_line: int = 0  # the line of this file that states the event's own date
+    day_from_user: bool = False  # its own date is a quote
     offset: timedelta | None = None
     label: str | None = None
     doubt: bool = False  # its zone or clock cannot be read, so it equals no other
@@ -223,6 +224,11 @@ class Moment:
     @property
     def local(self) -> datetime | None:
         return None if self.day is None else datetime(self.day.year, self.day.month, self.day.day) + timedelta(seconds=self.stamp.seconds)
+
+    @property
+    def wall(self) -> datetime | None:
+        """The clock as written, whatever its zone; UTC for a Unix time."""
+        return self.utc if self.stamp.unix else self.local
 
     @property
     def utc(self) -> datetime | None:
@@ -279,10 +285,8 @@ class Times:
         self.files = files
         self.problems: list[str] = []
         self.resolved: dict[tuple[str, int], Moment] = {}  # for day_after
-        # For _check_order: the last event per file, per label when its offset is
-        # unknown, and per file whatever its zone.
-        self.latest: dict[tuple[str, str, bool], Moment] = {}
-        self.last_clock: dict[str, Moment] = {}
+        self.latest: dict[str, Moment] = {}  # per file, for _check_order
+        self.past_midnight: set[str] = set()  # files where a clock ran back and the zones allow no comparison
 
     # ---- the day
 
@@ -365,8 +369,12 @@ class Times:
         if stamp.day_options and day not in stamp.day_options:
             raise CitationError("the date on the line differs from the date given")
         source = settings["date_source"]  # a string: stated_day() has read it
-        moment.day_given = own and (source == moment.source or bool(QUOTE_RE.match(source)))
-        if not moment.day_given and not stamp.day_options:
+        if own:
+            moment.day_from_user = bool(QUOTE_RE.match(source))
+            name, number = ("", 0) if moment.day_from_user else split_source(source)
+            moment.day_line = number if name == moment.file else 0
+        given_here = moment.day_from_user or (own and source == moment.source)
+        if not given_here and not stamp.day_options:
             if not own and self._heading_between(moment, settings, day):
                 raise CitationError(f"a heading above the line shows another day than {day}; give the event its own date and date_source")
             self._compare_day(moment, line, "its date", day=day)
@@ -433,7 +441,7 @@ class Times:
         if before.day is None:
             raise CitationError(f"{source} has no usable date to count from")
         if before.doubt:
-            raise CitationError(f"the zone or the clock of {source} is not clear, so the order of the clocks says nothing; give that event its own zone")
+            raise CitationError(f"the zone or the clock of {source} is not clear, so the order of the clocks says nothing; name a line where both are, or give that event its own zone")
         if before.stamp.offset != moment.stamp.offset or before.stamp.label != moment.stamp.label:
             raise CitationError(f"{source} and this line show different zones, so the order of their clocks says nothing")
         earlier_clock = moment.stamp.seconds < before.stamp.seconds
@@ -591,38 +599,41 @@ class Times:
 
     def _check_order(self, moment: Moment, by_order: bool) -> None:
         """Times that run backwards under a date that is not on their line: far
-        back looks like the next day, a little back is only out of order. An
-        event is compared with the last one whose zone allows it, and with the
-        clock just before it when that one has another or an unclear zone."""
-        unix = moment.stamp.unix
-        if moment.day is None and not unix:
+        back looks like the next day, a little back is only out of order. Each
+        event is compared with the latest clock above it in the file, exactly
+        when the zones allow it and by the clocks as written when not."""
+        wall, before = moment.wall, self.latest.get(moment.file)
+        if wall is None:
             return
-        inherited = moment.stamp.day is None and not unix and not by_order and not moment.day_given
-        key = (moment.file, "known" if moment.offset is not None else (moment.label or "").upper(), moment.has_year)
-        before = None if moment.doubt else self.latest.get(key)
-        delta = None if before is None else difference(before, moment)[0]
-        backwards = delta is not None and delta < timedelta(0)
-        if inherited:
-            if before is not None and delta is not None and -delta > timedelta(hours=NEXT_DAY_HOURS):
-                self._may_be_next_day(moment, before, "but would be long before it")
-                return
-            clock = self.last_clock.get(moment.file)
-            if clock is not None and clock.day == moment.day and difference(clock, moment)[0] is None:
-                back = clock.stamp.seconds - moment.stamp.seconds
-                if back > OTHER_ZONE_HOURS * 3600 and moment.utc is not None:
-                    self._may_be_next_day(moment, clock, "in another or an unclear zone, with a clock far behind it")
-                    return
-                if back > NEXT_DAY_HOURS * 3600:
-                    moment.day_notes.append(f"the clock is far behind {clock.source} above it, which is in another or an unclear zone: it may be the next day")
-                    return
-            if before is not None and backwards:
-                moment.notes.append(f"earlier than {before.source} above it: out of order, or the next day")
-        if backwards:
+        above = None if before is None else before.wall
+        if before is None or above is None:
+            self.latest[moment.file] = moment
             return
-        if not moment.doubt:
-            self.latest[key] = moment
-        if not unix:
-            self.last_clock[moment.file] = moment
+        if before.has_year != moment.has_year:
+            wall, above = wall.replace(year=2000), above.replace(year=2000)
+        delta = difference(before, moment)[0]
+        exact = delta is not None
+        back = above - wall if delta is None else -delta
+        unclear = moment.doubt or (moment.label is not None and moment.offset is None)  # its UTC time is unknown anyway
+        stated_between = before.line < moment.day_line < moment.line
+        dated = moment.stamp.unix or moment.stamp.day is not None or by_order or moment.day_line == moment.line
+        if back <= timedelta(0) or stated_between or (dated and wall.date() < above.date()):
+            self.latest[moment.file] = moment
+            self.past_midnight.discard(moment.file)
+        elif dated:
+            return  # a look back ("2026-11-03 00:05 the job had run") moves nothing
+        elif back > timedelta(hours=NEXT_DAY_HOURS if exact else OTHER_ZONE_HOURS) and not moment.day_from_user and (exact or not unclear):
+            how = "but would be long before it" if exact else "in another or an unclear zone, with a clock far behind it"
+            self._may_be_next_day(moment, before, how)
+            self.past_midnight.add(moment.file)
+        elif back > timedelta(hours=NEXT_DAY_HOURS) or (not exact and moment.file in self.past_midnight):
+            zones = "" if exact else ", which is in another or an unclear zone"
+            moment.day_notes.append(f"the clock is far behind {before.source} above it{zones}: it may be the next day")
+            self.past_midnight.add(moment.file)
+        elif exact:
+            moment.notes.append(f"earlier than {before.source} above it: out of order, or the next day")
+        else:
+            self.latest[moment.file] = moment  # the zones can explain it
 
     def _may_be_next_day(self, moment: Moment, before: Moment, how: str) -> None:
         self.problems.append(
