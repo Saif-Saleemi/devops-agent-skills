@@ -154,6 +154,15 @@ class TimelineTest(FactsTestCase):
             with self.subTest(cell=cell):
                 self.assert_fails("timeline", "| unknown, confirm | 2026-11-03 08:19 CST |", f"| {cell} | 2026-11-03 08:19 CST |", "is unknown, but the row says")
         self.assert_fails("timeline", "| 2026-11-03 14:11 |", "| 2026-11-03 14:11 PST |", "but the row says")
+        self.assert_fails("timeline", "| 2026-11-03 14:11 |", "| 2026-11-03 14:11 (or 14:37) |", "but the row says")
+
+    def test_a_second_section_cannot_contradict_the_first(self) -> None:
+        wrong = REPORT.replace("| 2026-11-03 14:02:30 UTC |", "| 2026-11-03 14:09:00 UTC |").replace("| 2026-11-03 14:11 |", "| 2026-11-03 14:37 |")
+        for metric, evidence in (("timeline", "exactly one table"), ("cells", "two rows")):
+            with self.subTest(metric=metric):
+                ok, said = self.check(REPORT + "\n" + wrong, metric)
+                self.assertFalse(ok)
+                self.assertIn(evidence, said)
 
     def test_order(self) -> None:
         lines = REPORT.splitlines(keepends=True)
@@ -232,7 +241,7 @@ class NumbersTest(FactsTestCase):
         for new in (
             "SEV2, severity 2: errors rise", "Errors rise (19:41 +05:30)", "Errors rise (one sender is at UTC+05:30)", "Errors rise at 14:11 UTC", "Errors above 5 percent for 5 minutes",
             "Errors rise in November 2026, pool of 10", "27.5% of the budget (11.9 of it)", "502s, so many 502 errors", "see lines 3 to 9, `in/chat.txt:1-3 and 4`",
-            "Errors rise (06:31, no zone)", "Impact lasted 35 min.",
+            "Errors rise (06:31, no zone)", "Impact lasted 35 min.", "Line 2 shows the page", "On line 2 the page fires", "lines 1-3: errors",
         ):  # fmt: skip
             with self.subTest(new=new):
                 ok, evidence = self.check(REPORT.replace("Errors rise", new), "numbers")

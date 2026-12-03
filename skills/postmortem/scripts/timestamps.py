@@ -50,9 +50,10 @@ _PLAIN |= {ord(c): "-" for c in "\u2010\u2011"}
 _SIGN = "[+\\-\u2212\u2013]"  # plus, hyphen, minus sign, en dash
 _MINUS = ("-", "\u2212", "\u2013")
 TIME_RE = re.compile(
-    r"(?<![\d.])(\d{1,2})(?::(\d{2})(?::(\d{2})(?:[.,]\d{1,9})?)?(?![\d:])|(?= ?[ap][. ]?m\b))", re.I
+    r"(?<![\d.])(\d{1,2})(?::(\d{2})(?::(\d{2})(?:[.,]\d{1,9})?)?(?![\d:])|(?= ?[ap](?:\. ?| )?m\b))", re.I
 )  # 14:02, 14:02:30.5, and 2 in "2pm"
-HALF_RE = re.compile(r" {0,3}([ap])[. ]?m\b\.?|([ap])\b", re.I)
+HALF_RE = re.compile(r" {0,3}([ap])(?:\. ?| )?m\b\.?|([ap])\b", re.I)  # pm, p.m., "p. m."
+RANGE_RE = re.compile(r" *(?:-|\u2013|\u2014|to|until|till|and|&|/) *", re.I)
 COMPACT_TIME_RE = re.compile(r"^\W{0,3}(?:[01]\d|2[0-3])[0-5]\d(?![-/.:\d])")  # "0905 alert"
 UNIX_RE = re.compile(r"(?<![\d.])(\d{10}|\d{13})(?:\.\d{1,6})?(?![\d.])")
 UNIX_FIELD_RE = re.compile(r"\b(?:ts|time|timestamp|epoch|date|created|start(?:ed)?|end(?:ed)?)\w*\"?\s*[:=]\s*\"?(?=\d{10}(?:\d{3})?(?:\.\d+)?\b)", re.I)
@@ -69,7 +70,9 @@ NUMERIC_DATE_BEFORE = re.compile(rf"(?<!\d)(\d{{1,2}})([/.-])(\d{{1,2}})\2(\d{{4
 
 _LEAD = r" {0,3}(?:, ?)?[(\[]?"  # "14:02, PST", "14:02  (PST"
 UTC_RE = re.compile(_LEAD + r"(utc|gmt|z)(?![A-Za-z0-9])", re.I)
-AFTER_UTC_RE = re.compile(rf"( *)({_SIGN}|\u2014)( *)(?=\d)")
+_MARK = r"[^\w\s.,;:!?()\[\]{}|<>\"'=]"  # any other character: some dash or plus
+AFTER_UTC_RE = re.compile(rf"( *)({_MARK})( *)(?=\d)")
+DASHES = ("-", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212")
 HOURS_RE = re.compile(r"(?:(\d{1,2}):(\d{2})|(\d{2})(\d{2})|(\d{1,2}))(?![\d:]|\.\d)(?![A-Za-z])")
 OFFSET_RE = re.compile(rf"( {{0,3}})[(\[]?({_SIGN})(\d{{2}})(?:(:?)(\d{{2}}))?(?![\d:])")
 _IANA = (
@@ -78,6 +81,9 @@ _IANA = (
 )
 IANA_RE = re.compile(_LEAD + _IANA)
 LABEL_RE = re.compile(_LEAD + r"([A-Za-z]{2,5})(?![A-Za-z0-9/_-])(?P<next>\.? ?\d?)")
+LABEL_PAIR_RE = re.compile(_LEAD + r"([A-Z]{2,5})/[A-Z]{2,5}\b")
+REGION_RE = re.compile(_LEAD + r"(?:pacific|eastern|central|mountain)\b(?:(?: standard| daylight)? time\b|(?! (?!standard|daylight)\w))", re.I)
+SHORT_LABEL_RE = re.compile(_LEAD + r"(et|ct|mt|pt)\b", re.I)
 BEFORE_RE = re.compile(rf"(?<![\w/])(?:([A-Za-z]{{2,5}})|((?:(?:utc|gmt) ?)?{_SIGN}\d{{1,2}}(?::?\d{{2}})?))[\])]?[ :,]{{0,3}}$", re.I)
 # An offset in prose: UTC-8, or +05:30 and -0800 on their own. Not the -03 of
 # a date, and not "-5 pods".
@@ -86,7 +92,7 @@ ANY_OFFSET_RE = (
 )
 ZONE_PHRASE_RE = re.compile(
     r"\b(?:pacific|eastern|central|mountain|london|uk|us|berlin|paris|dublin|india|indian|japan|tokyo|china|singapore|sydney"
-    r"|local|my|your|his|her|their) time\b|\b(?:in|is|are) (?-i:ET|PT|CT|MT)\b",
+    r"|local|my|your|his|her|their) time\b|\b(?:standard|daylight|summer) time\b|\b(?:in|is|are) (?-i:ET|PT|CT|MT)\b",
     re.I,
 )
 
@@ -99,7 +105,8 @@ DATE_LIKE_RE = re.compile(
     rf"|\b{_MONTH_IN_TEXT}\.? +\d{{1,2}}(?:st|nd|rd|th)?(?![\d:])(?:,? +\d{{4}})?",
     re.I,
 )
-SHORT_DATE_RE = re.compile(r"(?:^|[ \[(|,])(\d{1,2})[-/.](\d{1,2})\.?[,\])|]? *$")  # "11/4 " just before a time
+# "11/4 ", "05.11.26, " or "| 11/5 | " just before a time.
+SHORT_DATE_RE = re.compile(r"(?:^|[ \[(|,])(\d{1,2})[-/.](\d{1,2})(?:[-/.]\d{2})?\.?[\])]?(?: *(?:[,:|@~\u2013\u2014-]|at) *| +)$")
 ORDINAL_RE = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)\b[, ]*$|\bon the (\d{1,2})(?:st|nd|rd|th)\b", re.I)
 OTHER_DAY_RE = re.compile(
     r"\b(?:(?:next|following|previous) (?:day|morning|evening|night)|(?:day|night|morning) (?:after|before)|yesterday|tomorrow|last night|overnight)\b",
@@ -109,6 +116,9 @@ WEEKDAY_RE = re.compile(
     r"\b(mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday)\b|\b(tue|wed|thu)(?:s|rs|r)\b|\b(?-i:(Mon|Tue|Wed|Thu|Fri|Sat|Sun|MON|TUE|WED|THU|FRI|SAT|SUN))\b",
     re.I,
 )
+GAP_BEFORE_RE = re.compile(r"\W*(?:(?:at|around|about)\b\W*)?$", re.I)
+GAP_AFTER_RE = re.compile(r"\W*(?:(?:on|of|the|on the)\b\W*)?$", re.I)
+HEADING_WORDS_RE = re.compile(r"\b(?:day|date|changed|log|opened|closed|continued|cont|utc|gmt|night|messages?|today|st|nd|rd|th|\d{1,2})\b", re.I)
 WEEKDAY_BEFORE_RE = re.compile(r"\b(mon|tue|wed|thu|fri|sat|sun)[, ]*$", re.I)
 APPROX_BEFORE_RE = re.compile(r"(?:~|\u2248|\b(?:c\.|ca\.?|circa|about|around|approx\.?|approximately|roughly|maybe)) *\W?$", re.I)
 APPROX_AFTER_RE = re.compile(r" ?-?(?:ish\b|or so\b|approx)", re.I)
@@ -116,6 +126,14 @@ APPROX_AFTER_RE = re.compile(r" ?-?(?:ish\b|or so\b|approx)", re.I)
 
 class CitationError(ValueError):
     """One cited line does not exist, may not be read, or does not say it."""
+
+
+class PlaceholderError(CitationError):
+    """A date far outside any incident, such as the zero time of a Go program
+    ("endsAt" of an alert that still fires)."""
+
+
+NO_DATE = "the date on the line does not exist or is a placeholder"
 
 
 def plain(line: str) -> str:
@@ -193,10 +211,10 @@ def _after_utc(line: str, end: int) -> _Zone:
     if not sign:
         return _Zone(end, timedelta(0))
     before, mark, after = sign.groups()
-    if before and after and mark != "+":
+    if before and after and mark in DASHES:
         return _Zone(end, timedelta(0))  # "14:02 UTC - 3 pods restarted"
     hours = HOURS_RE.match(line, sign.end())
-    if before or after or not hours or mark == "\u2014":
+    if before or after or not hours or mark not in ("+", *_MINUS):
         return _Zone(end, doubt="the number after UTC may be an offset or a figure")
     offset = make_offset(mark, hours.group(1) or hours.group(3) or hours.group(5), hours.group(2) or hours.group(4))
     return _Zone(hours.end(), offset) if offset is not None else _Zone(end, doubt="the offset is not a real one")
@@ -231,7 +249,7 @@ def _numeric_zone(line: str, end: int, start_minutes: int, has_date: bool, exact
     return _Zone(end, doubt="it can be read as a range or as an offset")
 
 
-def _zone_after(line: str, end: int, start_minutes: int, has_date: bool, exact: bool) -> _Zone:
+def _zone_after(line: str, end: int, start_minutes: int, has_date: bool, exact: bool, half: bool) -> _Zone:
     match = UTC_RE.match(line, end)
     if match:
         return _Zone(match.end(), timedelta(0)) if match.group(1).lower() == "z" else _after_utc(line, match.end())
@@ -245,6 +263,9 @@ def _zone_after(line: str, end: int, start_minutes: int, has_date: bool, exact: 
         if match.group(1) in zone_names():
             return _Zone(match.end(), label=match.group(1))
         return _Zone(end, doubt="the zone name beside the time is not in this machine's time zone data")
+    pair = LABEL_PAIR_RE.match(line, end)
+    if REGION_RE.match(line, end) or (pair and is_label(pair.group(1))) or (half and SHORT_LABEL_RE.match(line, end)):
+        return _Zone(end, doubt="the zone beside the time has no single offset")
     match = LABEL_RE.match(line, end)
     if match and is_label(match.group(1)):
         word, following = match.group(1), match.group("next")
@@ -282,17 +303,17 @@ class _Day:
     options: tuple[date, ...] = ()
 
 
-def real_dates(*parts: tuple[int, int, int]) -> tuple[date, ...]:
-    """The (year, month, day) triples that exist. Years outside 1970 to 2099
-    are placeholders, such as the zero time of a Go program."""
-    found: list[date] = []
-    for year, month, day in parts:
-        try:
-            if 1970 <= year <= 2099:
-                found.append(date(year, month, day))
-        except ValueError:
-            continue
-    return tuple(dict.fromkeys(found))
+def real_date(year: int, month: int, day: int) -> date | None:
+    """The date, or None if it does not exist. Years outside 1970 to 2099 are
+    placeholders, such as the zero time of a Go program."""
+    try:
+        return date(year, month, day) if 1970 <= year <= 2099 else None
+    except ValueError:
+        return None
+
+
+def _no_date(year: int) -> CitationError:
+    return CitationError(NO_DATE) if 1970 <= year <= 2099 else PlaceholderError(NO_DATE)
 
 
 def _date_before(line: str, start: int) -> _Day:
@@ -304,17 +325,20 @@ def _date_before(line: str, start: int) -> _Day:
             continue
         parts = match.groupdict()
         month = int(parts["m"]) if parts.get("m") else MONTHS.index(parts["mon"][:3].lower()) + 1
-        options = real_dates((int(parts.get("y") or 2000), month, int(parts["d"])))
-        if not options:
-            raise CitationError("the date on the line does not exist or is a placeholder")
-        return _Day(match.start(), options[0], bool(parts.get("y")), match.group("sep"))
+        year = int(parts.get("y") or 2000)
+        day = real_date(year, month, int(parts["d"]))
+        if day is None:
+            raise _no_date(year)
+        return _Day(match.start(), day, bool(parts.get("y")), match.group("sep"))
     match = NUMERIC_DATE_BEFORE.search(before)
     if match:
         a, b, year = int(match.group(1)), int(match.group(3)), int(match.group(4))
-        options = real_dates((year, b, a), (year, a, b))
-        if not options:
-            raise CitationError("the date on the line does not exist or is a placeholder")
-        return _Day(match.start(), options[0] if len(options) == 1 else None, True, " ", options if len(options) > 1 else ())
+        day_first, month_first = real_date(year, b, a), real_date(year, a, b)
+        if day_first is None and month_first is None:
+            raise _no_date(year)
+        if day_first and month_first and day_first != month_first:
+            return _Day(match.start(), separator=" ", options=(day_first, month_first))
+        return _Day(match.start(), day_first or month_first, separator=" ")
     return _Day(start)
 
 
@@ -328,15 +352,24 @@ def _is_offset(line: str, match: re.Match[str]) -> bool:
 
 
 def scan(line: str) -> tuple[list[Stamp], list[str]]:
-    """(clock times, unreadable ones) on a line already through plain()."""
+    """(clock times, unreadable ones) on a line already through plain(). A
+    placeholder date is neither: no reader would take it for the event's."""
     found: list[Stamp] = []
     halves: list[bool] = []
+    styles: list[bool] = []  # True when the writing can only be a 24-hour clock
+    spans: list[tuple[int, int]] = []
     unread: list[str] = [match.group(0).strip() for match in [COMPACT_TIME_RE.match(line)] if match]
     position = 0
     for match in TIME_RE.finditer(line):
         if match.start() < position or _is_offset(line, match):
             continue
-        before = _date_before(line, match.start())
+        try:
+            before = _date_before(line, match.start())
+        except PlaceholderError:
+            continue
+        except CitationError:
+            unread.append(match.group(0).strip())
+            continue
         if line[: match.start()].endswith(":") and before.separator != ":":
             continue  # part of a longer number, such as a MAC address
         hour, minute, second = int(match.group(1)), int(match.group(2) or 0), match.group(3)
@@ -349,7 +382,7 @@ def scan(line: str) -> tuple[list[Stamp], list[str]]:
             hour = hour % 12 + (12 if (half.group(1) or half.group(2)).lower() == "p" else 0)
             end = half.end()
         exact = before.separator.upper() == "T" or second is not None
-        zone = _zone_after(line, end, hour * 60 + minute, bool(before.separator), exact)
+        zone = _zone_after(line, end, hour * 60 + minute, bool(before.separator), exact, half is not None)
         if not zone.found:
             zone = _zone_before(line, before.start, position, end)
         position = end = zone.end
@@ -357,6 +390,8 @@ def scan(line: str) -> tuple[list[Stamp], list[str]]:
             if line.count(opening, before.start, end) > line.count(closing, before.start, end) and line[end : end + 1] == closing:
                 end += 1
         halves.append(half is not None)
+        styles.append(exact or len(match.group(1)) == 2 or hour > 12)
+        spans.append((before.start, end))
         found.append(
             Stamp(
                 text=line[before.start : end].strip(),
@@ -373,14 +408,22 @@ def scan(line: str) -> tuple[list[Stamp], list[str]]:
         )
     zoned = any(s.offset is not None or s.label or s.zone_doubt for s in found)
     out: list[Stamp] = []
-    for stamp, half in zip(found, halves):
+    for i, (stamp, half) in enumerate(zip(found, halves)):
         # In "2:05-2:30 PM" the first is PM too, and in "09:00 to 10:00 PST"
-        # both are PST, but nothing on the line says so.
-        unclear = any(halves) and not half and 1 <= stamp.seconds // 3600 <= 12
+        # both are PST, but nothing on the line says so. "09:12 since the 2pm
+        # deploy" is clear: 09:12 is written for a 24-hour clock.
+        in_range = i + 1 < len(found) and halves[i + 1] and bool(RANGE_RE.fullmatch(line[spans[i][1] : spans[i + 1][0]]))
+        unclear = not half and 1 <= stamp.seconds // 3600 <= 12 and (in_range or (any(halves) and not styles[i]))
         bare = stamp.offset is None and not stamp.label and not stamp.zone_doubt
         reason = "another time on the line has AM or PM; whether this one is AM or PM is not clear" if unclear else None
         out.append(replace(stamp, clock_doubt=reason, beside_zoned=bare and zoned))
     return out, unread
+
+
+def _once(stamps: list[Stamp]) -> list[Stamp]:
+    """Without repeats of one complete timestamp ("startsAt" equal to
+    "updatedAt")."""
+    return list(dict.fromkeys(stamps)) if all(s.unix or (s.day and s.offset is not None) for s in stamps) else stamps
 
 
 def unix_stamps(line: str) -> list[Stamp]:
@@ -404,16 +447,17 @@ def choose_stamp(line: str, wanted: str | None) -> Stamp:
         if re.fullmatch(r"\d{10}(?:\d{3})?(?:\.\d+)?", text):
             stamps = unix_stamps(line)
         edge = re.compile(rf"(?<![\w.:]){re.escape(text)}(?!\d)")
-        chosen = [s for s in stamps if " ".join(s.text.split()) == text] or [s for s in stamps if edge.search(" ".join(s.text.split()))]
+        chosen = _once([s for s in stamps if " ".join(s.text.split()) == text] or [s for s in stamps if edge.search(" ".join(s.text.split()))])
         if len(chosen) != 1:
             raise CitationError(f"time {wanted!r} is not on the line, or not only once; it has {[s.text for s in stamps]}")
         return chosen[0]
     if in_field:
         stamps = [*stamps, *unix_stamps(line)]
+    stamps = _once(stamps)
     if unread and stamps:
         raise CitationError(f"the line also holds a time that cannot be read ({', '.join(unread)}); pick one with \"time\": {[s.text for s in stamps]}")
     if not stamps:
-        raise CitationError("no time on that line that can be read")
+        raise CitationError("no time on that line that can be read (one whose date does not exist or is a placeholder does not count)")
     if len(stamps) > 1:
         raise CitationError(f"{len(stamps)} times on that line; pick one with \"time\": {[s.text for s in stamps]}")
     return stamps[0]
@@ -445,40 +489,61 @@ def states_date(text: str, day: date) -> str:
     return "no"
 
 
-def day_signs(line: str, stamp: Stamp, day: date | None) -> bool:
-    """True if the line shows a date, a weekday or a phrase such as "next day"
-    that does not fit `day`; with `day` None, if it shows any at all."""
-    start = line.find(stamp.text)
-    before = line[:start] if start > 0 else ""
-    if OTHER_DAY_RE.search(line):
-        return True
+def day_signs(line: str, stamp: Stamp, day: date | None, by_order: bool = False) -> str:
+    """Whether the line shows a date, a weekday or a phrase such as "next day"
+    that does not fit `day` (with `day` None, any at all): "beside" the time,
+    "elsewhere" in the message, or "". With `by_order`, "next day" fits: the
+    day was counted from an earlier line."""
+    start = max(line.find(stamp.text), 0)
+    end = start + len(stamp.text)
+    before, after = line[:start], line[end:]
+    signs: list[tuple[int, int]] = []
+    if not by_order:
+        signs += [match.span() for match in OTHER_DAY_RE.finditer(line)]
     for match in DATE_LIKE_RE.finditer(line):
-        if match.group(0) not in stamp.text and (day is None or states_date(match.group(0), day) not in ("yes", "no year")):
-            return True
+        inside = start <= match.start() < end
+        if not inside and (day is None or states_date(match.group(0), day) == "no"):
+            signs.append(match.span())
     short = SHORT_DATE_RE.search(before)
     if short and stamp.day is None and (day is None or {int(short.group(1)), int(short.group(2))} != {day.month, day.day}):
-        return True
-    for match in ORDINAL_RE.finditer(before if not ORDINAL_RE.search(line) else line):
+        return "beside"
+    for match in ORDINAL_RE.finditer(before):
         if day is None or int(match.group(1) or match.group(2)) != day.day:
-            return True
-    names = [next(name for name in match.groups() if name) for match in WEEKDAY_RE.finditer(line)]
-    names += [match.group(1) for match in [WEEKDAY_BEFORE_RE.search(before)] if match]
-    return any(day is None or (day.year != 2000 and WEEKDAYS.index(name.lower()) != day.weekday()) for name in names)
+            return "beside"
+    for match in ORDINAL_RE.finditer(line):
+        if match.group(2) and (day is None or int(match.group(2)) != day.day):
+            signs.append(match.span())
+    weekdays = [(next(name for name in match.groups() if name), match.span()) for match in WEEKDAY_RE.finditer(line)]
+    weekdays += [(match.group(1), match.span(1)) for match in [WEEKDAY_BEFORE_RE.search(before)] if match]
+    signs += [span for name, span in weekdays if day is None or (day.year != 2000 and WEEKDAYS.index(name.lower()) != day.weekday())]
+    for first, last in signs:
+        if (last <= start and GAP_BEFORE_RE.fullmatch(before[last:])) or (first >= end and GAP_AFTER_RE.fullmatch(after[: first - end])):
+            return "beside"
+    return "elsewhere" if signs else ""
 
 
-def is_day_heading(line: str) -> bool:
-    """True for a line that is only a date, as chat exports put between days."""
+def heading_shows_another_day(line: str, day: date) -> bool:
+    """True for a line that is only a date or a weekday, as chat exports put
+    between days, and does not fit `day`."""
     text = plain(line)
-    match = DATE_LIKE_RE.search(text)
-    if not match:
+    dates = [match.group(0) for match in DATE_LIKE_RE.finditer(text)]
+    names = [next(name for name in match.groups() if name) for match in WEEKDAY_RE.finditer(text)]
+    rest = HEADING_WORDS_RE.sub("", WEEKDAY_RE.sub("", DATE_LIKE_RE.sub("", text)))
+    if not (dates or names) or re.search(r"\w", rest):
         return False
-    rest = WEEKDAY_RE.sub("", text[: match.start()] + text[match.end() :])
-    return not re.search(r"\w", rest)
+    if dates:
+        return all(states_date(found, day) == "no" for found in dates)
+    return day.year != 2000 and all(WEEKDAYS.index(name.lower()) != day.weekday() for name in names)
 
 
 def parse_offset(text: str) -> timedelta | None:
     match = re.fullmatch(ANY_OFFSET_RE, plain(text).strip(), re.I)
     return _offset_of(match) if match else None
+
+
+def fixed_offset(zone: str) -> timedelta | None:
+    """The offset of UTC, GMT, Z or a numeric zone; None for any other name."""
+    return timedelta(0) if zone.upper() in ("Z", "UTC", "GMT") else parse_offset(zone)
 
 
 def _offset_of(match: re.Match[str]) -> timedelta | None:
@@ -496,7 +561,7 @@ def states_zone(text: str, zone: str) -> bool:
     """True if `text` names the zone or offset `zone`."""
     text = plain(text)
     if re.fullmatch(r"z|utc|gmt", zone, re.I):
-        return bool(re.search(rf"\b(?:utc|gmt|zulu)\b(?! ?(?:{_SIGN}|\u2014) ?\d|/|\ufffd)", text, re.I) or re.search(r"(?<=\d)Z\b", text))
+        return bool(re.search(rf"\b(?:utc|gmt|zulu)\b(?! ?{_MARK} ?\d|/|\ufffd)", text, re.I) or re.search(r"(?<=\d)Z\b", text))
     offset = parse_offset(zone)
     if offset is not None:
         return offset in offsets_in(text)
@@ -519,7 +584,7 @@ def states_offset(text: str, label: str, offset: timedelta) -> bool:
 def names_another_zone(line: str, zone: str | None) -> bool:
     """True if the line names a zone or an offset other than `zone`, anywhere."""
     own = (zone or "").upper()
-    offset = timedelta(0) if own in ("Z", "UTC", "GMT") else parse_offset(own) if own else None
+    offset = fixed_offset(own)
     if any(found != offset for found in offsets_in(line)) or ZONE_PHRASE_RE.search(line):
         return True
     if any(name.upper() != own for name in re.findall(_IANA, line)):

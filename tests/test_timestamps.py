@@ -27,7 +27,7 @@ class ChooseStampTest(unittest.TestCase):
                 self.assertEqual(self.clock(f"2:09{space}PM alert fired"), "14:09")
 
     def test_whole_hours(self) -> None:
-        for line, clock in (("2pm customers see errors", "14:00"), ("at 11 a.m. we", "11:00"), ("12am", "00:00")):
+        for line, clock in (("2:09 p. m. x", "14:09"), ("2:09\u00a0p.\u00a0m. x", "14:09"), ("2pm customers see errors", "14:00"), ("at 11 a.m. we", "11:00"), ("12am", "00:00")):
             with self.subTest(line=line):
                 self.assertEqual(self.clock(line), clock)
 
@@ -71,13 +71,28 @@ class ChooseStampTest(unittest.TestCase):
                     self.assertLessEqual(sum(x is not None for x in (stamp.offset, stamp.label, stamp.zone_doubt)), 1)
 
 
+class HalfDayTest(unittest.TestCase):
+    def doubts(self, line: str) -> list[bool]:
+        return [stamp.clock_doubt is not None for stamp in ts.scan(ts.plain(line))[0]]
+
+    def test_a_later_pm_does_not_touch_a_24_hour_time(self) -> None:
+        for line in ("2026-11-04T09:12:30Z broken since the 2pm deploy", "Nov  4 09:12:30 host cron: next run 2am", "[09:12] alice: since 8am", "2026-11-04T9:12Z, 2pm"):
+            with self.subTest(line=line):
+                self.assertEqual(self.doubts(line), [False, False])
+
+    def test_ranges_and_single_digit_hours(self) -> None:
+        for line in ("2:05-2:30 PM", "11:30 to 1:15 PM", "2:05 UTC errors start, until 2:30 PM UTC", "10:05 \u2013 10:40 pm"):
+            with self.subTest(line=line):
+                self.assertEqual(self.doubts(line), [True, False])
+
+
 class ZoneTextTest(unittest.TestCase):
     def test_a_dash_after_utc_is_never_dropped(self) -> None:
         for line in ("06:14 UTC\u20118 x", "06:14 UTC\u20138 x"):
             with self.subTest(line=line):
                 stamp = ts.choose_stamp(ts.plain(line), None)
                 self.assertEqual(stamp.offset, ts.parse_offset("UTC-8"))
-        for line in ("06:14 UTC\u20148 x", "06:14 UTC\ufffd8 x", "14:02 UTC/GMT -8", "14:02 GMT/BST"):
+        for line in ("06:14 UTC\u20148 x", "06:14 UTC\u20128 x", "06:14 UTC\u20158 x", "06:14 UTC\uff0d8 x", "06:14 UTC\uff0b8 x", "06:14 UTC\ufffd8 x", "14:02 UTC/GMT -8", "14:02 GMT/BST"):
             with self.subTest(line=line):
                 stamp = ts.choose_stamp(ts.plain(line), None)
                 self.assertTrue(stamp.offset is None and stamp.zone_doubt)
@@ -96,6 +111,12 @@ class ZoneTextTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertFalse(ts.names_another_zone(line, "UTC"))
 
+    def test_regions_and_pairs_beside_the_time(self) -> None:
+        for line in ("6:14am Pacific", "6:14 AM Pacific Standard Time", "6:14am pt", "06:14 PST/PDT x", "6:14 PM Eastern", "06:14 Central time x"):
+            with self.subTest(line=line):
+                stamp = ts.choose_stamp(line, None)
+                self.assertTrue(stamp.zone_doubt or stamp.label)
+
     def test_labels_in_any_case(self) -> None:
         for line in ("14:02 Pst x", "14:02 pst x", "pst 14:02 x", "[ET] 14:02 x", "14:02 AoE"):
             with self.subTest(line=line):
@@ -103,31 +124,36 @@ class ZoneTextTest(unittest.TestCase):
 
 
 class DaySignsTest(unittest.TestCase):
-    def signs(self, line: str, day: date | None = DAY) -> bool:
+    def signs(self, line: str, day: date | None = DAY) -> str:
         return ts.day_signs(line, ts.choose_stamp(line, None), day)
 
     def test_other_days(self) -> None:
         for line in (
-            "11/04 00:12 x", "[11/4 3:30 PM] x", "04.11. 00:12 x", "the 4th, 00:12 x", "14:02 on the 5th", "last night 14:02", "14:02 last night",
+            "11/04 00:12 x", "[11/4 3:30 PM] x", "04.11. 00:12 x", "the 4th, 00:12 x", "5th 14:02 refund of the order placed on the 3rd", "14:02 on the 5th", "last night 14:02", "14:02 last night",
             "overnight, 02:00", "WED 14:02", "wednesday 15:30 fixed", "Weds 15:41 x", "14:02 the day after", "15:05 on 3 November 2025",
         ):  # fmt: skip
             with self.subTest(line=line):
-                self.assertTrue(self.signs(line))
+                self.assertEqual(self.signs(line), "beside")
+
+    def test_mentions_in_the_message(self) -> None:
+        for line in ("14:02 looks like last night's deploy", "14:02 rolling back Friday's release", "since yesterday's change, errors at 14:02"):
+            with self.subTest(line=line):
+                self.assertEqual(self.signs(line), "elsewhere")
 
     def test_the_same_day_and_no_day(self) -> None:
         for line in ("11/3 14:02 x", "tue 14:02 x", "14:02 on the 3rd", "3/10 pods at 14:02", "14:02 the 2nd pod failed", "14:02 x", "v1.2 14:02 x"):
             with self.subTest(line=line):
-                self.assertFalse(self.signs(line))
-        self.assertFalse(self.signs("14:02 x", None))
-        self.assertTrue(self.signs("Tue 14:02 x", None))
+                self.assertEqual(self.signs(line), "")
+        self.assertEqual(self.signs("14:02 x", None), "")
+        self.assertEqual(self.signs("Tue 14:02 x", None), "beside")
 
     def test_day_headings(self) -> None:
-        for line in ("4 Nov 2026", "--- Wednesday, November 4th, 2026 ---", "## 2026-11-04", "[04/11/2026]"):
+        for line in ("4 Nov 2026", "--- Wednesday, November 4th, 2026 ---", "## 2026-11-04", "[05/11/2026]", "--- Day changed Thu Nov 05 2026", "Thursday"):
             with self.subTest(line=line):
-                self.assertTrue(ts.is_day_heading(line))
-        for line in ("4 Nov 2026 10:00 alert", "incident of 4 Nov 2026", "10:00 alert", ""):
+                self.assertTrue(ts.heading_shows_another_day(line, DAY))
+        for line in ("4 Nov 2026 10:00 alert", "incident of 4 Nov 2026", "10:00 alert", "", "3 Nov 2026", "[11/3/2026]", "Tuesday", "---"):
             with self.subTest(line=line):
-                self.assertFalse(ts.is_day_heading(line))
+                self.assertFalse(ts.heading_shows_another_day(line, DAY))
 
 
 if __name__ == "__main__":

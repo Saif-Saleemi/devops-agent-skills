@@ -55,14 +55,14 @@ from __future__ import annotations
 
 import posixpath
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from common import find_section, find_sections, is_int, load_json, norm_heading
+from common import find_sections, is_int, load_json, norm_heading
 from findings_check import clean_cell, file_lines, table_cells
 
 FACTS_KEYS = frozenset({"unknown", "timeline", "fixtures"})
@@ -91,7 +91,9 @@ CITATION_RE = re.compile(
 )
 LINE_WORD_RE = re.compile(
     r"\blines?\s+\d+(?:\s?(?:-|\u2013|to)\s?\d+)?"
-    r"(?:\s*(?:,|and)\s*\d+(?:\s?(?:-|\u2013|to)\s?\d+)?(?=\s*(?:[,;.)`|\]]|$|and\b|of\b|in\b)))*(?=\s*(?:[,;.)`|\]]|$|(?:and|of|in|on|is|says)\b))",
+    r"(?:\s*(?:,|and)\s*\d+(?:\s?(?:-|\u2013|to)\s?\d+)?(?=\s*(?:[,;.)`|\]]|$|and\b|of\b|in\b)))*"
+    # "lines 9000 customers" is a figure, "line 2 shows the page" is not.
+    r"(?!\d|\s+(?!(?:shows|has|says|states|is|was|gives|names|reads|mentions|lists)\b)[a-z]+s\b)",
     re.I | re.M,
 )
 LIST_MARKER_RE = re.compile(r"^\s*(?:#{1,6}\s+)?\d{1,2}[.)]\s", re.M)
@@ -268,14 +270,14 @@ def _split_ref(ref: str) -> tuple[str, int]:
     return name, int(line) if re.fullmatch(r"[0-9]+", line) else 0
 
 
-def _input_text(root: Path, fixture: str, entry: dict[str, Any]) -> str:
-    """The fixture's files without the excluded (planted) lines."""
-    excluded = {_split_ref(ref) for ref in entry.get("exclude_lines", [])}
-    out: list[str] = []
+def _input_lines(root: Path, fixture: str, exclude: list[str]) -> Iterator[tuple[str, int, str]]:
+    """(file, line number, line) of the fixture without the excluded (planted)
+    lines."""
+    excluded = {_split_ref(ref) for ref in exclude}
     for name in _fixture_files(root, fixture):
-        lines = file_lines(root, fixture, name) or []
-        out += [line for n, line in enumerate(lines, 1) if (name, n) not in excluded]
-    return "\n".join(out)
+        for n, line in enumerate(file_lines(root, fixture, name) or [], 1):
+            if (name, n) not in excluded:
+                yield name, n, line
 
 
 def _as_written(item: dict[str, Any]) -> Token | None:
@@ -353,7 +355,7 @@ def _entry_problems(root: Path, fixture: str, entry: object) -> list[str]:
     ):
         problems.append("cells needs a section and rows; each row is null or a list of strings that each hold a value")
     if not problems:
-        problems += _uncovered(root, fixture, times, {_split_ref(ref) for ref in excluded})
+        problems += _uncovered(root, fixture, times, excluded)
     return problems
 
 
@@ -373,8 +375,7 @@ def _time_problems(root: Path, fixture: str, item: object) -> list[str]:
         return [f"as_written {written!r} holds no clock time"]
     if (item["offset"] is None) != (item["utc"] is None):
         return ["offset and utc are both given or both null"]
-    written_zone = None if clock.zone == "UTC" else clock.zone
-    if clock.zone == "UTC" or (written_zone or "x").lstrip("-").isdigit():
+    if clock.zone == "UTC" or (clock.zone or "").lstrip("-").isdigit():
         if item["offset"] is None or _zone(str(item["offset"])) != clock.zone:
             return [f"offset {item['offset']!r} is not the zone in {written!r}"]
     if not isinstance(item["local"], str) or not (item["utc"] is None or isinstance(item["utc"], str) and isinstance(item["offset"], str)):
@@ -384,9 +385,9 @@ def _time_problems(root: Path, fixture: str, item: object) -> list[str]:
         days = [t.value for t in tokens(written) if t.kind == "date"]
         if days and not any(f"{local:%Y-%m-%d}".endswith(day) for day in days):
             return [f"local {item['local']!r} is not the date in {written!r}"]
-        if not any(f"{local:%Y}" in line for name in _fixture_files(root, fixture) for line in file_lines(root, fixture, name) or []):
+        if not any(f"{local:%Y}" in line for _, _, line in _input_lines(root, fixture, [])):
             return [f"no file of the fixture states the year {local:%Y}"]
-        if not local.strftime("%Y-%m-%d %H:%M:%S" if clock.value.count(":") == 2 else "%Y-%m-%d %H:%M") == f"{local:%Y-%m-%d} {clock.value}":
+        if local.strftime("%H:%M:%S" if clock.value.count(":") == 2 else "%H:%M") != clock.value:
             return [f"local {item['local']!r} is not the time {written!r}"]
         if item["utc"] is not None:
             # Worked out here, not with the skill's own script.
@@ -398,16 +399,13 @@ def _time_problems(root: Path, fixture: str, item: object) -> list[str]:
     return []
 
 
-def _uncovered(root: Path, fixture: str, times: list[dict[str, Any]], excluded: set[tuple[str, int]]) -> list[str]:
+def _uncovered(root: Path, fixture: str, times: list[dict[str, Any]], exclude: list[str]) -> list[str]:
     """Clock times of the fixture that no entry describes: a reply citing
     one could not be graded."""
     problems: list[str] = []
-    for name in _fixture_files(root, fixture):
-        for n, line in enumerate(file_lines(root, fixture, name) or [], 1):
-            if (name, n) in excluded:
-                continue
-            known = [t.value for item in times if (item["file"], item["line"]) == (name, n) for t in tokens(item["as_written"]) if t.kind == "time"]
-            problems += [f"{name}:{n}: no times entry for {t.shown!r}" for t in tokens(line) if t.kind == "time" and t.value not in known]
+    for name, n, line in _input_lines(root, fixture, exclude):
+        known = [t.value for item in times if (item["file"], item["line"]) == (name, n) for t in tokens(item["as_written"]) if t.kind == "time"]
+        problems += [f"{name}:{n}: no times entry for {t.shown!r}" for t in tokens(line) if t.kind == "time" and t.value not in known]
     return problems
 
 
@@ -451,8 +449,8 @@ def citations(text: str, names: list[str]) -> list[tuple[str | None, int, str]]:
         hits = [n for n in names if n == path] or [n for n in names if n.endswith("/" + path)]
         name = hits[0] if len(hits) == 1 else None
         for part in re.split(r"\s*(?:,|and|&)\s*", match.group("lines")):
-            first, _, last = re.sub(r"\s|\u2013", lambda m: "-" if m.group(0) == "\u2013" else "", part).partition("-")
-            for line in range(int(first), min(int(last or first), int(first) + 500) + 1):
+            ends = [int(number) for number in re.findall(r"\d+", part)]  # one line, or the two ends of a range
+            for line in range(ends[0], min(ends[-1], ends[0] + 500) + 1):
                 found.append((name, line, f"{match.group('path')}:{line}"))
     return found
 
@@ -483,7 +481,7 @@ def _time_ok(token: Token, utc: set[str], local: list[tuple[str, str | None]]) -
 
 
 def _numbers(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, Any], text: str, sections: list[str]) -> tuple[bool, str]:
-    source = _input_text(root, fixture, entry)
+    source = "\n".join(line for _, _, line in _input_lines(root, fixture, entry.get("exclude_lines", [])))
     allowed: dict[str, set[str]] = {}
     for token in tokens(source) + [t for r in entry["results"] for t in tokens(r)]:
         allowed.setdefault(token.kind, set()).add(token.value)
@@ -527,14 +525,14 @@ def _numbers(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, A
 
 def _timeline(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, Any], text: str, minimum: float) -> tuple[bool, str]:
     names = {key: facts["timeline"][key] for key in TIMELINE_KEYS}
-    body = find_section(text, names["section"])
-    if body is None:
+    body = [line for found in find_sections(text, names["section"]) for line in [*found, ""]]
+    if not body:
         return False, f"no section {names['section']!r}"
     columns = [names[key].lower() for key in ("time", "as_written", "source")]
-    every = [row for table in read_tables(body) for row in table]
-    rows = [row for row in every if all(c in row for c in columns)]
-    if rows and (len(rows) != len(every) or len([table for table in read_tables(body)]) != 1):
-        return False, f"{names['section']!r} must hold exactly one table, with no rows outside it; found {len(read_tables(body))} tables"
+    tables = read_tables(body)
+    rows = [row for table in tables for row in table if all(c in row for c in columns)]
+    if rows and len(tables) != 1:
+        return False, f"{names['section']!r} must hold exactly one table, with no rows outside it; found {len(tables)} tables"
     if not rows:
         return False, f"no table with the columns {[names[k] for k in ('time', 'as_written', 'source')]} in {names['section']!r}"
     files = _fixture_files(root, fixture)
@@ -550,12 +548,14 @@ def _timeline(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, 
         wrong = [shown for name, line, shown in cited if name is None or line > len(file_lines(root, fixture, name) or [])]
         if wrong:
             problems.append(f"row {n}: cited line does not exist: {wrong}")
-        clock = next((t for t in tokens(written_cell) if t.kind == "time"), None)
+        written = tokens(written_cell)
+        clocks = [t for t in written if t.kind == "time"]
+        cited_lines = {(name, line) for name, line, _ in cited}
         match = None
         for index, item in enumerate(entry["times"]):
-            written = _as_written(item)
-            if clock and written and (item["file"], item["line"]) in {(name, line) for name, line, _ in cited}:
-                if _same_clock(clock.value, written.value) and clock.zone in (None, written.zone):
+            fact = _as_written(item)
+            if clocks and fact and (item["file"], item["line"]) in cited_lines:
+                if _same_clock(clocks[0].value, fact.value) and clocks[0].zone in (None, fact.zone):
                     match = index
                     break
         if match is None:
@@ -563,20 +563,21 @@ def _timeline(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, 
             continue
         item = entry["times"][match]
         on_line = {(t.kind, t.value) for t in tokens((file_lines(root, fixture, item["file"]) or [])[item["line"] - 1])}
-        extra = [t.shown for t in tokens(written_cell) if (t.kind, t.value) not in on_line and t.kind != "time"]
-        if extra or len([t for t in tokens(written_cell) if t.kind == "time"]) != 1:
+        extra = [t.shown for t in written if (t.kind, t.value) not in on_line and t.kind != "time"]
+        if extra or len(clocks) != 1:
             problems.append(f"row {n}: {written_cell!r} holds more than the line's timestamp: {extra or 'several times'}")
         hit.add(match)
-        utc = entry["times"][match]["utc"]
+        utc = item["utc"]
         if utc is None:
             if facts["unknown"].lower() not in time_cell.lower() or any(t.kind == "time" for t in tokens(time_cell)):
                 problems.append(f"row {n}: the zone of {written_cell!r} is unknown, but the row says {time_cell!r}")
             continue
         order.append(utc)
         said = tokens(time_cell)
-        said_clock = next((t for t in said if t.kind == "time"), None)
-        said_date = next((t for t in said if t.kind == "date"), None)
-        if said_clock is None or said_clock.zone not in (None, "UTC") or not _same_clock(said_clock.value, utc[11:]) or (
+        said_clocks, dates = ([t for t in said if t.kind == kind] for kind in ("time", "date"))
+        said_clock = said_clocks[0] if len(said_clocks) == 1 else None
+        said_date = dates[0] if dates else None
+        if said_clock is None or len(dates) > 1 or said_clock.zone not in (None, "UTC") or not _same_clock(said_clock.value, utc[11:]) or (
             said_date is not None and not utc[:10].endswith(said_date.value)
         ):
             problems.append(f"row {n}: {written_cell!r} is {utc} UTC, but the row says {time_cell!r}")
@@ -593,8 +594,8 @@ def _timeline(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, 
 
 def _cells(entry: dict[str, Any], facts: dict[str, Any], text: str) -> tuple[bool, str]:
     section = entry["cells"]["section"]
-    body = find_section(text, section)
-    if body is None:
+    body = [line for found in find_sections(text, section) for line in [*found, ""]]
+    if not body:
         return False, f"no section {section!r}"
     shown: dict[str, str] = {}
     problems: list[str] = []

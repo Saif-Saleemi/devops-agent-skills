@@ -54,11 +54,12 @@ from timestamps import (
     Stamp,
     choose_stamp,
     day_signs,
-    is_day_heading,
+    fixed_offset,
+    heading_shows_another_day,
     names_another_zone,
     parse_offset,
     plain,
-    real_dates,
+    real_date,
     states_date,
     states_offset,
     states_zone,
@@ -67,6 +68,8 @@ from timestamps import (
 UNKNOWN = "unknown, confirm"
 SAME_ZONE = "assumes both times are in the same zone; confirm"
 SAME_DAY = "assumes both times are on the same day; confirm"
+ZONE_ELSEWHERE = "the line names a zone that is not beside this time; give the event its own zone if it is the one"
+OFFSET_MISUSED = "offset is for a zone abbreviation on the line or in zone"
 FROM_USER = "given in the conversation, not in a file"
 GAP_MINUTES = 30
 NEXT_DAY_HOURS = 6  # this far back under one date looks like the next day
@@ -84,11 +87,15 @@ DURATIONS = {
 
 PERCENT_RE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s?(?:%|percent\b)", re.I)
 WINDOW_RE = re.compile(r"(?<![\d.])(\d+)[\s-]?(d|days?|w|weeks?|h|hours?)\b", re.I)
-_FAILED = r"(?:fail\w*|error\w*|down|outage|unavailable|reject\w*|tim(?:ed|ing) out|5xx)"
-_ALL = r"(?:all|every\w*|total|complete\w*|full\w*)"
-ALL_FAILED_RE = re.compile(rf"\b{_ALL}\b[^.;]*\b{_FAILED}\b|\b{_FAILED}\b[^.;]*\b{_ALL}\b", re.I)
+_FAILED = r"(?:fail\w*|error\w*|down|unavailable|reject\w*|tim(?:ed|ing) out|5xx|5\d\d)"
+_WHAT = r"(?:requests?|calls?|traffic|users?|customers?|checkouts?|orders?|payments?|transactions?|logins?|sign-?ins?|searches|queries)"
+ALL_FAILED_RE = re.compile(
+    rf"\b(?:all|every) (?:\w+ ){{0,2}}{_WHAT}\b[^.;]*\b{_FAILED}\b|\beverything (?:\w+ )?{_FAILED}\b|\b(?:total|complete|full) (?:\w+ )?outage\b"
+    rf"|\b{_FAILED} for (?:all|every)(?:one|body)?\b|\ball (?:failed|failing|down|rejected)\b",
+    re.I,
+)
 NOT_ALL_RE = re.compile(
-    r"\b(?:not|except|but|again|almost|nearly|some|few|most|half|third|quarter|every (?:\d+(?:st|nd|rd|th)|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|other)|in (?:all|total))\b", re.I
+    r"\b(?:no|not|none|except|but|again|almost|nearly|some|few|most|half|third|quarter|cleared|gone|normal|healthy|fine|resolved|recovered|\d+ (?:in|of|out of)|every (?:\d+(?:st|nd|rd|th)|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|other)|in (?:all|total))\b", re.I
 )
 QUOTE_RE = re.compile(r"^(user|pasted):\s+(\S.*)$", re.I)
 SOURCE_RE = re.compile(r"^(.+):(\d+)$")
@@ -280,10 +287,10 @@ class Times:
             return None
         given = _text(settings["date"], "date")
         match = re.fullmatch(r"(?:(\d{4})-)?(\d{2})-(\d{2})", given)
-        options = real_dates((int(match.group(1) or 2000), int(match.group(2)), int(match.group(3)))) if match else ()
-        if not match or not options:
+        day = real_date(int(match.group(1) or 2000), int(match.group(2)), int(match.group(3))) if match else None
+        if not match or day is None:
             raise CitationError(f"date {given!r} is not a date as YYYY-MM-DD (or MM-DD when no year is stated)")
-        day, yearless = options[0], match.group(1) is None
+        yearless = match.group(1) is None
         source = settings.get("date_source")
         text, checked = self.material.cited(source, "date_source")
         if yearless and re.search(r"(?<!\d)(?:19|20)\d\d(?!\d)", text):
@@ -325,8 +332,8 @@ class Times:
             if len(relative) > 1 or "date" in event or stamp.day is not None or stamp.day_options:
                 raise CitationError(f"{relative[0]} is for a line without a date, and is used alone")
             self._day_by_order(moment, relative[0], _text(event[relative[0]], relative[0]))
-            if moment.day is not None and day_signs(line, stamp, moment.day):
-                raise CitationError("the line shows another day than the order of the lines gives")
+            if moment.day is not None:
+                self._compare_day(moment, line, "the order of the lines", by_order=True)
             return
         settings = {**defaults, **{key: event[key] for key in DATE_KEYS if key in event}}
         own = "date" in event
@@ -341,7 +348,7 @@ class Times:
             self._dated_line(moment, stated, own)
             return
         if stated is None:
-            moment.shows_a_day = bool(stamp.day_options) or day_signs(line, stamp, None)
+            moment.shows_a_day = bool(stamp.day_options) or day_signs(line, stamp, None) == "beside"
             if stamp.day_options:
                 moment.unknown.append("the date can be read as day/month or month/day")
             elif moment.shows_a_day:
@@ -352,12 +359,24 @@ class Times:
         day = stated[0]
         if stamp.day_options and day not in stamp.day_options:
             raise CitationError("the date on the line differs from the date given")
-        from_line = own and settings.get("date_source") == moment.source
-        from_user = own and f"the date was {FROM_USER}" in notes
-        if not from_line and not from_user and not stamp.day_options:
-            if day_signs(line, stamp, day) or (not own and self._heading_between(moment, settings, day)):
-                raise CitationError(f"the line or a heading above it shows another day than {day}; give the event its own date and date_source")
+        source = settings["date_source"]  # a string: stated_day() has read it
+        given_here = own and (source == moment.source or QUOTE_RE.match(source))
+        if not given_here and not stamp.day_options:
+            if not own and self._heading_between(moment, settings, day):
+                raise CitationError(f"a heading above the line shows another day than {day}; give the event its own date and date_source")
+            self._compare_day(moment, line, "its date", day=day)
         moment.day, moment.has_year = stated
+
+    @staticmethod
+    def _compare_day(moment: Moment, line: str, origin: str, day: date | None = None, by_order: bool = False) -> None:
+        """Refuse a day that the text beside the time contradicts. Another day
+        somewhere in the message ("last night's deploy") is only noted."""
+        day = day or moment.day
+        where = day_signs(line, moment.stamp, day, by_order)
+        if where == "beside":
+            raise CitationError(f"the line shows another day beside the time than {origin} gives ({day}); cite the line that states the right one")
+        if where:
+            moment.day_notes.append(f"the message mentions another day; {day} comes from {origin if by_order else 'the date cited for it'}")
 
     def _dated_line(self, moment: Moment, stated: tuple[date, bool] | None, own: bool) -> None:
         """The line has its own date; `stated` can only agree or add a year."""
@@ -379,26 +398,24 @@ class Times:
 
     @staticmethod
     def _in_year(day: date, year: int) -> date:
-        options = real_dates((year, day.month, day.day))
-        if not options:
+        dated = real_date(year, day.month, day.day)
+        if dated is None:
             raise CitationError("the date on the line does not exist in the stated year")
-        return options[0]
+        return dated
 
     def _heading_between(self, moment: Moment, settings: dict[str, Any], day: date) -> bool:
-        """True if a line that holds only a date, and not `day`, stands between
-        the line that states the file's date and this event."""
+        """True if a line that holds only another day stands between the line
+        that states the file's date and this event."""
         source = settings.get("date_source")
-        if not isinstance(source, str) or QUOTE_RE.match(source):
-            first = 1
-        else:
-            name, first = split_source(source)
-            if name != moment.file:
-                first = 1
+        first = 0
+        if isinstance(source, str) and not QUOTE_RE.match(source):
+            name, number = split_source(source)
+            first = number if name == moment.file else 0
         try:
             between = self.material.lines(moment.file)[first : moment.line - 1]
         except CitationError:
             return False  # pasted text: there is no file to look at
-        return any(is_day_heading(text) and states_date(text, day) not in ("yes", "no year") for text in between)
+        return any(heading_shows_another_day(text, day) for text in between)
 
     def _day_by_order(self, moment: Moment, key: str, source: str) -> None:
         """The day of, or after, an earlier event of the same file."""
@@ -430,7 +447,7 @@ class Times:
         stamp = moment.stamp
         own = "zone" in event
         if stamp.offset is not None:  # also Unix time
-            if "offset" in event or (own and _fixed_offset(_text(event["zone"], "zone")) != stamp.offset):
+            if "offset" in event or (own and fixed_offset(_text(event["zone"], "zone")) != stamp.offset):
                 raise CitationError("the line has its own zone")
             moment.offset = stamp.offset
         if stamp.clock_doubt:
@@ -439,13 +456,14 @@ class Times:
             return
         if moment.offset is not None:
             return
-        rule = self._offset_rule(moment, event, defaults, stamp.label) if stamp.label and "/" not in stamp.label else None
+        is_word = own and stamp.label is not None and _text(event["zone"], "zone").upper() != stamp.label.upper()
+        rule = self._offset_rule(moment, event, defaults, stamp.label) if stamp.label and "/" not in stamp.label and not is_word else None
         if rule is not None:
             moment.label, moment.offset = stamp.label, rule
             return
         if not own and (stamp.label or stamp.zone_doubt):
             if "offset" in event:
-                raise CitationError("offset is for a zone abbreviation on the line or in zone")
+                raise CitationError(OFFSET_MISUSED)
             if stamp.zone_doubt:
                 moment.doubt = True
                 moment.unknown.append(stamp.zone_doubt)
@@ -455,11 +473,9 @@ class Times:
         settings = event if own else defaults
         if "zone" not in settings:
             if "offset" in event:
-                raise CitationError("offset is for a zone abbreviation on the line or in zone")
+                raise CitationError(OFFSET_MISUSED)
             moment.doubt = stamp.beside_zoned or names_another_zone(plain(line), None)
-            moment.unknown.append(
-                "the line names a zone that is not beside this time; give the event its own zone if it is the one" if moment.doubt else "no time zone is stated"
-            )
+            moment.unknown.append(ZONE_ELSEWHERE if moment.doubt else "no time zone is stated")
             return
         zone = _text(settings["zone"], "zone")
         source = settings.get("zone_source")
@@ -471,7 +487,7 @@ class Times:
         elsewhere = stamp.beside_zoned or names_another_zone(plain(line), zone)
         if elsewhere and not own:
             moment.doubt = True
-            moment.unknown.append("the line names a zone that is not beside this time; give the event its own zone if it is the one")
+            moment.unknown.append(ZONE_ELSEWHERE)
             return
         if own and source != moment.source and (elsewhere or stamp.zone_doubt or (stamp.label or zone).upper() != zone.upper()):
             moment.notes.append(f"the line shows something that looks like another zone; {zone} was given for this event")
@@ -479,16 +495,16 @@ class Times:
 
     def _use_label(self, moment: Moment, event: dict[str, Any], defaults: dict[str, Any], label: str) -> None:
         """Set the offset of a zone by its written name, if it is known."""
-        fixed = _fixed_offset(label)
-        if fixed is not None or "/" in label:
-            if "offset" in event:
-                raise CitationError("offset is for a zone abbreviation on the line or in zone")
+        fixed = fixed_offset(label)
+        if "offset" in event and (fixed is not None or "/" in label):
+            raise CitationError(OFFSET_MISUSED)
+        if fixed is not None:
             moment.offset = fixed
-            moment.label = None if fixed is not None else label
-            if fixed is None:
-                self._iana(moment, label)
             return
         moment.label = label
+        if "/" in label:
+            self._iana(moment, label)
+            return
         moment.offset = self._offset_rule(moment, event, defaults, label)
         if moment.offset is None:
             moment.unknown.append(f"the zone label {label} can stand for more than one offset, and none is cited for it")
@@ -569,27 +585,22 @@ class Times:
     def _check_order(self, moment: Moment, by_order: bool) -> None:
         """Times that run backwards under a date that is not on their line: far
         back looks like the next day, a little back is only out of order."""
-        before = self.latest.get(moment.file)
         if moment.day is None and not moment.stamp.unix:
             return
-        if before is not None and moment.stamp.day is None and not moment.stamp.unix and not by_order:
-            delta, _, _ = difference(before, moment)
-            if delta is not None and delta < timedelta(0):
-                if -delta > timedelta(hours=NEXT_DAY_HOURS):
-                    self.problems.append(
-                        f"event {moment.id} ({moment.source}): {moment.stamp.text} comes after {before.stamp.text} ({before.source}) "
-                        "but would be long before it; if it is the next day, give day_after, same_day_as or its own date"
-                    )
-                    moment.unknown.append("the date may be a later day")
-                    moment.day, moment.shows_a_day = None, True
-                    return
-                moment.notes.append(f"earlier than {before.source} above it: out of order, or the next day")
-                return
-        self.latest[moment.file] = moment
-
-
-def _fixed_offset(zone: str) -> timedelta | None:
-    return timedelta(0) if re.fullmatch(r"z|utc|gmt", zone, re.I) else parse_offset(zone)
+        before = self.latest.get(moment.file)
+        inherited = moment.stamp.day is None and not moment.stamp.unix and not by_order
+        delta = difference(before, moment)[0] if before is not None and inherited else None
+        if before is None or delta is None or delta >= timedelta(0):
+            self.latest[moment.file] = moment
+        elif -delta > timedelta(hours=NEXT_DAY_HOURS):
+            self.problems.append(
+                f"event {moment.id} ({moment.source}): {moment.stamp.text} comes after {before.stamp.text} ({before.source}) "
+                "but would be long before it; if it is the next day, give day_after, same_day_as or its own date"
+            )
+            moment.unknown.append("the date may be a later day")
+            moment.day, moment.shows_a_day = None, True
+        else:
+            moment.notes.append(f"earlier than {before.source} above it: out of order, or the next day")
 
 
 # ---------------------------------------------------------------- durations
@@ -711,7 +722,7 @@ def gaps(moments: list[Moment], marks: dict[str, Moment | None], failed: int) ->
         for (when_a, a), (when_b, b) in zip(group, group[1:]):
             if (first is not None and when_a < first) or (last is not None and when_b > last):
                 continue
-            delta, notes, _ = difference(a, b) if a.line < b.line or a.file != b.file or a.day is not None else (None, [], "")
+            delta, notes, _ = difference(a, b)
             if delta is None or not timedelta(minutes=GAP_MINUTES) <= delta < timedelta(days=180):
                 continue
             entry: dict[str, Any] = {

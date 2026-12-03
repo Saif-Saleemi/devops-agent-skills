@@ -292,9 +292,10 @@ def find_sections(text: str, name: str, raw: bool = False) -> list[list[str]]:
     wanted = norm_heading(name)
     exact: list[list[str]] = []
     longer: list[list[str]] = []
+    covered = 0  # a matching heading inside a matching section is part of it
     for position, (level, title, index) in enumerate(found):
-        if re.match(rf"{re.escape(wanted)}(?![\w-])", title):
-            end = next((i for lvl, _, i in found[position + 1 :] if lvl <= level), len(lines))
+        if index >= covered and re.match(rf"{re.escape(wanted)}(?![\w-])", title):
+            covered = end = next((i for lvl, _, i in found[position + 1 :] if lvl <= level), len(lines))
             (exact if title == wanted else longer).append(body[index if raw else index + 1 : end])
     return exact + longer
 

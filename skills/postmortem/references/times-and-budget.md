@@ -108,18 +108,22 @@ China, Cuba and Central time, IST is India, Israel and Ireland, and PST is
 also the Philippines. Nor is a zone inferred from where a message sits in a
 chat.
 
-A date or zone from anywhere else is compared with what the line shows. If the
-line holds another date, a weekday, "next day", an offset or a zone name that
-does not fit, the script does not use the other value: the time is unknown, or
-the event is in `problems`. It knows common spellings, not all of them, so read
-each line yourself too. Then:
+A date or zone from anywhere else is compared with what the line shows. If
+another date, weekday or "next day" stands beside the time, or a heading above
+shows another day, the event is in `problems`. If the line names a zone or an
+offset that does not fit, the time is unknown. A day mentioned elsewhere in
+the message ("last night's deploy broke it") is only noted under `confirm`.
+The script knows common spellings, not all of them, so read each line yourself
+too. Then:
 
 - If the line itself settles it ("15:05 on 5 January"), give the event its own
   `date` or `zone` and cite that line.
+- If the date can be read two ways (`1/5/26`) and the file does not settle it,
+  ask the user which day it is and cite their answer.
 - If a word only looks like a zone ("14:05 MSK brokers full"), give the event
   its own `zone`. The result says what was passed over.
-- If AM or PM is missing ("2:05-2:30 PM"), nothing settles it. Leave it
-  unknown and ask.
+- If AM or PM is missing at one end of a range ("2:05-2:30 PM"), nothing
+  settles it. Leave it unknown and ask.
 
 ## Output
 

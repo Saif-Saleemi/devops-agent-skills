@@ -397,7 +397,7 @@ class FailClosedTest(TimesTestCase):
     def test_dates_it_must_not_overwrite(self) -> None:
         for line in (
             "[2026-11-04] 15:05 x", "2026-11-04 | 15:05 x", "2026-11-04 - 00:05 x", "04/11/26 15:05 x", "2026.11.04 15:05 x", "15:05 on 4 November 2026",
-            "15:05 (Nov 4) x", "20261104 15:05 x", "Wed 15:05 x", "Wednesday 15:05 x", "15:05 next day x", "yesterday 15:05 x",
+            "15:05 (Nov 4) x", "20261104 15:05 x", "Wed 15:05 x", "Wednesday 15:05 x", "15:05 next day x", "yesterday 15:05 x", "15:05, last night",
         ):  # fmt: skip
             with self.subTest(line=line):
                 self.assertEqual(self.default(line)[0], "problem")
@@ -511,9 +511,14 @@ class InteractionTest(TimesTestCase):
         return self.go(["2026-11-03T14:00:00Z", "2026-11-03T14:35:00Z", "99.9% over 30 days", line], {"a": 1, "b": 2}, {"started": "a", "mitigated": "b"}, files=None, slo=slo)["error_budget"]["used"]
 
     def test_all_failed_must_be_said_plainly(self) -> None:
-        for line in ("a third of all calls failed", "212 calls failed in total", "not all requests failed", "a few calls failed in all regions", "every fifth request failed"):
+        for line in ("no requests failed, all fine", "all errors cleared", "all alerts fired, errors seen", "1 in 10 of all requests failed", "a third of all calls failed", "212 calls failed in total", "not all requests failed", "a few calls failed in all regions", "every fifth request failed"):
             with self.subTest(line=line):
                 self.assertEqual(self.share(line), it.UNKNOWN)
+
+    def test_plain_ways_to_say_all(self) -> None:
+        for line in ("every request returned 503", "all checkout requests failed", "a full outage", "everything was down", "the site was down for everyone"):
+            with self.subTest(line=line):
+                self.assertEqual(self.share(line), "81.0% (35.0 of 43.2 min)")
 
     def test_some_is_not_all(self) -> None:
         self.assertEqual(self.share("some checkouts failed"), it.UNKNOWN)
@@ -578,12 +583,16 @@ class InteractionTest(TimesTestCase):
         self.assertIn("earlier time of day", r["problems"][0])
 
     def test_headings_between_days(self) -> None:
-        for heading in ("4 Nov 2026", "--- Wednesday, 4 November 2026 ---", "## 2026-11-04"):
+        for heading in ("4 Nov 2026", "--- Wednesday, 4 November 2026 ---", "## 2026-11-04", "--- Day changed Wed Nov 04 2026", "2026-11-04 (UTC)", "Wednesday", "## Day 2 - 2026-11-04"):
             with self.subTest(heading=heading):
                 r = self.go([HEAD, "10:00 alert", heading, "11:00 all clear"], {"a": 2, "b": 4}, {"detected": "a", "resolved": "b"})
-                self.assertIn("heading above it shows another day", r["problems"][0])
+                self.assertIn("a heading above the line shows another day", r["problems"][0])
         r = self.go([HEAD, "3 November 2026", "10:00 alert"], {"a": 3})
         self.assertEqual(self.utc(r, "a"), "2026-11-03 10:00")
+        self.put("b.txt", "Wednesday, November 4th", "09:12 down")
+        files = {"b.txt": {"date": "2026-11-03", "date_source": "a.txt:1", "zone": "UTC", "zone_source": "a.txt:1"}, "a.txt": FILES["a.txt"]}
+        r = self.go([HEAD, "09:00 x"], {"a": 2, "b": {"source": "b.txt:2"}}, files=files)
+        self.assertIn("a heading above the line", r["problems"][0])  # also on line 1 of another file
         own = {"source": "a.txt:4", "date": "2026-11-04", "date_source": "a.txt:3"}
         r = self.go([HEAD, "10:00 alert", "4 Nov 2026", "11:00 all clear"], {"a": 2, "b": own}, {"detected": "a", "resolved": "b"})
         self.assertEqual(r["durations"]["time_to_resolve"]["text"], "1 d 1 h")
@@ -593,6 +602,44 @@ class InteractionTest(TimesTestCase):
         for line in ("next day 09:10 rollback", "09:10 on 4 November: rollback", "wed 09:10 x", "11/4 09:10 x", "the 4th, 09:10 x", "04.11. 09:10 x"):
             with self.subTest(line=line):
                 self.assertEqual(self.utc(self.go([HEAD, line], {"e": own}), "e"), "problem")
+
+    def test_another_day_in_the_message_is_noted_not_refused(self) -> None:
+        for line in (
+            "[14:05] alice: looks like last night's deploy broke it", "14:05 rolling back Friday's release", "14:05 same error as yesterday",
+            "14:05 rolled back to web-20261030", "14:05 cert expired 2026-11-02", "14:05 back up, review tomorrow",
+        ):  # fmt: skip
+            for event in (2, {"source": "a.txt:2", "date": "2026-11-03", "date_source": "a.txt:1"}):
+                with self.subTest(line=line, event=event):
+                    r = self.go([HEAD, line], {"e": event})
+                    self.assertEqual(self.utc(r, "e"), "2026-11-03 14:05")
+                    self.assertIn("the message mentions another day", " ".join(r["timeline"][0]["confirm"]))
+
+    def test_day_after_on_a_line_that_says_next_day(self) -> None:
+        r = self.go([HEAD, "23:50 alert", "00:12 next day: queue drained"], {"a": 2, "b": {"source": "a.txt:3", "day_after": "a.txt:2"}})
+        self.assertEqual(self.utc(r, "b"), "2026-11-04 00:12")
+
+    def test_two_digit_years(self) -> None:
+        for line, utc in (("[11/3/26, 9:12:30 AM] Alice: site is down", "2026-11-03 09:12:30"), ("03.11.26, 09:12 - Alice: x", "2026-11-03 09:12")):
+            with self.subTest(line=line):
+                self.assertEqual(self.utc(self.go([HEAD, line], {"e": 2}), "e"), utc)
+        for line in ("05.11.26, 09:12 - Alice: x", "[11/5/26, 9:12 AM] x", "11/5 at 9:12 AM", "11/5 - 9:12 AM", "11/5: 09:12", "| 11/5 | 09:12 |"):
+            with self.subTest(line=line):
+                self.assertEqual(self.utc(self.go([HEAD, line], {"e": 2}), "e"), "problem")
+
+    def test_an_alert_that_still_fires(self) -> None:
+        line = '{"status":"firing","startsAt":"2026-11-03T09:12:00.123Z","updatedAt":"2026-11-03T09:12:00.123Z","endsAt":"0001-01-01T00:00:00Z"}'
+        self.assertEqual(self.utc(self.go([HEAD, line], {"e": 2}), "e"), "2026-11-03 09:12:00")
+        self.assertEqual(self.utc(self.go([HEAD, line], {"e": {"source": "a.txt:2", "time": "2026-11-03T09:12:00.123Z"}}), "e"), "2026-11-03 09:12:00")
+        r = self.go([HEAD, "2026-02-30T09:12:00Z or 2026-11-03T09:13:00Z"], {"e": 2})
+        self.assertIn("a time that cannot be read", r["problems"][0])
+
+    def test_an_event_zone_beats_a_file_rule_for_a_word(self) -> None:
+        files = {"a.txt": {**FILES["a.txt"], "offsets": {"MSK": {"offset": "+03:00", "source": "a.txt:3"}}}}
+        r = self.go([HEAD, "14:05 MSK brokers full", "Oleg is MSK (UTC+3)"], {"e": {"source": "a.txt:2", "zone": "UTC", "zone_source": "a.txt:1"}}, files=files)
+        self.assertEqual(self.utc(r, "e"), "2026-11-03 14:05")
+        self.assertIn("looks like another zone", " ".join(r["timeline"][0]["confirm"]))
+
+    def test_dates_the_user_gives_settle_a_line(self) -> None:
         from_user = {"source": "a.txt:2", "date": "2026-11-03", "date_source": "user: 3 Nov 2026"}
         self.assertEqual(self.utc(self.go([HEAD, "09:10 moved from the next day plan"], {"e": from_user}), "e"), "2026-11-03 09:10")
 
@@ -657,6 +704,10 @@ class InteractionTest(TimesTestCase):
         self.assertIn("no usable mitigated mark", r["gaps"]["note"])
         r = self.go(["09:00 UTC alert", "11:00 UTC back"], {"a": 1, "b": 2}, {"detected": "a", "mitigated": "b"}, files=None)
         self.assertEqual([g["text"] for g in r["gaps"]["found"]], ["2 h"])
+
+    def test_gap_in_a_newest_first_log_of_unix_times(self) -> None:
+        r = self.go(['{"ts": 1793721600, "msg": "ok"}', '{"ts": 1793714400, "msg": "alert"}'], {"a": 1, "b": 2}, files=None)
+        self.assertEqual([gap["text"] for gap in r["gaps"]["found"]], ["2 h"])
 
     def test_assumptions_about_the_day_reach_the_budget(self) -> None:
         slo = {"target": "99.9%", "window": "30 days", "source": "a.txt:3", "failed_share": "all", "failed_share_source": "a.txt:4"}
