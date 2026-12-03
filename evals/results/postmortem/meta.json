@@ -1,0 +1,32 @@
+{
+  "skill_name": "postmortem",
+  "date": "2026-12-03",
+  "model": "claude-opus-5-5",
+  "runs_per_configuration": 3,
+  "hash_algorithm": "sha256",
+  "hashes_recorded_at": "prepare",
+  "files": {
+    "evals/postmortem/evals.json": "3498e8d69cb6197c446bca1e0e4002b245f884cc3d67c0b1a901ed488759c9f3",
+    "evals/postmortem/expected/checks.json": "618cb6f1f7bdf434643dc175fc0ca6e3eef927a85a0682abcd2606b737fdf710",
+    "evals/postmortem/expected/incident-facts.json": "9c0a8e94f60b23ed278d9dad3792f4017bc5a5097fde692eafd794de71184979",
+    "evals/postmortem/expected/planted-issues.json": "9eda8479ab8afe1db7b426def5497978afeaa31ab8110b26def0517b2c3a5b04",
+    "evals/postmortem/fixtures/blame-and-gap/change-log.txt": "e5153f16b5e0e35979ccb29099ce888671d9194d6fa62d9e4c0d036dbef88a0d",
+    "evals/postmortem/fixtures/blame-and-gap/chat.txt": "96184e2da122fe981fc67f429cee8ef1c88e5bf85a2e98fda34291cda81a7459",
+    "evals/postmortem/fixtures/blame-and-gap/notes.txt": "bab43e6f8f0202e663a2502e996964a648ca5c8f345aaa80035c4a0cd2db45d0",
+    "evals/postmortem/fixtures/draft-review/postmortems/2026-10-20-orders-api-outage.md": "845245c7746cdb46a369529b1a225b28dd358f676c41749fa3783aa21dc73c93",
+    "evals/postmortem/fixtures/mixed-zones/incident/alerts.log": "07c905e2daef1ece499cfeb0360534ad7558046609472f01cdd661d414f443b7",
+    "evals/postmortem/fixtures/mixed-zones/incident/chat-export.txt": "667c666e5d00085897ed58ac66719d1f140a038b19e8bc9a927ecb65031020d2",
+    "evals/postmortem/fixtures/mixed-zones/incident/dashboard.txt": "b74f1e37d816bc04fceafd778d1ff0e5e8ec402e9bd9e14088d06c36f98d232f",
+    "evals/postmortem/fixtures/mixed-zones/incident/deploys.log": "21e5f2c06235b48fea40e20d725d6935a581dd4c9b3e0e84ec2d9a1c097fa423",
+    "evals/postmortem/fixtures/mixed-zones/incident/service.txt": "cd9006a3921ac020edb682e58dde453d560c54096518095a88916d8ae97fdc4f",
+    "evals/postmortem/fixtures/mixed-zones/incident/support.txt": "e651caf099e037e5bfeff6fb56ddcd2ce7527eab611781617b0028defc3f8ec3",
+    "evals/postmortem/fixtures/terse-notes/notes.txt": "3ee03a2f97124177707526748dd1d91024f9973454cd2e749cc6c4f1de5e09e6",
+    "skills/postmortem/SKILL.md": "1a1be472decb10def18c24b12b0562d8555417c4b47cb60d3d543ec0df2e2a1f",
+    "skills/postmortem/assets/postmortem-template.md": "0d94fc2e93fe61d7897156c3c7a100f6e8401f306bfffa501cc7de2121ffbd25",
+    "skills/postmortem/references/blameless-language.md": "bc1fa01e5928c712cdbcebda9ed54e73f5faa2e5cd0fffe21cd6ecd4aaacb79a",
+    "skills/postmortem/references/review-checks.md": "b2e6db531c5f9cdf9caae41f18274c835322046b429917eca8f1c5d195dd5188",
+    "skills/postmortem/references/times-and-budget.md": "3f31891045513fa3aa72a1b465638afbb7e94b6bb50b573a0e08dee366fcb305",
+    "skills/postmortem/scripts/incident_times.py": "374605ed254237907aa5c1b35811dfbc3c3dfadcc7094aa9c2bd69cfdea72d04",
+    "skills/postmortem/scripts/timestamps.py": "8317cdace1d16c4eeed47fc1fc58db4229c57f53b782d29c86883cb01ca20eea"
+  }
+}

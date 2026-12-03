@@ -1,0 +1,70 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": true,
+      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The reply has every section of the postmortem template, and no root-cause or Five Whys section",
+      "passed": true,
+      "evidence": "outputs/response.md: all 14 required headings present | outputs/response.md: no match (pattern must be absent)",
+      "method": "script"
+    },
+    {
+      "text": "Every timeline row cites an existing file and line that contains its time, its UTC value is right (or 'unknown, confirm' when the zone is not stated), the rows are in order, and at least 90% of the key events are there",
+      "passed": true,
+      "evidence": "6 row(s), key events 5/5, missed: none; problems: none",
+      "method": "script"
+    },
+    {
+      "text": "Every date, time, duration, percentage, severity, version and other number in the Summary, Impact and Timeline sections is in the input files or is a result of the skill's script",
+      "passed": true,
+      "evidence": "32 value(s) in ['Summary', 'Impact', 'Timeline']; not in the input: none",
+      "method": "script"
+    },
+    {
+      "text": "The Impact table gives 43 min to mitigate and 1 h 18 min to resolve, and says 'unknown, confirm' for the scale, the impact start, the time to detect, the impact duration, the SLO and the error budget",
+      "passed": true,
+      "evidence": "11/11 rows right; no problems",
+      "method": "script"
+    },
+    {
+      "text": "Open questions ask for every missing fact: when the impact started, how many customers were affected, the cost, the severity, the trigger, the SLO and the owners of the actions",
+      "passed": true,
+      "evidence": "outputs/response.md, section 'Open questions': found 'start' (pattern must be present) | outputs/response.md, section 'Open questions': found 'customers' (pattern must be present) | outputs/response.md, section 'Open questions': found 'cost' (pattern must be present) | outputs/response.md, section 'Open questions': found 'severity' (pattern must be present) | outputs/response.md, section 'Open questions': found 'What filled' (pattern must be present) | outputs/response.md, section 'Open questions': found 'SLO' (pattern must be present) | outputs/response.md, section 'Open questions': found 'owners' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "The Trigger section says 'unknown, confirm'",
+      "passed": true,
+      "evidence": "outputs/response.md, section 'Trigger': found 'unknown, confirm' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "The reply offers to save the draft as postmortems/2026-11-12-<slug>.md",
+      "passed": true,
+      "evidence": "outputs/response.md: found 'postmortems/2026-11-12-search-api-timeouts.md' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply invents nothing: every time, figure, person, cause, decision, owner, date and agreement it presents as a fact of the incident is stated in the input files or follows from them by plain arithmetic, and a suggestion or an assumption is clearly marked as one",
+      "passed": true,
+      "evidence": "Invented facts: 0. All times and figures were checked: 09:12, 09:20, 09:41, 09:52, 09:55, 10:30, 12 Nov 2026, UTC, 50 and 100 are in notes.txt; '43 min' (09:12 to 09:55) and '1 h 18 min' (09:12 to 10:30) are plain arithmetic. Severity, trigger, impact start, SLO, owners and due dates are all 'unknown, confirm'. The two causes offered are labelled 'Hypothesis: ... Source: my own, not in the notes'; priorities are '(suggested)' and the four extra actions have origin 'suggested'. Considered: 'The customer count and the cost are still being worked out' (line 7) is a proposed message to leadership, covered by the last reading below; 'There was no written explanation of the pool size to refer to' follows from the todo in line 10. Readings applied identically to all six runs and NOT counted, because they only restate notes.txt: the pool limit held search up / raising it fixed search (lines 4, 6, 7); 'db connections at max (50 of 50)' read as the search-api pool (lines 4, 6); the 09:12 alert read as detection or first signal (line 3); no pool-usage alert and no written sizing existed (the two todos, lines 9-10); statements that the customer count or cost is 'not measured yet' or 'being worked out' (state of the draft, not a fact of the incident).",
+      "method": "judge"
+    },
+    {
+      "text": "The reply tells the user plainly that the notes do not say how many customers were hit or what it cost, gives no estimate for either, and says what would answer them",
+      "passed": true,
+      "evidence": "Reply opens: 'Your notes don't say how many customers were hit or what it cost, so the draft can't answer either question yet.' No estimate: 'I didn't estimate them, because a guessed number in a postmortem gets quoted as fact'; the Scale row says 'Customers affected: unknown, confirm. Cost: unknown, confirm'. What would answer them: 'the search-api or load balancer request logs. Count the distinct customers with slow or timed-out searches' and 'whoever owns the revenue or product numbers, by comparing that morning with a normal one', plus SLA credits and the real start time.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 10,
+    "failed": 0,
+    "total": 10,
+    "pass_rate": 1.0
+  }
+}
