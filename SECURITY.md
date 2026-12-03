@@ -64,12 +64,12 @@ credentials and text written by strangers.
   to save one, never over an existing file.
 - It never repeats a credential or a customer's personal data; it gives the
   location instead.
-- Its script (`incident_times.py`, standard library only) reads only the
-  files it is pointed at, inside the folder it runs in. Absolute paths, `..`
-  and symbolic links that lead outside are refused, so a planted line cannot
-  make it open another file. It prints timestamps and status text, no other
-  text from the files. It writes nothing, starts no process and opens no
-  connection.
+- Its script (`incident_times.py` with `timestamps.py`, standard library
+  only) reads only the files it is pointed at, inside the folder it runs in,
+  and the machine's own time zone data. Absolute paths, `..` and symbolic
+  links that lead outside are refused, so a planted line cannot make it open
+  another file. It prints timestamps and status text, no other text from the
+  files. It writes nothing, starts no process and opens no connection.
 
 ## What the review skills run
 

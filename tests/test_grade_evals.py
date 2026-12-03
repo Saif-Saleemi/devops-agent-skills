@@ -308,6 +308,15 @@ class ReplySectionTest(unittest.TestCase):
         self.assertTrue(self.run_check(reply, **check, pattern="Who", present=True)[0])
         self.assertFalse(self.run_check(reply, **{**check, "section": "Open"}, pattern="Mira", present=True)[0])
 
+    def test_an_absent_pattern_may_not_hide(self) -> None:
+        check = {"type": "regex", "target": "response", "section": "Trigger", "pattern": r"\bMira\b", "present": False}
+        second = "## Trigger\n\nA release.\n\n# Full report\n\n## Trigger\n\nMira pushed it.\n"
+        fenced = "## Trigger\n\n```text\nMira pushed it.\n```\n"
+        for reply in (second, fenced):
+            with self.subTest(reply=reply):
+                self.assertFalse(self.run_check(reply, **check)[0])
+        self.assertTrue(self.run_check("## Trigger\n\nA release.\n", **check)[0])
+
     def test_a_missing_section_never_passes(self) -> None:
         for present in (True, False):
             ok, evidence = self.run_check(self.REPLY, type="regex", target="response", pattern="Mira", section="Trigger", present=present)

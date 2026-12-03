@@ -39,7 +39,7 @@ Apply in order. The first rule that matches decides, and the report names it.
 | ID | Severity | Location | Finding | Suggested rewrite |
 | --- | --- | --- | --- | --- |
 | PMR-BLM-001 | high | `{path}:8` | {what the line does, in one sentence} | {the replacement text} |
-| PMR-ACT-002 | medium | `{path}:31, 34` | No owner | Owner: {role}, for the author to fill in |
+| PMR-ACT-002 | medium | `{path}:31, 34` | No owner | Owner: ____ (for the author to fill in) |
 
 (Order by severity, then line. Write "No findings." instead of the table when
 there are none.)
@@ -63,8 +63,10 @@ Want me to save this review to a file? I have not changed the draft.
   fits them all, as with missing owners.
 - **Suggested rewrite** is text the author can paste. For blame, rewrite the
   sentence with what the draft itself says about the system. For a vague
-  action, write one with a checkable result, taken from the draft's own facts
-  where possible, and mark it as a suggestion to confirm. Never fill in an
-  owner, a date, a number or a cause that the draft does not give.
+  action, write one with a checkable result from the draft's own facts, and
+  mark it as a suggestion to confirm. Where the draft does not give enough for
+  that, say what the author has to add. Deleting the line is a fix too, with
+  the reason. Never fill in an owner, a date, a number or a cause that the
+  draft does not give.
 - Do not flag a sentence twice for the same words. If "X should have known
   better" names a team and judges it, choose the ID that fits best.

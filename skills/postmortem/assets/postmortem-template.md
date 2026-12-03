@@ -24,10 +24,10 @@ it was ended, what is still unknown. No names.}
 | --- | --- | --- |
 | Affected | {who and what, and what kept working} | `{path:line}` |
 | Scale | {figures as written | unknown, confirm} | `{path:line}` |
-| Impact started | {YYYY-MM-DD HH:MM UTC | unknown, confirm} | `{path:line}` |
-| Detected | {YYYY-MM-DD HH:MM UTC | unknown, confirm} | `{path:line}` |
-| Mitigated | {YYYY-MM-DD HH:MM UTC | unknown, confirm} | `{path:line}` |
-| Resolved | {YYYY-MM-DD HH:MM UTC | unknown, confirm} | `{path:line}` |
+| Impact started | {the script's `time_utc`} UTC, or unknown, confirm | `{path:line}` |
+| Detected | {the script's `time_utc`} UTC, or unknown, confirm | `{path:line}` |
+| Mitigated | {the script's `time_utc`} UTC, or unknown, confirm | `{path:line}` |
+| Resolved | {the script's `time_utc`} UTC, or unknown, confirm | `{path:line}` |
 | Time to detect | {script text | unknown, confirm} | impact started to detected |
 | Time to mitigate | {script text | unknown, confirm} | detected to mitigated |
 | Time to resolve | {script text | unknown, confirm} | detected to resolved |
@@ -36,7 +36,9 @@ it was ended, what is still unknown. No names.}
 | Error budget used | {script text, "estimate" | unknown, confirm} | {what it is computed from} |
 
 (Keep every row. When the script gives a `confirm` note for a value, add it
-after the value: "29 min (assumes both times are in the same zone; confirm)".)
+after the value: "29 min (assumes both times are in the same zone; confirm)".
+Where a value is unknown, write only that; what is known about it goes in the
+Source column.)
 
 ## Timeline (UTC)
 
@@ -47,7 +49,7 @@ after the value: "29 min (assumes both times are in the same zone; confirm)".)
 | unknown, confirm | 2026-01-05 04:15 CST | {one event whose zone is not stated} | `support.txt:2` |
 
 (One timestamp per row, in the script's order. "As written" is the script's
-`as_written` text. Rows whose zone is unknown come last. In the Source column
+`as_written` text and nothing else. Rows whose zone is unknown come last. In the Source column
 give the line the time is on first, and list lines one by one.)
 
 ### Unconfirmed
@@ -93,7 +95,7 @@ and what is known about the moment it began.}
 
 | Action | Type | Priority | Owner | Due | Origin |
 | --- | --- | --- | --- | --- | --- |
-| {something you can tell is done} | {prevent, detect or mitigate} | {as given, or high, medium or low} | {owner the material names, or unknown, confirm} | {date, or unknown, confirm} | {agreed, `path:line`; noted, `path:line`; or suggested} |
+| {something you can tell is done} | {prevent, detect or mitigate} | {as given; otherwise high, medium or low, followed by (suggested)} | {owner the material names, or unknown, confirm} | {date, or unknown, confirm} | {agreed, `path:line`; noted, `path:line`; or suggested} |
 
 ## Open questions
 

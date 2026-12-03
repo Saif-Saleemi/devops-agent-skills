@@ -75,12 +75,12 @@ python3 <path to this skill>/scripts/incident_times.py <<'INCIDENT_TIMES_INPUT'
 INCIDENT_TIMES_INPUT
 ```
 
-It reads each time from the line you cite, so a wrong citation shows up in
-`problems`. Fix those and run it again. Copy its UTC times, durations, gaps
-and budget into the draft unchanged, and turn every `confirm` and `reason`
-into an open question. A mark the material does not give stays out of the
-input: the first alert is when the incident was detected, not when it
-started.
+It reads each time from the line you cite. Fix what it lists in `problems` and
+run it again, and check that each `as_written` is the time you meant. Copy its
+UTC times, durations, gaps and budget into the draft unchanged, and turn every
+`confirm` and `reason` into an open question. A mark the material does not give
+stays out of the input: the first alert is when the incident was detected, not
+when it started.
 
 If python3 is missing, leave UTC times and durations `unknown, confirm`, keep
 the times as written, and say so.
@@ -103,7 +103,8 @@ you write the causes.
 - An action is `agreed` only when the material shows that it was decided or
   assigned. A todo or a "someone should" is `noted`. Both get their source.
   You may add a few of your own that follow from the factors, marked
-  `suggested`, with owner and date `unknown, confirm`.
+  `suggested`, with owner and date `unknown, confirm`. A priority the material
+  does not give is your suggestion too: mark it so.
 
 ## Step 5: Check it against the material
 

@@ -136,6 +136,25 @@ class TimelineTest(FactsTestCase):
             with self.subTest(new=new):
                 self.assert_fails("timeline", old, new, evidence)
 
+    def test_rows_that_are_not_read(self) -> None:
+        wrong = "| 2026-11-03 14:58 | 2026-11-03 19:41 +05:30 | wrong | `in/chat.txt:1` |\n"
+        for extra in ("\n" + wrong, "\n| When | What |\n| --- | --- |\n| 14:58 | wrong |\n"):
+            with self.subTest(extra=extra):
+                ok, evidence = self.check(REPORT + extra, "timeline")
+                self.assertFalse(ok)
+                self.assertIn("exactly one table", evidence)
+
+    def test_the_as_written_cell_is_one_timestamp(self) -> None:
+        for cell in ("2019-01-01 19:41 +05:30", "2026-11-03 19:41 +05:30, 900 customers", "2026-11-03 19:41 +05:30, SEV1", "19:41 +05:30 and 23:59"):
+            with self.subTest(cell=cell):
+                self.assert_fails("timeline", "[2026-11-03 19:41 +05:30]", cell, "holds more than the line's timestamp")
+
+    def test_an_unknown_zone_needs_the_words(self) -> None:
+        for cell in ("", "n/a", "2026-11-03"):
+            with self.subTest(cell=cell):
+                self.assert_fails("timeline", "| unknown, confirm | 2026-11-03 08:19 CST |", f"| {cell} | 2026-11-03 08:19 CST |", "is unknown, but the row says")
+        self.assert_fails("timeline", "| 2026-11-03 14:11 |", "| 2026-11-03 14:11 PST |", "but the row says")
+
     def test_order(self) -> None:
         lines = REPORT.splitlines(keepends=True)
         first = next(i for i, line in enumerate(lines) if "Errors rise" in line)
@@ -186,10 +205,23 @@ class NumbersTest(FactsTestCase):
             ("# Postmortem: checkout errors", "# Postmortem\n\n## Impact\n\n9 customers", "number '9' in Impact"),  # every section of that name
             ("6 minutes 30 seconds", "6 minutes", "duration '6 minutes'"),
             ("## Impact", "## Effects", "no section ['Impact']"),
+            ("## Impact", "## Impact (SEV4, 900 customers)", "severity 'SEV4' in Impact"),  # its own heading
+            ("Errors rise", "Errors rise since 10/12/2026", "date '10/12/2026'"),
+            ("Errors rise", "Errors rise on the 12th of October", "date '12th of October'"),
+            ("Errors rise", "Errors rise at 2pm UTC", "time '2pm UTC'"),
+            ("Errors rise", "Errors rise at 14:09 Pacific time", "time '14:09 Pacific time'"),
+            ("Errors rise", "for lines 9000 customers wait", "number '9000'"),
+            ("## Impact\n", "## Impact\n\n9000. Nobody noticed.\n", "number '9000'"),
+            ("## Impact\n", "## Impact\n\n```text\n9000 customers\n```\n", "number '9000'"),  # in a code block
         )
         for old, new, evidence in cases:
             with self.subTest(new=new):
                 self.assert_fails("numbers", old, new, evidence)
+
+    def test_an_empty_section_fails(self) -> None:
+        ok, evidence = self.check("## Impact\n\n## Timeline\n\nNone.\n", "numbers")
+        self.assertFalse(ok)
+        self.assertIn("nothing in it", evidence)
 
     def test_a_second_section_of_the_same_name_is_checked_too(self) -> None:
         ok, evidence = self.check(REPORT + "\n## Impact on support\n\n9 customers called.\n", "numbers")
@@ -215,6 +247,9 @@ class CellsTest(FactsTestCase):
             ("| Users affected | unknown, confirm |", "| Users affected | 212 |", "should say"),
             ("| Users affected | unknown, confirm |", "| Users affected | unknown, confirm, for 35 min |", "without a time or a duration"),
             ("| Users affected |", "| Reach |", "no row 'Users affected'"),
+            ("2026-11-03 14:02:30 UTC", "2026-11-04 14:02:30 UTC", "Impact started"),
+            ("6 minutes 30 seconds", "35 min (first estimate 6 min 30 s)", "or also says ['35 min']"),
+            ("| Time to detect |", "| Time to detect | 40 min | |\n| Time to detect |", "two rows 'Time to detect'"),
             ("## Impact", "## Effects", "no section"),
         ):
             with self.subTest(new=new):
@@ -268,7 +303,9 @@ class ValidateTest(FactsTestCase):
     def test_bad_times(self) -> None:
         for change, problem in (
             ({"utc": "2026-11-03 14:12"}, "local minus offset is '2026-11-03 14:11'"),
-            ({"offset": "+04:30"}, "local minus offset"),
+            ({"offset": "+04:30", "utc": "2026-11-03 15:11"}, "is not the zone in"),
+            ({"offset": None, "utc": None}, "is not the zone in"),
+            ({"local": "2026-11-04 19:41", "utc": "2026-11-04 14:11"}, "is not the date in"),
             ({"offset": None}, "both given or both null"),
             ({"local": "2026-11-03 19:42"}, "is not the time"),
             ({"local": "19:41"}, "is not YYYY-MM-DD"),
@@ -313,6 +350,7 @@ class ValidateTest(FactsTestCase):
             (("fixtures", FIXTURE, "times"), [], "non-empty list"),
             (("fixtures", FIXTURE, "results"), ["soon"], "results must be"),
             (("fixtures", FIXTURE, "exclude_lines"), ["in/chat.txt:40"], "is not a line"),
+            (("fixtures", FIXTURE, "exclude_lines"), ["in/chat.txt:\u00b2"], "is not a line"),
             (("fixtures", FIXTURE, "exclude_lines"), "x", "list of path:line"),
             (("fixtures", FIXTURE, "cells"), {"section": "Impact", "rows": {"A": []}}, "cells needs"),
         ):

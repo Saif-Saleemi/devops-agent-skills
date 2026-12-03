@@ -61,8 +61,8 @@ CHECK_PARAMS: Mapping[str, CheckParams] = {
     ),
     "facts": CheckParams(frozenset({"facts", "metric"}), frozenset({"min", "sections", "target"})),
 }
-# What a regex, headings or facts check reads: the added file, the reply, or
-# the deliverable, which is the reply followed by every Markdown file the run
+# What a regex, headings or facts check reads: the added file (not for facts),
+# the reply, or the deliverable, which is the reply followed by every Markdown file the run
 # added. A baseline may answer in a file where the skill answers in chat.
 TARGETS = frozenset({"added", "response", "deliverable"})
 # Metrics of the findings check (scripts/findings_check.py) and the
@@ -280,11 +280,14 @@ def section_lines(text: str, section: str) -> tuple[int, list[str]] | None:
     return None
 
 
-def find_sections(text: str, name: str) -> list[list[str]]:
+def find_sections(text: str, name: str, raw: bool = False) -> list[list[str]]:
     """Body lines of every section called `name`, or whose heading starts
     with it: "Timeline" finds "3. Timeline (UTC)". Exact names come first.
-    For replies, whose headings vary; section_lines() wants the exact name."""
+    For replies, whose headings vary; section_lines() wants the exact name.
+    With `raw`, the body keeps fenced code and starts with its heading: what
+    a checker must not overlook."""
     lines = prose_lines(text)
+    body = COMMENT_RE.sub(lambda m: "\n" * m.group(0).count("\n"), text).splitlines() if raw else lines
     found = [(level, re.sub(r"^\d+[.)]\s+", "", norm_heading(title)), index) for level, title, index in headings_in(lines)]
     wanted = norm_heading(name)
     exact: list[list[str]] = []
@@ -292,7 +295,7 @@ def find_sections(text: str, name: str) -> list[list[str]]:
     for position, (level, title, index) in enumerate(found):
         if re.match(rf"{re.escape(wanted)}(?![\w-])", title):
             end = next((i for lvl, _, i in found[position + 1 :] if lvl <= level), len(lines))
-            (exact if title == wanted else longer).append(lines[index + 1 : end])
+            (exact if title == wanted else longer).append(body[index if raw else index + 1 : end])
     return exact + longer
 
 

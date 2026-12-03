@@ -46,7 +46,7 @@ import findings_check
 from check_evals import CONFIGS, validated_definitions
 from common import (
     REPO_ROOT,
-    find_section,
+    find_sections,
     hash_files,
     headings,
     headings_in,
@@ -353,11 +353,12 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
     if kind == "regex":
         if "section" in check:
             # A missing section fails either way: it cannot show that the
-            # pattern is absent from it.
-            body = find_section(text, check["section"])
-            if body is None:
+            # pattern is absent from it. Every section of that name counts,
+            # and an absent pattern may not hide in a code block either.
+            bodies = find_sections(text, check["section"], raw=not check["present"])
+            if not bodies:
                 return False, f"{where}: no section {check['section']!r}"
-            text, where = "\n".join(body), f"{where}, section {check['section']!r}"
+            text, where = "\n".join("\n".join(body) for body in bodies), f"{where}, section {check['section']!r}"
         match = re.search(check["pattern"], text)
         found_text = f"found {match.group(0)!r}" if match else "no match"
         wanted = "present" if check["present"] else "absent"

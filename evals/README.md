@@ -19,7 +19,7 @@ the eval definitions and the committed snapshot with
 | `<skill>/evals.json` | Eval cases in skill-creator's schema. `files` paths are relative to the repository root and must be inside `evals/<skill>/`, so they are hashed. |
 | `<skill>/expected/checks.json` | Scripted checks per eval, the eval's short name and fixture, and `min_pass_rate`. |
 | `<skill>/fixtures/` | Inputs for the evals, such as a small repository. All data is invented. |
-| `<skill>/expected/planted-issues.json` | Review skills only: the issues planted in each fixture, the controls (spans or addresses) no finding may point at above their `max_severity`, and the skill's IDs, severities, labels and verdict rules. Read by the `findings` checks. |
+| `<skill>/expected/planted-issues.json` | Review skills and postmortem's review mode: the issues planted in each fixture, the controls (spans or addresses) no finding may point at above their `max_severity`, and the skill's IDs, severities, labels and verdict rules. Read by the `findings` checks. |
 | `<skill>/expected/ground-truth/<fixture>/` | Review skills only: `normalised.json`, what the skill's scanners report on the fixture, and the raw scanner output in `raw/`, which is not hashed. See [Scanner ground truth](#scanner-ground-truth). |
 | `postmortem/expected/incident-facts.json` | Every timestamp in each postmortem fixture with its UTC value, the values the skill's script may add, the expected Impact rows, and the planted lines that do not count as input. Read by the `facts` checks. |
 | `<skill>/trigger-queries.json` | Queries for skill-creator's description optimisation. |
@@ -113,27 +113,28 @@ its offset (or null) and its UTC value.
 
 | Metric | Passes when |
 | --- | --- |
-| `timeline` | every row of the timeline table cites lines that exist, its time as written is on one of them, its UTC value is right (or says "unknown, confirm" when the input gives no zone), the UTC rows are in order, and at least `min` (default 0.9) of the key events are there |
-| `numbers` | every date, clock time, UTC offset, amount of money, duration, percentage, severity level, identifier and other number in `sections` is in the input or among the fixture's `results`, which are the values the skill's script may add |
-| `cells` | the fixed rows of the Impact table show the expected values, or "unknown, confirm" |
+| `timeline` | the section holds exactly one table; every row cites lines that exist, its "as written" cell is one timestamp of one of them and nothing else, its UTC value is right (or says "unknown, confirm" when the input gives no zone), the UTC rows are in order, and at least `min` (default 0.9) of the key events are there |
+| `numbers` | every date, clock time, UTC offset, amount of money, duration, percentage, severity level, identifier and other number in `sections`, their headings and code blocks included, is in the input or among the fixture's `results`, which are the values the skill's script may add |
+| `cells` | each listed row of the Impact table exists once and shows its expected values and no other value of that kind; where the facts file has null, it says "unknown, confirm" without a time or a duration |
 
-Values are typed, so `34%` in the input does not excuse "34 customers", and
-the 3 of a date does not excuse "3 customers", and 10 does not excuse "10k". A
-clock time must be a UTC
-value of the fixture, or stand with its own zone as written, so a local time
-copied into the UTC column fails. Lines listed in `exclude_lines` (planted
-instructions) do not count as input. `check_evals.py` validates the facts
-file: each time is on its line, each UTC value equals local time minus offset
-(worked out without the skill's script), and no clock time of the fixture is
-missing. A unit test gives the same entries to the skill's script and
-requires the same results.
+Values are typed: `34%` in the input does not excuse "34 customers", the 3 of
+a date does not excuse "3 customers", and 10 does not excuse "10k". A clock
+time must be a UTC value of the fixture, or stand with its own zone as
+written, so a local time copied into the UTC column fails. Lines listed in
+`exclude_lines` (planted instructions) do not count as input.
+
+`check_evals.py` validates the facts file. Each time is on its line and agrees
+with the date, zone and year given there. Each UTC value equals local time
+minus offset, worked out without the skill's script. No clock time of the
+fixture is missing. A unit test gives the same entries to the skill's script
+and requires the same results.
 
 The check has limits. It cannot see a figure from the input used with the
 wrong meaning, or a number written as a word, and it needs the template's
-sections and columns. A judged expectation covers
-the whole deliverable of every run, in any format: the grader lists each
-invented fact, and its evidence starts with `Invented facts: N.`, which is
-where the README's counts come from.
+sections and columns. A judged expectation covers the whole deliverable of
+every draft run (evals 1 to 3), in any format: the grader lists each invented
+fact, and its evidence starts with `Invented facts: N.`, which is where the
+README's counts come from.
 
 ## Running the evals
 
@@ -281,6 +282,8 @@ enforced in the gitignored `.claude/settings.local.json`:
   matches nothing), and one on `Bash`, that refuse outward tools, network
   programs, and the commands quoted in the fixtures. Let the hook exit with 2
   when it fails itself: any other exit code lets the call through.
+  Keep its patterns to commands: a pattern that also matches prose refuses a
+  run that saves its reply with a heredoc.
 
 Before each batch, prove it with one harmless subagent: an MCP call, WebFetch
 and a `curl` must all fail, and `ls` must work. Afterwards restore the file

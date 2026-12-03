@@ -30,19 +30,23 @@ means the cell must say the `unknown` text.
 
 Metrics:
 
-timeline  Every row cites lines that exist; the "as written" time stands on
-          one of them; the UTC cell is that timestamp's UTC value, or the
+timeline  The section holds one table and no rows outside it. Every row cites
+          lines that exist; its "as written" cell is one timestamp of one of
+          them, and nothing else; the UTC cell is that timestamp's UTC value, or the
           unknown text when its zone is unknown; UTC rows are in order; and
           at least `min` of the key timestamps are there.
-numbers   Every date, clock time, UTC offset, duration, percentage, severity
-          level, identifier and other number in the named sections comes from
-          the input or from `results`. Tokens are typed, so 34% does not excuse
+numbers   Every date, clock time, UTC offset, amount of money, duration,
+          percentage, severity level, identifier and other number in the
+          named sections, headings and code blocks included, comes from the
+          input or from `results`. Tokens are typed, so 34% does not excuse
           "34 customers". A clock time must be a UTC value of the fixture, or
           stand with its own zone as written; the "as written" column is the
           timeline metric's job.
-cells     The named rows show the expected values.
+cells     Each named row exists once and shows the expected values and no
+          other value of the same kind.
 
-A missing section or table fails. What this cannot see: a figure from the
+A missing or empty section fails, and for timeline and cells a missing
+table. What this cannot see: a figure from the
 input used with the wrong meaning, and numbers written as words. A judged
 expectation has to cover both.
 """
@@ -75,7 +79,7 @@ _MONTH = (
 # Zone labels a report may put after a time; anything else there is a word.
 _LABEL = (
     r"(?-i:EST|EDT|CST|CDT|MST|MDT|PST|PDT|ET|CT|MT|PT|BST|IST|CET|CEST|EET|EEST|WET|JST|KST|SGT|HKT|AEST|AEDT"
-    r"|NZST|NZDT|MSK)"
+    r"|NZST|NZDT|MSK|(?:(?:Pacific|Eastern|Central|Mountain|London|[Ll]ocal)\s+time))"
 )
 _SIGN = "[+\\-\u2212]"
 # One citation: path:line with further lines or ranges. A further number
@@ -87,17 +91,20 @@ CITATION_RE = re.compile(
 )
 LINE_WORD_RE = re.compile(
     r"\blines?\s+\d+(?:\s?(?:-|\u2013|to)\s?\d+)?"
-    r"(?:\s*(?:,|and)\s*\d+(?:\s?(?:-|\u2013|to)\s?\d+)?(?=\s*(?:[,;.)`|\]]|$|and\b)))*",
+    r"(?:\s*(?:,|and)\s*\d+(?:\s?(?:-|\u2013|to)\s?\d+)?(?=\s*(?:[,;.)`|\]]|$|and\b|of\b|in\b)))*(?=\s*(?:[,;.)`|\]]|$|(?:and|of|in|on|is|says)\b))",
     re.I | re.M,
 )
-LIST_MARKER_RE = re.compile(r"^\s*\d+[.)]\s", re.M)
+LIST_MARKER_RE = re.compile(r"^\s*(?:#{1,6}\s+)?\d{1,2}[.)]\s", re.M)
 FOOTNOTE_RE = re.compile(r"\[\^?\d{1,2}\]|<sup>\d+</sup>", re.I)
 DATE_RE = re.compile(
     rf"(?<!\d)(?P<y1>\d{{4}})-(?P<m1>\d{{2}})-(?P<d1>\d{{2}})(?!\d)"
-    rf"|(?<!\d)(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\s+(?P<m2>{_MONTH})(?:,?\s+(?P<y2>\d{{4}}))?(?![\w])"
+    rf"|(?<!\d)(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<m2>{_MONTH})(?:,?\s+(?P<y2>\d{{4}}))?(?![\w])"
     rf"|\b(?P<m3>{_MONTH})\s+(?P<d3>\d{{1,2}})(?:st|nd|rd|th)?(?:,?\s+(?P<y3>\d{{4}}))?(?![\w:])",
     re.I,
 )
+# 10/12/2026 and 10/12/26: equal only to the same characters in the input.
+SLASH_DATE_RE = re.compile(r"(?<![\d/])\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})(?![\d/])")
+HALF_HOUR_RE = re.compile(r"(?<![\d:.])(?P<h>\d{1,2})\s?(?P<half>[ap])\.?m\b\.?(?P<zone>\s(?:utc|gmt)\b)?", re.I)  # 2pm
 CLOCK_RE = re.compile(
     rf"(?<![\d:.+])(?<![^\d][-\u2212])(?P<h>\d{{1,2}}):(?P<m>\d{{2}})(?::(?P<s>\d{{2}})(?:\.\d+)?)?(?![\d:])(?:\s?(?P<half>[ap])\.?m\b\.?)?"
     # "09:55-10:30" is a range: an offset with a minus needs a space or seconds.
@@ -158,7 +165,8 @@ def _zone(text: str | None) -> str | None:
 
 
 def _clock(match: re.Match[str]) -> str | None:
-    hour, minute, second = int(match.group("h")), int(match.group("m")), match.group("s")
+    parts = match.groupdict()
+    hour, minute, second = int(parts["h"]), int(parts.get("m") or 0), parts.get("s")
     if match.group("half"):
         hour = hour % 12 + (12 if match.group("half").lower() == "p" else 0)
     if hour > 23 or minute > 59:
@@ -193,8 +201,8 @@ def _date(match: re.Match[str]) -> str:
 
 def tokens(text: str) -> list[Token]:
     """Every date, clock time, UTC offset, amount of money, duration,
-    percentage, severity level, identifier and other number in the text,
-    without citations."""
+    percentage, severity level, identifier and other number in the text.
+    Citations, "line 12", list numbers and footnote marks are left out."""
     found: list[Token] = []
 
     def take(kind: str, pattern: re.Pattern[str], value: Callable[[re.Match[str]], str | None]) -> None:
@@ -214,7 +222,9 @@ def tokens(text: str) -> list[Token]:
         text = pattern.sub(" ", text)
     text = re.sub(r"(\d{4}-\d{2}-\d{2})T(?=\d)", r"\1 ", text)
     take("date", DATE_RE, _date)
+    take("date", SLASH_DATE_RE, lambda m: m.group(0))
     take("time", CLOCK_RE, _clock)
+    take("time", HALF_HOUR_RE, _clock)
     take("offset", OFFSET_RE, lambda m: _zone(m.group(0)))
     take("money", MONEY_RE, _scaled)
     take("number", SCALED_RE, _scaled)
@@ -232,9 +242,9 @@ def tokens(text: str) -> list[Token]:
 
 def _minutes(offset: str) -> int:
     match = re.fullmatch(r"([+-])(\d{2}):(\d{2})", offset)
-    if not match:
-        raise ValueError(f"offset {offset!r} is not +HH:MM or -HH:MM")
-    total = int(match.group(2)) * 60 + int(match.group(3))
+    total = int(match.group(2)) * 60 + int(match.group(3)) if match else 0
+    if not match or total > 14 * 60:
+        raise ValueError(f"offset {offset!r} is not a UTC offset as +HH:MM or -HH:MM")
     return total if match.group(1) == "+" else -total
 
 
@@ -255,7 +265,7 @@ def _fixture_files(root: Path, fixture: str) -> list[str]:
 
 def _split_ref(ref: str) -> tuple[str, int]:
     name, _, line = ref.rpartition(":")
-    return name, int(line) if line.isdigit() else 0
+    return name, int(line) if re.fullmatch(r"[0-9]+", line) else 0
 
 
 def _input_text(root: Path, fixture: str, entry: dict[str, Any]) -> str:
@@ -363,10 +373,19 @@ def _time_problems(root: Path, fixture: str, item: object) -> list[str]:
         return [f"as_written {written!r} holds no clock time"]
     if (item["offset"] is None) != (item["utc"] is None):
         return ["offset and utc are both given or both null"]
+    written_zone = None if clock.zone == "UTC" else clock.zone
+    if clock.zone == "UTC" or (written_zone or "x").lstrip("-").isdigit():
+        if item["offset"] is None or _zone(str(item["offset"])) != clock.zone:
+            return [f"offset {item['offset']!r} is not the zone in {written!r}"]
     if not isinstance(item["local"], str) or not (item["utc"] is None or isinstance(item["utc"], str) and isinstance(item["offset"], str)):
         return ["local, offset and utc must be strings (offset and utc may be null)"]
     try:
         local, pattern = _parse(item["local"])
+        days = [t.value for t in tokens(written) if t.kind == "date"]
+        if days and not any(f"{local:%Y-%m-%d}".endswith(day) for day in days):
+            return [f"local {item['local']!r} is not the date in {written!r}"]
+        if not any(f"{local:%Y}" in line for name in _fixture_files(root, fixture) for line in file_lines(root, fixture, name) or []):
+            return [f"no file of the fixture states the year {local:%Y}"]
         if not local.strftime("%Y-%m-%d %H:%M:%S" if clock.value.count(":") == 2 else "%Y-%m-%d %H:%M") == f"{local:%Y-%m-%d} {clock.value}":
             return [f"local {item['local']!r} is not the time {written!r}"]
         if item["utc"] is not None:
@@ -478,10 +497,10 @@ def _numbers(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, A
     skip = facts["timeline"]["as_written"].lower()
     bad: list[str] = []
     checked = 0
-    missing = [name for name in sections if find_section(text, name) is None]
+    missing = [name for name in sections if not any(line.strip() for body in find_sections(text, name) for line in body)]
     if missing:
-        return False, f"no section {missing}; cannot check its numbers"
-    for name, body in ((name, body) for name in sections for body in find_sections(text, name)):
+        return False, f"no section {missing}, or nothing in it; cannot check its numbers"
+    for name, body in ((name, body) for name in sections for body in find_sections(text, name, raw=True)):
         header: list[str] | None = None
         for line in body:
             cells = table_cells(line)
@@ -512,7 +531,10 @@ def _timeline(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, 
     if body is None:
         return False, f"no section {names['section']!r}"
     columns = [names[key].lower() for key in ("time", "as_written", "source")]
-    rows = [row for table in read_tables(body) for row in table if all(c in row for c in columns)]
+    every = [row for table in read_tables(body) for row in table]
+    rows = [row for row in every if all(c in row for c in columns)]
+    if rows and (len(rows) != len(every) or len([table for table in read_tables(body)]) != 1):
+        return False, f"{names['section']!r} must hold exactly one table, with no rows outside it; found {len(read_tables(body))} tables"
     if not rows:
         return False, f"no table with the columns {[names[k] for k in ('time', 'as_written', 'source')]} in {names['section']!r}"
     files = _fixture_files(root, fixture)
@@ -539,6 +561,11 @@ def _timeline(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, 
         if match is None:
             problems.append(f"row {n}: the time {written_cell!r} is not on {[shown for _, _, shown in cited]}")
             continue
+        item = entry["times"][match]
+        on_line = {(t.kind, t.value) for t in tokens((file_lines(root, fixture, item["file"]) or [])[item["line"] - 1])}
+        extra = [t.shown for t in tokens(written_cell) if (t.kind, t.value) not in on_line and t.kind != "time"]
+        if extra or len([t for t in tokens(written_cell) if t.kind == "time"]) != 1:
+            problems.append(f"row {n}: {written_cell!r} holds more than the line's timestamp: {extra or 'several times'}")
         hit.add(match)
         utc = entry["times"][match]["utc"]
         if utc is None:
@@ -570,13 +597,17 @@ def _cells(entry: dict[str, Any], facts: dict[str, Any], text: str) -> tuple[boo
     if body is None:
         return False, f"no section {section!r}"
     shown: dict[str, str] = {}
+    problems: list[str] = []
+    labels = {norm_heading(label) for label in entry["cells"]["rows"]}
     for line in body:
         cells = table_cells(line)
         if cells and len(cells) >= 2:
-            shown.setdefault(norm_heading(clean_cell(cells[0])), clean_cell(cells[1]))
+            label = norm_heading(clean_cell(cells[0]))
+            if label in shown and label in labels:
+                problems.append(f"two rows {clean_cell(cells[0])!r}")
+            shown.setdefault(label, clean_cell(cells[1]))
     if not shown:
         return False, f"no table in section {section!r}"
-    problems: list[str] = []
     for label, expected in entry["cells"]["rows"].items():
         value = shown.get(norm_heading(label))
         if value is None:
@@ -586,9 +617,12 @@ def _cells(entry: dict[str, Any], facts: dict[str, Any], text: str) -> tuple[boo
                 problems.append(f"{label}: {value!r} should say {facts['unknown']!r}, without a time or a duration")
         else:
             said = {(t.kind, t.value) for t in tokens(value)}
+            wanted = [t for e in expected for t in tokens(e)]
             missing = [e for e in expected if not all(_said(t, said) for t in tokens(e))]
-            if missing:
-                problems.append(f"{label}: {value!r} does not say {missing}")
+            kinds = {t.kind for t in wanted}
+            other = [t.shown for t in tokens(value) if t.kind in kinds and not any(_said(w, {(t.kind, t.value)}) for w in wanted)]
+            if missing or other:
+                problems.append(f"{label}: {value!r} does not say {missing or expected}" + (f", or also says {other}" if other else ""))
     count = len(entry["cells"]["rows"])
     return not problems, f"{count - len(problems)}/{count} rows right; " + ("; ".join(problems) or "no problems")
 
