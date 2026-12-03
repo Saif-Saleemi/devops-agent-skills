@@ -1,0 +1,22 @@
+[
+  {
+    "query": "we had an outage on the payments API last night, i dumped the slack export, the pagerduty alerts and the deploy log in ./incident, can you turn that into a writeup for the review on thursday",
+    "should_trigger": true
+  },
+  {
+    "query": "Need an RCA for Tuesday's database failover. My rough notes are in notes.md, the times are all over the place. Please make it something I can send to the whole company",
+    "should_trigger": true
+  },
+  {
+    "query": "can you look over docs/incidents/2026-10-20.md before i publish it? worried it reads like we're blaming the dba and half the follow-ups have no owner",
+    "should_trigger": true
+  },
+  {
+    "query": "prod is throwing 502s right now since the deploy 10 minutes ago, here are the nginx logs, help me find out what's wrong",
+    "should_trigger": false
+  },
+  {
+    "query": "Write a runbook for restoring the orders database from a snapshot, with the commands and who to call",
+    "should_trigger": false
+  }
+]

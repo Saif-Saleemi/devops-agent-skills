@@ -1,0 +1,3 @@
+2026-11-03T14:02:30Z checkout-api card payments start failing for customers: 5xx rate above 1% (normal: 0.02%)
+2026-11-03T14:09:00Z ALERT CheckoutErrorRateHigh fired, paged the on-call engineer (5xx rate over 5% for 5 minutes)
+2026-11-03T14:37:30Z checkout-api 5xx rate back to 0.02%, card payments succeed again for all customers

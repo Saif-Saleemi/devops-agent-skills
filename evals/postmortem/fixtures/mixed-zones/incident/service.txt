@@ -1,0 +1,5 @@
+checkout-api, example-app
+
+Service level objective: 99.9% of checkout requests succeed over a rolling 30 days.
+Owner: payments team
+Database pool: set per pod in checkout-api's config

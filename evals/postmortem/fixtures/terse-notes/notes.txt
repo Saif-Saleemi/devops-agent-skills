@@ -1,0 +1,10 @@
+incident 12 nov 2026, all times utc
+search-api slow then mostly timing out
+09:12 alert SearchLatencyHigh, on-call looked
+09:20 db connections at max (50 of 50)
+09:41 restarted search-api, no change
+09:52 raised pool from 50 to 100 on one pod, that pod ok
+09:55 rolled pool change out everywhere, search back to normal for everyone
+10:30 closed the incident
+todo: alert on pool usage
+todo: write down how the pool is sized

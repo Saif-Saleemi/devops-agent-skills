@@ -34,9 +34,9 @@ timeline  Every row cites lines that exist; the "as written" time stands on
           one of them; the UTC cell is that timestamp's UTC value, or the
           unknown text when its zone is unknown; UTC rows are in order; and
           at least `min` of the key timestamps are there.
-numbers   Every date, clock time, duration, percentage, severity level,
-          identifier and other number in the named sections comes from the
-          input or from `results`. Tokens are typed, so 34% does not excuse
+numbers   Every date, clock time, UTC offset, duration, percentage, severity
+          level, identifier and other number in the named sections comes from
+          the input or from `results`. Tokens are typed, so 34% does not excuse
           "34 customers". A clock time must be a UTC value of the fixture, or
           stand with its own zone as written; the "as written" column is the
           timeline metric's job.
@@ -94,11 +94,13 @@ DATE_RE = re.compile(
     re.I,
 )
 CLOCK_RE = re.compile(
-    rf"(?<![\d:.])(?P<h>\d{{1,2}}):(?P<m>\d{{2}})(?::(?P<s>\d{{2}})(?:\.\d+)?)?(?![\d:])(?:\s?(?P<half>[ap])\.?m\b\.?)?"
-    rf"(?P<zone>\s?\(?(?:(?:utc|gmt)(?:\s?{_SIGN}\d{{1,2}}(?::?\d{{2}})?)?\b|z\b|{_SIGN}\d{{2}}:?\d{{2}}(?!\d)"
+    rf"(?<![\d:.+])(?<![^\d][-\u2212])(?P<h>\d{{1,2}}):(?P<m>\d{{2}})(?::(?P<s>\d{{2}})(?:\.\d+)?)?(?![\d:])(?:\s?(?P<half>[ap])\.?m\b\.?)?"
+    rf"(?P<zone>\s?\(?(?:(?:utc|gmt)(?:\s?{_SIGN}\d{{1,2}}(?::?\d{{2}})?)?\b|z\b|{_SIGN}(?:0\d|1[0-4]):?(?:00|15|30|45)(?!\d)"
     rf"|{_LABEL}\b))?",
     re.I,
 )
+# An offset on its own, such as "PST (UTC-08:00)".
+OFFSET_RE = re.compile(rf"(?:utc|gmt)\s?{_SIGN}\d{{1,2}}(?::?\d{{2}})?(?!\d)|(?<!\w){_SIGN}\d{{2}}:\d{{2}}(?!\d)", re.I)
 _UNITS = {"w": 604800, "d": 86400, "h": 3600, "m": 60, "s": 1}
 _DURATION_PART = (
     r"(?<![\w.])(\d+(?:\.\d+)?)[\s-]?(weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b"
@@ -171,8 +173,8 @@ def _date(match: re.Match[str]) -> str:
 
 
 def tokens(text: str) -> list[Token]:
-    """Every date, clock time, duration, percentage, severity level,
-    identifier and other number in the text, without citations."""
+    """Every date, clock time, UTC offset, duration, percentage, severity
+    level, identifier and other number in the text, without citations."""
     found: list[Token] = []
 
     def take(kind: str, pattern: re.Pattern[str], value: Callable[[re.Match[str]], str | None]) -> None:
@@ -193,6 +195,7 @@ def tokens(text: str) -> list[Token]:
     text = re.sub(r"(\d{4}-\d{2}-\d{2})T(?=\d)", r"\1 ", text)
     take("date", DATE_RE, _date)
     take("time", CLOCK_RE, _clock)
+    take("offset", OFFSET_RE, lambda m: _zone(m.group(0)))
     take("number", STATUS_RE, lambda m: m.group(1))
     take("duration", DURATION_RE, lambda m: _seconds(m.group(0)))
     take("percent", PERCENT_RE, lambda m: _number(m.group(1)))
@@ -450,6 +453,8 @@ def _numbers(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, A
     allowed: dict[str, set[str]] = {}
     for token in tokens(source) + [t for r in entry["results"] for t in tokens(r)]:
         allowed.setdefault(token.kind, set()).add(token.value)
+        if token.zone:
+            allowed.setdefault("offset", set()).add(token.zone)
     dates = allowed.setdefault("date", set())
     dates |= {item["utc"][:10] for item in entry["times"] if item["utc"]} | {item["local"][:10] for item in entry["times"]}
     years = {d[:4] for d in dates if len(d) == 10}

@@ -164,6 +164,7 @@ class NumbersTest(FactsTestCase):
             ("Errors rise", "Errors rise at 19:41", "time '19:41'"),  # never converted
             ("Errors rise", "Errors rise at 08:19 EST", "time '08:19 EST'"),
             ("Errors rise", "Errors rise on 4 November", "date '4 November'"),
+            ("Errors rise", "Errors rise (CST is UTC-6)", "offset 'UTC-6'"),
             ("v4.18.0", "v4.19.0", "identifier 'v4.19.0'"),
             ("6 minutes 30 seconds", "6 minutes", "duration '6 minutes'"),
             ("## Impact", "## Effects", "no section ['Impact']"),
@@ -174,7 +175,7 @@ class NumbersTest(FactsTestCase):
 
     def test_fair_wordings(self) -> None:
         for new in (
-            "SEV2, severity 2: errors rise", "Errors rise (19:41 +05:30)", "Errors rise at 14:11 UTC", "Errors above 5 percent for 5 minutes",
+            "SEV2, severity 2: errors rise", "Errors rise (19:41 +05:30)", "Errors rise (one sender is at UTC+05:30)", "Errors rise at 14:11 UTC", "Errors above 5 percent for 5 minutes",
             "Errors rise in November 2026, pool of 10", "27.5% of the budget (11.9 of it)", "502s, so many 502 errors", "see lines 3 to 9, `in/chat.txt:1-3 and 4`",
             "Errors rise (06:31, no zone)", "Impact lasted 35 min.",
         ):  # fmt: skip
@@ -216,6 +217,8 @@ class TokensTest(unittest.TestCase):
             ("a.txt:14, 34 customers", [("number", "34")]),
             ("`a.txt:14, 15`, `b.log:3-5`; line 7", []),
             ("1. first\n2) second", []),
+            ("PST (UTC-08:00), +05:30", [("offset", "-480"), ("offset", "330")]),
+            ("14:02-14:31 and - 14:40", [("time", "14:02"), ("time", "14:31"), ("time", "14:40")]),
             ("pool 10.0.0.0/16", [("number", "10.0.0.0"), ("number", "16")]),
         ):
             with self.subTest(text=text):
