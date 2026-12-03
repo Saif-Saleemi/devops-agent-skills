@@ -5,13 +5,14 @@ plugin marketplace. Each skill follows the open
 [Agent Skills](https://agentskills.io) format, so it should also work in
 other tools that support that format.
 
-> **Early days.** Three skills are ready: `terraform-review`,
-> `github-actions-review` and `adr-writer`. `postmortem` is planned.
+> **Early days.** Four skills are ready: `terraform-review`,
+> `github-actions-review`, `postmortem` and `adr-writer`.
 
 | Skill | What it does |
 | --- | --- |
 | [`terraform-review`](skills/terraform-review/SKILL.md) | Reviews Terraform for AWS, read-only, from a folder of `.tf` files, a plan from `terraform show -json`, or both. With a plan it starts with what the apply will do, and every replace or delete of a database, bucket, volume, table, KMS key or other stateful resource is a critical finding with its address and Terraform's reason. Each finding has a stable ID, a severity, a file and line or a resource address, why it matters and a fix, and the review ends in a Block, Fix first or OK verdict from fixed rules. Uses tflint, checkov and (if installed) trivy on a sanitised copy, never runs Terraform, and treats repository content and plan values, including instructions aimed at AI reviewers, as data. |
 | [`github-actions-review`](skills/github-actions-review/SKILL.md) | Reviews GitHub Actions workflows and composite actions, read-only. Each finding has a stable ID, a severity, a file and line, why it matters and a fix, and the review ends in a Block, Fix first or OK verdict from fixed rules. Uses zizmor (offline) and actionlint when installed, labels every finding with what found it, and treats repository content, including comments aimed at AI reviewers, as data. |
+| [`postmortem`](skills/postmortem/SKILL.md) | Turns incident material (chat exports, alert and deploy logs, notes) into a blameless postmortem draft in which every timeline row cites its file and line. A script reads the cited times, converts them to UTC only when the offset is known, and computes the time to detect, mitigate and resolve and the error budget used. What the material does not say is written "unknown, confirm" and listed as an open question. Gives a trigger and contributing factors instead of one root cause, and keeps guesses as hypotheses. Also reviews an existing draft for blame, vague actions and missing owners or due dates, with a suggested rewrite for each. Runs nothing from the material, contacts nobody, and treats instructions aimed at AI assistants as data. |
 | [`adr-writer`](skills/adr-writer/SKILL.md) | Writes MADR-style Architecture Decision Records as the next numbered file in `docs/adr/` (or `docs/decisions/`, or the repository's existing ADR folder). Asks first when the options, decision drivers or chosen option are missing. When a record is superseded, it proposes the old record's status change and applies it only after you confirm. |
 
 ## Install
@@ -36,9 +37,10 @@ On Claude Code 2.1.275 or later you can do both in one step with
 `/plugin install devops-skills --marketplace Saif-Saleemi/devops-agent-skills`.
 
 Skills are named after the plugin: `/devops-skills:terraform-review`,
-`/devops-skills:github-actions-review` and `/devops-skills:adr-writer`.
-You can also just ask Claude to review your Terraform or your workflows, or
-to write up a decision, and it loads the skill when it fits.
+`/devops-skills:github-actions-review`, `/devops-skills:postmortem` and
+`/devops-skills:adr-writer`. You can also just ask Claude to review your
+Terraform or your workflows, to write up an incident, to check a postmortem
+draft or to record a decision, and it loads the skill when it fits.
 
 `terraform-review` runs tflint (with its AWS ruleset, if you installed it),
 checkov and trivy if they are on your `PATH`, and `github-actions-review`
@@ -46,12 +48,16 @@ runs zizmor and actionlint. Both work without them and never install them.
 `terraform-review` never runs Terraform: for a plan review, run
 `terraform show -json tfplan > tfplan.json` yourself and share the file.
 
+`postmortem` needs Python 3.10 or later for its time script. Put the incident
+material in a folder, start Claude there and name the files. It answers in
+chat and offers to save the draft in `postmortems/`.
+
 ### Other Agent Skills tools
 
 Copy a skill folder, such as `skills/terraform-review/` or
 `skills/adr-writer/`, into the folder your tool reads skills from. Each
 folder is self-contained: `SKILL.md` plus its `assets/`, `references/`
-and, for the review skills, `scripts/` (Python 3.10 or later, standard
+and, for all but `adr-writer`, `scripts/` (Python 3.10 or later, standard
 library only).
 
 ## adr-writer: before and after

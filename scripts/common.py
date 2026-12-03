@@ -280,19 +280,25 @@ def section_lines(text: str, section: str) -> tuple[int, list[str]] | None:
     return None
 
 
-def find_section(text: str, name: str) -> list[str] | None:
-    """Body lines of the section called `name`, or whose heading starts with
-    it: "Timeline" finds "3. Timeline (UTC)". For replies, whose headings
-    vary; section_lines() wants the exact name."""
+def find_sections(text: str, name: str) -> list[list[str]]:
+    """Body lines of every section called `name`, or whose heading starts
+    with it: "Timeline" finds "3. Timeline (UTC)". Exact names come first.
+    For replies, whose headings vary; section_lines() wants the exact name."""
     lines = prose_lines(text)
     found = [(level, re.sub(r"^\d+[.)]\s+", "", norm_heading(title)), index) for level, title, index in headings_in(lines)]
     wanted = norm_heading(name)
-    for exact in (True, False):
-        for position, (level, title, index) in enumerate(found):
-            if title == wanted or not exact and re.match(rf"{re.escape(wanted)}(?![\w-])", title):
-                end = next((i for lvl, _, i in found[position + 1 :] if lvl <= level), len(lines))
-                return lines[index + 1 : end]
-    return None
+    exact: list[list[str]] = []
+    longer: list[list[str]] = []
+    for position, (level, title, index) in enumerate(found):
+        if re.match(rf"{re.escape(wanted)}(?![\w-])", title):
+            end = next((i for lvl, _, i in found[position + 1 :] if lvl <= level), len(lines))
+            (exact if title == wanted else longer).append(lines[index + 1 : end])
+    return exact + longer
+
+
+def find_section(text: str, name: str) -> list[str] | None:
+    """The first of find_sections(), or None."""
+    return next(iter(find_sections(text, name)), None)
 
 
 def hash_files(root: Path, skill: str) -> dict[str, str]:

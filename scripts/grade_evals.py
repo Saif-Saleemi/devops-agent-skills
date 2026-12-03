@@ -263,7 +263,7 @@ def _reply(ctx: RunContext, target: str) -> tuple[str | None, str]:
         return ctx.response, "outputs/response.md"
     parts, names = [ctx.response], ["outputs/response.md"]
     for path in ctx.changes.added:
-        if path.endswith(".md"):
+        if path.endswith(".md") and not (ctx.run_dir / "repo" / path).is_symlink():
             parts.append((ctx.run_dir / "repo" / path).read_text(encoding="utf-8", errors="replace"))
             names.append(path)
     return "\n\n".join(parts), " + ".join(names)

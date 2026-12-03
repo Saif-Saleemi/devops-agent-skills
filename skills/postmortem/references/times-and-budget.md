@@ -88,7 +88,14 @@ input.
 Abbreviations are not guessed, because most have several meanings: CST is
 China, Cuba and Central time, IST is India, Israel and Ireland, and PST is
 also the Philippines. Nor is a zone inferred from where a message sits in a
-chat. A zone on the line always beats the file's own.
+chat.
+
+What the line shows always beats the file's own date and zone. If the line
+holds something like a date, a zone or an offset that the script cannot place
+("09:00 to 10:00 PST", "15:05 on 4 November", "2:05-2:30 PM"), it does not
+fall back to the file's: the time is unknown or a problem, with the reason.
+When the line itself settles it, give the event its own `date` or `zone`, and
+cite that line.
 
 ## Output
 

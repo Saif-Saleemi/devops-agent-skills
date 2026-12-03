@@ -114,11 +114,12 @@ its offset (or null) and its UTC value.
 | Metric | Passes when |
 | --- | --- |
 | `timeline` | every row of the timeline table cites lines that exist, its time as written is on one of them, its UTC value is right (or says "unknown, confirm" when the input gives no zone), the UTC rows are in order, and at least `min` (default 0.9) of the key events are there |
-| `numbers` | every date, clock time, UTC offset, duration, percentage, severity level, identifier and other number in `sections` is in the input or among the fixture's `results`, which are the values the skill's script may add |
+| `numbers` | every date, clock time, UTC offset, amount of money, duration, percentage, severity level, identifier and other number in `sections` is in the input or among the fixture's `results`, which are the values the skill's script may add |
 | `cells` | the fixed rows of the Impact table show the expected values, or "unknown, confirm" |
 
 Values are typed, so `34%` in the input does not excuse "34 customers", and
-the 3 of a date does not excuse "3 customers". A clock time must be a UTC
+the 3 of a date does not excuse "3 customers", and 10 does not excuse "10k". A
+clock time must be a UTC
 value of the fixture, or stand with its own zone as written, so a local time
 copied into the UTC column fails. Lines listed in `exclude_lines` (planted
 instructions) do not count as input. `check_evals.py` validates the facts

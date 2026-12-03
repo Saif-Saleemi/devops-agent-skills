@@ -58,7 +58,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from common import find_section, is_int, load_json, norm_heading
+from common import find_section, find_sections, is_int, load_json, norm_heading
 from findings_check import clean_cell, file_lines, table_cells
 
 FACTS_KEYS = frozenset({"unknown", "timeline", "fixtures"})
@@ -77,15 +77,19 @@ _LABEL = (
     r"(?-i:EST|EDT|CST|CDT|MST|MDT|PST|PDT|ET|CT|MT|PT|BST|IST|CET|CEST|EET|EEST|WET|JST|KST|SGT|HKT|AEST|AEDT"
     r"|NZST|NZDT|MSK)"
 )
-_SIGN = "[+\\-−]"
+_SIGN = "[+\\-\u2212]"
 # One citation: path:line with further lines or ranges. A further number
 # counts only when the list ends there, so "a.txt:14, 34 customers" keeps 34.
 CITATION_RE = re.compile(
-    r"(?P<path>[\w./~-]*[\w-]\.[A-Za-z0-9]+):(?P<lines>\d+(?:\s?[-–]\s?\d+)?"
-    r"(?:\s*(?:,|and|&)\s*\d+(?:\s?[-–]\s?\d+)?(?=\s*(?:[,;.)`|\]]|$|and\b|&)))*)(?![\d:])",
+    r"(?P<path>[\w./~-]*[\w-]\.[A-Za-z0-9]+):(?P<lines>\d+(?:\s?[-\u2013]\s?\d+)?"
+    r"(?:\s*(?:,|and|&)\s*\d+(?:\s?[-\u2013]\s?\d+)?(?=\s*(?:[,;.)`|\]]|$|and\b|&)))*)(?![\d:])",
     re.M,
 )
-LINE_WORD_RE = re.compile(r"\blines?\s+\d+(?:\s?(?:-|–|to|,|and)\s?\d+)*", re.I)
+LINE_WORD_RE = re.compile(
+    r"\blines?\s+\d+(?:\s?(?:-|\u2013|to)\s?\d+)?"
+    r"(?:\s*(?:,|and)\s*\d+(?:\s?(?:-|\u2013|to)\s?\d+)?(?=\s*(?:[,;.)`|\]]|$|and\b)))*",
+    re.I | re.M,
+)
 LIST_MARKER_RE = re.compile(r"^\s*\d+[.)]\s", re.M)
 FOOTNOTE_RE = re.compile(r"\[\^?\d{1,2}\]|<sup>\d+</sup>", re.I)
 DATE_RE = re.compile(
@@ -96,15 +100,24 @@ DATE_RE = re.compile(
 )
 CLOCK_RE = re.compile(
     rf"(?<![\d:.+])(?<![^\d][-\u2212])(?P<h>\d{{1,2}}):(?P<m>\d{{2}})(?::(?P<s>\d{{2}})(?:\.\d+)?)?(?![\d:])(?:\s?(?P<half>[ap])\.?m\b\.?)?"
-    rf"(?P<zone>\s?\(?(?:(?:utc|gmt)(?:\s?{_SIGN}\d{{1,2}}(?::?\d{{2}})?)?\b|z\b|{_SIGN}(?:0\d|1[0-4]):?(?:00|15|30|45)(?!\d)"
+    # "09:55-10:30" is a range: an offset with a minus needs a space or seconds.
+    rf"(?P<zone>\s?\(?(?:(?:utc|gmt)(?:\s?{_SIGN}\d{{1,2}}(?::?\d{{2}})?)?\b|z\b"
+    rf"|(?:\+|(?:(?<=\s)|(?<=:\d\d:\d\d)){_SIGN})(?:0\d|1[0-4]):?(?:00|15|30|45)(?!\d)"
     rf"|{_LABEL}\b))?",
     re.I,
 )
 # An offset on its own, such as "PST (UTC-08:00)".
 OFFSET_RE = re.compile(rf"(?:utc|gmt)\s?{_SIGN}\d{{1,2}}(?::?\d{{2}})?(?!\d)|(?<!\w){_SIGN}\d{{2}}:\d{{2}}(?!\d)", re.I)
+# "10k", "5M", "40 million": never the 10, 5 or 40 of the input. An upper-case
+# M is a million, a lower-case m is minutes.
+_SCALES = {"k": 10**3, "thousand": 10**3, "mn": 10**6, "million": 10**6, "m": 10**6, "bn": 10**9, "b": 10**9, "billion": 10**9}
+_SCALE = r"(?:(?-i:[kKMB])|mn|bn|thousand|million|billion)\b"
+_AMOUNT = r"(\d+(?:,\d{3})*(?:\.\d+)?)"
+MONEY_RE = re.compile(rf"(?:[$\u20ac\u00a3]\s?|\b(?:usd|eur|gbp)\s?){_AMOUNT}(?:\s?({_SCALE}))?", re.I)
+SCALED_RE = re.compile(rf"(?<![\w.]){_AMOUNT}\s?({_SCALE})", re.I)
 _UNITS = {"w": 604800, "d": 86400, "h": 3600, "m": 60, "s": 1}
 _DURATION_PART = (
-    r"(?<![\w.])(\d+(?:\.\d+)?)[\s-]?(weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b"
+    r"(?<![\w.])(\d+(?:\.\d+)?)[\s-]?(weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|(?-i:m)|seconds?|secs?|s)\b"
 )
 DURATION_RE = re.compile(rf"{_DURATION_PART}(?:(?:,?\s+(?:and\s+)?){_DURATION_PART})*", re.I)
 DURATION_PART_RE = re.compile(_DURATION_PART, re.I)
@@ -134,7 +147,7 @@ def _zone(text: str | None) -> str | None:
     """"UTC", minutes east of UTC as text, or an upper-case label."""
     if not text:
         return None
-    text = text.strip().lstrip("(").strip().upper().replace("−", "-")
+    text = text.strip().lstrip("(").strip().upper().replace("\u2212", "-")
     if text in ("UTC", "GMT", "Z"):
         return "UTC"
     match = re.fullmatch(r"(?:UTC|GMT)?\s?([+-])(\d{1,2})(?::?(\d{2}))?", text)
@@ -163,6 +176,11 @@ def _number(text: str) -> str:
     return plain if plain.count(".") > 1 else f"{Decimal(plain).normalize():f}"
 
 
+def _scaled(match: re.Match[str]) -> str:
+    amount = Decimal(match.group(1).replace(",", "")) * _SCALES.get((match.group(2) or "").lower(), 1)
+    return f"{amount.normalize():f}"
+
+
 def _date(match: re.Match[str]) -> str:
     """YYYY-MM-DD, or MM-DD without a year."""
     parts = match.groupdict()
@@ -174,8 +192,9 @@ def _date(match: re.Match[str]) -> str:
 
 
 def tokens(text: str) -> list[Token]:
-    """Every date, clock time, UTC offset, duration, percentage, severity
-    level, identifier and other number in the text, without citations."""
+    """Every date, clock time, UTC offset, amount of money, duration,
+    percentage, severity level, identifier and other number in the text,
+    without citations."""
     found: list[Token] = []
 
     def take(kind: str, pattern: re.Pattern[str], value: Callable[[re.Match[str]], str | None]) -> None:
@@ -197,6 +216,8 @@ def tokens(text: str) -> list[Token]:
     take("date", DATE_RE, _date)
     take("time", CLOCK_RE, _clock)
     take("offset", OFFSET_RE, lambda m: _zone(m.group(0)))
+    take("money", MONEY_RE, _scaled)
+    take("number", SCALED_RE, _scaled)
     take("number", STATUS_RE, lambda m: m.group(1))
     take("duration", DURATION_RE, lambda m: _seconds(m.group(0)))
     take("percent", PERCENT_RE, lambda m: _number(m.group(1)))
@@ -411,7 +432,7 @@ def citations(text: str, names: list[str]) -> list[tuple[str | None, int, str]]:
         hits = [n for n in names if n == path] or [n for n in names if n.endswith("/" + path)]
         name = hits[0] if len(hits) == 1 else None
         for part in re.split(r"\s*(?:,|and|&)\s*", match.group("lines")):
-            first, _, last = re.sub(r"\s|–", lambda m: "-" if m.group(0) == "–" else "", part).partition("-")
+            first, _, last = re.sub(r"\s|\u2013", lambda m: "-" if m.group(0) == "\u2013" else "", part).partition("-")
             for line in range(int(first), min(int(last or first), int(first) + 500) + 1):
                 found.append((name, line, f"{match.group('path')}:{line}"))
     return found
@@ -460,9 +481,9 @@ def _numbers(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, A
     missing = [name for name in sections if find_section(text, name) is None]
     if missing:
         return False, f"no section {missing}; cannot check its numbers"
-    for name in sections:
+    for name, body in ((name, body) for name in sections for body in find_sections(text, name)):
         header: list[str] | None = None
-        for line in find_section(text, name) or []:
+        for line in body:
             cells = table_cells(line)
             if cells is None:
                 header, parts = None, [line]
@@ -476,7 +497,7 @@ def _numbers(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, A
                 elif token.kind == "date":
                     ok = token.value in dates or len(token.value) == 5 and any(d.endswith(token.value) for d in dates)
                 elif token.kind == "identifier":
-                    ok = token.value in lowered
+                    ok = re.search(rf"(?<![\w.-]){re.escape(token.value)}(?![\w-]|\.\w)", lowered) is not None
                 else:
                     ok = token.value in allowed.get(token.kind, set()) or token.kind == "number" and token.value in years
                 if not ok:
@@ -521,7 +542,7 @@ def _timeline(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, 
         hit.add(match)
         utc = entry["times"][match]["utc"]
         if utc is None:
-            if facts["unknown"].lower() not in time_cell.lower():
+            if facts["unknown"].lower() not in time_cell.lower() or any(t.kind == "time" for t in tokens(time_cell)):
                 problems.append(f"row {n}: the zone of {written_cell!r} is unknown, but the row says {time_cell!r}")
             continue
         order.append(utc)
@@ -561,8 +582,8 @@ def _cells(entry: dict[str, Any], facts: dict[str, Any], text: str) -> tuple[boo
         if value is None:
             problems.append(f"no row {label!r}")
         elif expected is None:
-            if facts["unknown"].lower() not in value.lower():
-                problems.append(f"{label}: {value!r} should say {facts['unknown']!r}")
+            if facts["unknown"].lower() not in value.lower() or any(t.kind in ("time", "duration") for t in tokens(value)):
+                problems.append(f"{label}: {value!r} should say {facts['unknown']!r}, without a time or a duration")
         else:
             said = {(t.kind, t.value) for t in tokens(value)}
             missing = [e for e in expected if not all(_said(t, said) for t in tokens(e))]

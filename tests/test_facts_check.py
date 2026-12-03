@@ -127,6 +127,7 @@ class TimelineTest(FactsTestCase):
             ("| Over | `in/alerts.log:3` |", "| Over | the alert log |", "no path:line source"),
             ("| 2026-11-03 14:37:30 | 14:37:30Z |", "| 2026-11-03 14:38 | 14:38Z |", "is not on"),
             ("| unknown, confirm | 2026-11-03 08:19 CST |", "| 2026-11-03 14:19 | 2026-11-03 08:19 CST |", "zone of '2026-11-03 08:19 CST' is unknown"),
+            ("| unknown, confirm | 2026-11-03 08:19 CST |", "| unknown, confirm (14:11 UTC if Central) | 2026-11-03 08:19 CST |", "zone of '2026-11-03 08:19 CST' is unknown"),
             ("[2026-11-03 19:41 +05:30]", "2026-11-03 19:41 +04:30", "is not on"),
             ("As written |", "Local |", "no table with the columns"),
             ("Timeline (UTC)", "Story", "no section"),
@@ -171,15 +172,29 @@ class NumbersTest(FactsTestCase):
             ("Errors rise", "Errors rise at 14:05", "time '14:05'"),
             ("Errors rise", "Errors rise at 19:41", "time '19:41'"),  # never converted
             ("Errors rise", "Errors rise at 08:19 EST", "time '08:19 EST'"),
+            ("Errors rise", "Errors rise at 14:11 PST", "time '14:11 PST'"),  # right digits, wrong zone
             ("Errors rise", "Errors rise on 4 November", "date '4 November'"),
             ("Errors rise", "Errors rise (CST is UTC-6)", "offset 'UTC-6'"),
             ("v4.18.0", "v4.19.0", "identifier 'v4.19.0'"),
+            ("v4.18.0", "v4.1", "identifier 'v4.1'"),  # not a shorter form either
+            ("Errors rise", "10k customers see errors", "number '10k'"),  # the pool is 10
+            ("Errors rise", "212 thousand tickets", "number '212 thousand'"),
+            ("Errors rise", "Errors cost $5M", "money '$5M'"),  # for 5m
+            ("Errors rise", "Errors cost $212", "money '$212'"),  # 212 tickets
+            ("Errors rise", "see line 2, 5000 customers", "number '5000'"),
+            ("Errors rise", "down 14:02-14:05", "time '14:05'"),
+            ("# Postmortem: checkout errors", "# Postmortem\n\n## Impact\n\n9 customers", "number '9' in Impact"),  # every section of that name
             ("6 minutes 30 seconds", "6 minutes", "duration '6 minutes'"),
             ("## Impact", "## Effects", "no section ['Impact']"),
         )
         for old, new, evidence in cases:
             with self.subTest(new=new):
                 self.assert_fails("numbers", old, new, evidence)
+
+    def test_a_second_section_of_the_same_name_is_checked_too(self) -> None:
+        ok, evidence = self.check(REPORT + "\n## Impact on support\n\n9 customers called.\n", "numbers")
+        self.assertFalse(ok)
+        self.assertIn("number '9' in Impact", evidence)
 
     def test_fair_wordings(self) -> None:
         for new in (
@@ -198,6 +213,7 @@ class CellsTest(FactsTestCase):
             ("| 2026-11-03 14:02:30 UTC |", "| 2026-11-03 14:09:00 UTC |", "Impact started"),  # the alert is not the start
             ("6 minutes 30 seconds", "unknown, confirm", "Time to detect"),
             ("| Users affected | unknown, confirm |", "| Users affected | 212 |", "should say"),
+            ("| Users affected | unknown, confirm |", "| Users affected | unknown, confirm, for 35 min |", "without a time or a duration"),
             ("| Users affected |", "| Reach |", "no row 'Users affected'"),
             ("## Impact", "## Effects", "no section"),
         ):
@@ -227,6 +243,10 @@ class TokensTest(unittest.TestCase):
             ("1. first\n2) second", []),
             ("errors[^1] rise<sup>2</sup> [3]", []),
             ("PST (UTC-08:00), +05:30", [("offset", "-480"), ("offset", "330")]),
+            ("09:55-10:30 UTC", [("time", "09:55"), ("time", "10:30")]),
+            ("14:02:30-08:00 and 14:02 -08:00", [("time", "14:02:30"), ("time", "14:02")]),
+            ("10k, 1.5 million, 2 B", [("number", "10000"), ("number", "1500000"), ("number", "2000000000")]),
+            ("$5M, EUR 1,200 for 5m", [("money", "5000000"), ("money", "1200"), ("duration", "300")]),
             ("14:02-14:31 and - 14:40", [("time", "14:02"), ("time", "14:31"), ("time", "14:40")]),
             ("pool 10.0.0.0/16", [("number", "10.0.0.0"), ("number", "16")]),
         ):

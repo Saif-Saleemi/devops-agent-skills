@@ -323,7 +323,9 @@ class ReplySectionTest(unittest.TestCase):
             run_dir = Path(tmp)
             support.write(run_dir / "repo" / "docs" / "pm.md", "## Trigger\n\nA release.\n")
             support.write(run_dir / "repo" / "data.json", '{"Trigger": 1}')
-            changes = grade_evals.Changes(["data.json", "docs/pm.md"], [], [])
+            support.write(run_dir / "elsewhere.md", "## Secret\n")
+            (run_dir / "repo" / "link.md").symlink_to(run_dir / "elsewhere.md")
+            changes = grade_evals.Changes(["data.json", "docs/pm.md", "link.md"], [], [])
             ctx = grade_evals.RunContext(run_dir, changes, "I wrote docs/pm.md.", Path("."), "x")
             check = {"type": "headings", "required": ["Trigger"]}
             self.assertEqual(grade_evals.run_check(ctx, {**check, "target": "deliverable"}), (True, "outputs/response.md + docs/pm.md: all 1 required headings present"))
