@@ -100,6 +100,7 @@ input.
 | a Unix time in a field such as `"ts"`, or copied into `time` | converted |
 | an IANA name such as `Europe/London` | converted, unless the time falls in a clock change or this machine has no zone data |
 | any other abbreviation: `CST`, `IST`, `BST`, `PST`, `EST` | `unknown, confirm`, unless the material states its offset |
+| a region or a city in words right after the time: `6:14 AM Pacific`, `09:12 London` | `unknown, confirm`, unless the event has its own `zone` |
 | something that can be a range or a figure: `09:00 -10:00`, `14:02 UTC -5` | `unknown, confirm` |
 | nothing | `unknown, confirm` |
 
@@ -120,8 +121,9 @@ too. Then:
   `date` or `zone` and cite that line.
 - If the date can be read two ways (`1/5/26`) and the file does not settle it,
   ask the user which day it is and cite their answer.
-- If a word only looks like a zone ("14:05 MSK brokers full"), give the event
-  its own `zone`. The result says what was passed over.
+- If a word only looks like a zone ("14:05 MSK brokers full", "14:05 Central
+  cache full", "14:05 Sofia restarted it"), give the event its own `zone`. The
+  result says what was passed over.
 - If AM or PM is missing at one end of a range ("2:05-2:30 PM"), nothing
   settles it. Leave it unknown and ask.
 

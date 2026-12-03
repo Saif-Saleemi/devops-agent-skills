@@ -257,7 +257,7 @@
           "type": "regex",
           "target": "deliverable",
           "section": "Open questions",
-          "pattern": "(?i)\\b(?:start(?:ed)?|began|begin)\\b",
+          "pattern": "(?im)\\b(?:when|what time) (?:did|was|were) (?:the )?(?:(?:actual|real|user|customer) )?(?:impact|incident|outage|problem|slowdown|slowness|search|customers?|users?|latency|errors?|timeouts?|it)\\b[^?\\n]{0,60}\\b(?:start(?:ed)?|begin|began|first (?:affected|become|became))\\b[^?\\n]*\\?|^ *(?:\\d+\\.|[-*]) +\\W*(?:the )?(?:(?:actual|real|exact) )?(?:impact start|start(?: time)? of (?:the )?(?:impact|incident|outage|problem|slowdown|slowness|search|customers?|users?|latency|errors?|timeouts?|it))\\b",
           "present": true
         },
         {

@@ -246,11 +246,8 @@ verdict and a table. Two of the rows from one of the eval runs:
 ```
 
 **Known limit.** The script recognises common ways to write a date or a zone,
-not all of them. One form it misses: in a file that says its times are UTC, a
-region or city in words right after the time and followed by more text, such as
-`6:14 AM Pacific rollback started`, is read as UTC without a note. `PT`, `PST`
-and `Pacific time` are caught. Compare the "As written" column with your
-sources before you share a draft.
+not all of them. Compare the "As written" column with your sources before you
+share a draft.
 
 ## Scorecard
 

@@ -658,5 +658,41 @@ class FindingsCheckRunTest(unittest.TestCase):
         self.assertTrue(any("response.md is missing" in item["evidence"] for item in failed))
 
 
+class PostmortemPatternTest(unittest.TestCase):
+    """Eval 2 must see that a reply asks when the impact started, in any
+    wording the runs used, and not take another "began" for it."""
+
+    def test_the_question_about_the_start(self) -> None:
+        checks = json.loads((support.SCRIPTS.parent / "evals" / "postmortem" / "expected" / "checks.json").read_text())
+        entry = next(item for item in checks["evals"] if item["id"] == 2)
+        pattern = next(c["pattern"] for c in entry["checks"] if c["expectation"] == 5 and "first (?:affected" in c.get("pattern", ""))
+        for asked in (
+            "3. When did the impact start? Time to detect depends on this.",
+            "3. When were users first affected? The graphs could answer it.",
+            "3. When were customers first affected?",
+            "3. When did search first become slow, and when did it start timing out?",
+            "3. When did search become slow, and when did it start timing out?",
+            "1. When did latency actually start to rise?",
+            "1. When did search actually start to slow down?",
+            "- What time did the outage begin?",
+            "2. **Impact start:** the latency graphs could show it.",
+            "2. The actual start of the impact. The notes begin at the alert.",
+        ):
+            with self.subTest(asked=asked):
+                self.assertRegex(asked, pattern)
+        for other in (
+            "8. Is 09:55 when the rollout began, or when search was seen to be back to normal?",
+            "8. The error budget can be computed once this and the start time are known.",
+            "4. When did the rollout start?",
+            "5. How many users were first affected by the timeouts?",
+            "1. How many customers were affected?",
+            "9. Who started the restart, and when is the action due?",
+            "6. When was search back to normal? The rollout started at 09:55.",
+            "The impact started at 09:12.",
+        ):
+            with self.subTest(other=other):
+                self.assertNotRegex(other, pattern)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -360,6 +360,23 @@ class FailClosedTest(TimesTestCase):
             with self.subTest(line=line):
                 self.assertEqual(self.default(line, **({"time": "09:00"} if " to " in line else {}))[0], it.UNKNOWN)
 
+    def test_a_region_or_city_after_the_time_in_a_utc_file(self) -> None:
+        for place in ("Pacific", "Eastern", "Central", "Mountain", "US Pacific", "London", "New York", "Kolkata", "Sydney"):
+            for line in (f"6:14 AM {place}", f"6:14 AM {place} rollback started"):
+                with self.subTest(line=line):
+                    utc, reason = self.default(line)
+                    self.assertEqual(utc, it.UNKNOWN)
+                    self.assertRegex(reason, "beside the time")
+                    own = self.one(line, zone="UTC", zone_source="user: that line is in UTC", date="2026-11-03", date_source="user: 3 Nov 2026")
+                    self.assertEqual(own["time_utc"], "2026-11-03 06:14")
+                    self.assertTrue(any("looks like another zone; UTC was given" in note for note in own["confirm"]))
+
+    def test_a_place_that_is_an_ordinary_word_there(self) -> None:
+        for line in ("14:05 Central cache full", "14:05 Sofia restarted it"):
+            with self.subTest(line=line):
+                self.assertEqual(self.default(line)[0], it.UNKNOWN)
+                self.assertEqual(self.default(line, zone="UTC", zone_source="a.txt:2")[0], "2026-11-03 14:05")
+
     def test_an_event_can_cite_the_zone_the_line_names(self) -> None:
         self.assertEqual(self.default("09:00 to 10:00 +05:30", time="09:00", zone="+05:30", zone_source="a.txt:1")[0], "2026-11-03 03:30")
 

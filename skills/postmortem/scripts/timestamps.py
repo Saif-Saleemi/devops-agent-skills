@@ -13,6 +13,7 @@ the whole file.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from functools import lru_cache
@@ -42,6 +43,18 @@ LOWER_WORDS = frozenset({"art", "cat", "ct", "eat", "ect", "et", "met", "mt", "p
 UPPER_WORDS = frozenset({"BEST", "COST", "DUST", "EAST", "FAST", "HOST", "JUST", "LAST", "LIST", "MOST", "MUST", "PAST", "POST", "REST", "TEST"})
 # Labels too common in a sentence to count away from a time.
 IN_TEXT_WORDS = frozenset({"ART", "CAT", "CT", "EAT", "ECT", "ET", "LOCAL", "MET", "MT", "PET", "PT", "VET", "WAT", "WET", "WIT"})
+# Places that people write for a zone right after a time: "6:14 AM Pacific",
+# "09:12 London". The cities of the time zone data come on top; the few here
+# work without it.
+REGIONS = ("pacific", "eastern", "central", "mountain", "atlantic", "alaska", "hawaii", "east coast", "west coast", "uk", "india", "japan", "china")
+COMMON_CITIES = ("london", "berlin", "paris", "dublin", "new york", "los angeles", "chicago", "denver", "kolkata", "tokyo", "shanghai", "singapore", "sydney")
+CITY_AREAS = ("Africa/", "America/", "Asia/", "Atlantic/", "Australia/", "Europe/", "Indian/", "Pacific/")
+# The last part of a zone name that is an ordinary word and no city
+# ("14:02 canary failed"), or a compass point or code of an older name.
+NOT_CITIES = frozenset(
+    """act canary center christmas easter east general lhi midway north nsw oral resolute reunion south virgin wake
+    west""".split()
+)
 
 # Spaces and hyphens that look like the plain ones: "2:09\u202fPM", "UTC\u20118".
 _PLAIN = {ord(c): " " for c in "\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000\t"}
@@ -84,6 +97,7 @@ LABEL_RE = re.compile(_LEAD + r"([A-Za-z]{2,5})(?![A-Za-z0-9/_-])(?P<next>\.? ?\
 LABEL_PAIR_RE = re.compile(_LEAD + r"([A-Z]{2,5})/[A-Z]{2,5}\b")
 REGION_RE = re.compile(_LEAD + r"(?:pacific|eastern|central|mountain)\b(?:(?: standard| daylight)? time\b|(?! (?!standard|daylight)\w))", re.I)
 SHORT_LABEL_RE = re.compile(_LEAD + r"(et|ct|mt|pt)\b", re.I)
+PLACE_DOUBT = "the region or city beside the time may be its time zone"
 BEFORE_RE = re.compile(rf"(?<![\w/])(?:([A-Za-z]{{2,5}})|((?:(?:utc|gmt) ?)?{_SIGN}\d{{1,2}}(?::?\d{{2}})?))[\])]?[ :,]{{0,3}}$", re.I)
 # An offset in prose: UTC-8, or +05:30 and -0800 on their own. Not the -03 of
 # a date, and not "-5 pods".
@@ -193,6 +207,23 @@ class _Zone:
 def zone_names() -> frozenset[str]:
     """IANA names this machine knows; empty without time zone data."""
     return frozenset(available_timezones())
+
+
+@lru_cache(maxsize=1)
+def _place_re() -> re.Pattern[str]:
+    """A region or a city, but not the start of a host name (london-web-1) or
+    of "London's"."""
+    names = {name.rsplit("/", 1)[1].replace("_", " ").lower() for name in zone_names() if name.startswith(CITY_AREAS)}
+    places = sorted({*REGIONS, *COMMON_CITIES, *names} - NOT_CITIES, key=len, reverse=True)
+    words = "|".join(re.escape(place) for place in places)
+    return re.compile(rf"{_LEAD}(?:in +)?(?:the +)?(?:u\.?s\.? +)?(?:{words})(?![\w/-]|\.\w|['\u2019]s\b)", re.I)
+
+
+def _place_after(line: str, end: int) -> bool:
+    """True when a region or a city stands right after the time, with or
+    without its accents (S\u00e3o Paulo)."""
+    letters = unicodedata.normalize("NFKD", line[end : end + 80])
+    return bool(_place_re().match("".join(c for c in letters if not unicodedata.combining(c))))
 
 
 def is_label(word: str) -> bool:
@@ -385,6 +416,8 @@ def scan(line: str) -> tuple[list[Stamp], list[str]]:
         zone = _zone_after(line, end, hour * 60 + minute, bool(before.separator), exact, half is not None)
         if not zone.found:
             zone = _zone_before(line, before.start, position, end)
+        if not zone.found and _place_after(line, end):
+            zone = _Zone(end, doubt=PLACE_DOUBT)
         position = end = zone.end
         for opening, closing in ("()", "[]"):
             if line.count(opening, before.start, end) > line.count(closing, before.start, end) and line[end : end + 1] == closing:

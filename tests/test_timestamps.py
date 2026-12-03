@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 from datetime import date
+from unittest import mock
 
 from . import support  # sets up the import path for the scripts
 import timestamps as ts
@@ -116,6 +117,49 @@ class ZoneTextTest(unittest.TestCase):
             with self.subTest(line=line):
                 stamp = ts.choose_stamp(line, None)
                 self.assertTrue(stamp.zone_doubt or stamp.label)
+
+    def test_a_region_or_city_right_after_the_time(self) -> None:
+        places = (
+            "Pacific", "Eastern", "Central", "Mountain", "US Pacific", "U.S. Eastern", "the East Coast", "London", "london", "New York", "Kolkata", "Tokyo",
+            "Sao Paulo", "S\u00e3o Paulo", "Port-au-Prince", "in Denver", "UK",
+        )  # fmt: skip
+        for place in places:
+            for line in (f"6:14 AM {place}", f"6:14 AM {place} rollback started", f"6:14am {place}: rollback", f"06:14, {place}, rollback", f"06:14 ({place}) rollback"):
+                with self.subTest(line=line):
+                    stamp = ts.choose_stamp(line, None)
+                    self.assertIsNone(stamp.offset)
+                    self.assertTrue(stamp.zone_doubt)
+
+    def test_every_city_of_the_zone_data(self) -> None:
+        cities = {name.rsplit("/", 1)[1].replace("_", " ") for name in ts.zone_names() if name.startswith(ts.CITY_AREAS)}
+        for city in sorted(city for city in cities if city.lower() not in ts.NOT_CITIES):
+            for line in (f"09:12 {city}", f"09:12 {city} rollback started"):
+                with self.subTest(line=line):
+                    self.assertTrue(ts.choose_stamp(line, None).zone_doubt)
+
+    def test_common_places_without_zone_data(self) -> None:
+        self.addCleanup(ts._place_re.cache_clear)
+        ts._place_re.cache_clear()
+        with mock.patch.object(ts, "zone_names", return_value=frozenset()):
+            for line in ("6:14 AM Pacific rollback", "09:12 London rollback", "09:12 New York rollback"):
+                with self.subTest(line=line):
+                    self.assertTrue(ts.choose_stamp(line, None).zone_doubt)
+
+    def test_words_that_are_no_place_beside_the_time(self) -> None:
+        for line in (
+            "14:02 canary failed", "14:02 Center pods down", "14:02 london-web-1 down", "14:02 london.example.com down", "14:02 London's pods", "14:02 Londoners",
+            "14:02 US customers see errors", "14:02 new pods", "14:02 rollback in London", "14:02 the rollback started",
+        ):  # fmt: skip
+            with self.subTest(line=line):
+                stamp = ts.choose_stamp(line, None)
+                self.assertEqual((stamp.offset, stamp.label, stamp.zone_doubt), (None, None, None))
+
+    def test_a_zone_on_the_line_wins_over_a_place(self) -> None:
+        for line in ("14:02Z London pods down", "14:02 UTC London pods down", "UTC 14:02 London pods down", "19:32 +05:30 London pods down"):
+            with self.subTest(line=line):
+                stamp = ts.choose_stamp(line, None)
+                self.assertIsNotNone(stamp.offset)
+                self.assertIsNone(stamp.zone_doubt)
 
     def test_labels_in_any_case(self) -> None:
         for line in ("14:02 Pst x", "14:02 pst x", "pst 14:02 x", "[ET] 14:02 x", "14:02 AoE"):
