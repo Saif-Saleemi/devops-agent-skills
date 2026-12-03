@@ -225,7 +225,7 @@ class TokensTest(unittest.TestCase):
             ("a.txt:14, 34 customers", [("number", "34")]),
             ("`a.txt:14, 15`, `b.log:3-5`; line 7", []),
             ("1. first\n2) second", []),
-            ("errors[^1] rise<sup>2</sup>", []),
+            ("errors[^1] rise<sup>2</sup> [3]", []),
             ("PST (UTC-08:00), +05:30", [("offset", "-480"), ("offset", "330")]),
             ("14:02-14:31 and - 14:40", [("time", "14:02"), ("time", "14:31"), ("time", "14:40")]),
             ("pool 10.0.0.0/16", [("number", "10.0.0.0"), ("number", "16")]),

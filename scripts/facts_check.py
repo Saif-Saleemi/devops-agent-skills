@@ -87,7 +87,7 @@ CITATION_RE = re.compile(
 )
 LINE_WORD_RE = re.compile(r"\blines?\s+\d+(?:\s?(?:-|–|to|,|and)\s?\d+)*", re.I)
 LIST_MARKER_RE = re.compile(r"^\s*\d+[.)]\s", re.M)
-FOOTNOTE_RE = re.compile(r"\[\^\d+\]|<sup>\d+</sup>", re.I)
+FOOTNOTE_RE = re.compile(r"\[\^?\d{1,2}\]|<sup>\d+</sup>", re.I)
 DATE_RE = re.compile(
     rf"(?<!\d)(?P<y1>\d{{4}})-(?P<m1>\d{{2}})-(?P<d1>\d{{2}})(?!\d)"
     rf"|(?<!\d)(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\s+(?P<m2>{_MONTH})(?:,?\s+(?P<y2>\d{{4}}))?(?![\w])"
