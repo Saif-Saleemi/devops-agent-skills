@@ -49,8 +49,9 @@ Source column.)
 | unknown, confirm | 2026-01-05 04:15 CST | {one event whose zone is not stated} | `support.txt:2` |
 
 (One timestamp per row, in the script's order. "As written" is the script's
-`as_written` text and nothing else. Rows whose zone is unknown come last. In the Source column
-give the line the time is on first, and list lines one by one.)
+`as_written` text and nothing else. Rows whose zone is unknown come last. In
+the Source column give the line the time is on first, and list lines one by
+one.)
 
 ### Unconfirmed
 
