@@ -25,6 +25,7 @@ UNHASHED_EVAL_PATTERNS = (re.compile(r"^expected/ground-truth/[^/]+/raw/"),)
 # Markdown structure shared by the graders: fenced code blocks and HTML
 # comments, which readers do not see as headings, lists or tables.
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 
 # Local clutter that git ignores and a fresh checkout never has. Hashing it
@@ -49,17 +50,19 @@ CHECK_PARAMS: Mapping[str, CheckParams] = {
     "added_files": CheckParams(frozenset({"count"}), frozenset({"pattern"})),
     "unchanged": CheckParams(frozenset(), frozenset()),
     "front_matter": CheckParams(frozenset(), frozenset({"equals", "matches", "file"})),
-    "headings": CheckParams(frozenset({"required"}), frozenset({"file"})),
+    "headings": CheckParams(frozenset({"required"}), frozenset({"file", "target"})),
     "section_items": CheckParams(
         frozenset({"section"}), frozenset({"bullets", "subheadings", "file"})
     ),
-    "regex": CheckParams(frozenset({"target", "pattern", "present"}), frozenset({"file"})),
+    "regex": CheckParams(frozenset({"target", "pattern", "present"}), frozenset({"file", "section"})),
     "findings": CheckParams(
         frozenset({"planted", "metric"}),
         frozenset({"min", "max", "verdict", "scanners", "issues"}),
     ),
+    "facts": CheckParams(frozenset({"facts", "metric"}), frozenset({"min", "sections"})),
 }
-REGEX_TARGETS = frozenset({"added", "response"})
+# What a regex or headings check reads: the added file or the reply.
+TARGETS = frozenset({"added", "response"})
 # Metrics of the findings check (scripts/findings_check.py) and the
 # parameters each one accepts beyond planted and metric.
 FINDINGS_METRICS: Mapping[str, frozenset[str]] = {
@@ -70,6 +73,12 @@ FINDINGS_METRICS: Mapping[str, frozenset[str]] = {
     "control_false_positives": frozenset({"max"}),
     "verdict": frozenset({"verdict"}),
     "labels": frozenset({"scanners", "min"}),
+}
+# The same for the facts check (scripts/facts_check.py).
+FACTS_METRICS: Mapping[str, frozenset[str]] = {
+    "timeline": frozenset({"min"}),
+    "numbers": frozenset({"sections"}),
+    "cells": frozenset(),
 }
 
 
@@ -235,6 +244,40 @@ def prose_lines(text: str) -> list[str]:
     return lines
 
 
+def headings_in(lines: list[str]) -> list[tuple[int, str, int]]:
+    found: list[tuple[int, str, int]] = []
+    for index, line in enumerate(lines):
+        match = HEADING_RE.match(line)
+        if match:
+            found.append((len(match.group(1)), match.group(2), index))
+    return found
+
+
+def headings(text: str) -> list[tuple[int, str, int]]:
+    """(level, text, line index) for each ATX heading a reader would see."""
+    return headings_in(prose_lines(text))
+
+
+def norm_heading(heading: str) -> str:
+    return " ".join(heading.lower().rstrip(":").split())
+
+
+def section_lines(text: str, section: str) -> tuple[int, list[str]] | None:
+    """(heading level, body lines) of the first heading named `section`.
+
+    Body lines come from prose_lines(), so code and comments are blank.
+    """
+    lines = prose_lines(text)
+    found = headings_in(lines)
+    for position, (level, title, index) in enumerate(found):
+        if norm_heading(title) == norm_heading(section):
+            end = next(
+                (i for lvl, _, i in found[position + 1 :] if lvl <= level), len(lines)
+            )
+            return level, lines[index + 1 : end]
+    return None
+
+
 def hash_files(root: Path, skill: str) -> dict[str, str]:
     """Map of repo-relative POSIX path to sha256 for snapshot_files()."""
     return {
@@ -335,6 +378,7 @@ def validate_check(check: object, n_expectations: int) -> list[str]:
             isinstance(h, str) and h.strip() for h in required_headings
         ):
             problems.append("headings: required must be a non-empty list of strings")
+        problems += _target_problems(check_type, check, check.get("target", "added"))
     elif check_type == "section_items":
         if "bullets" not in check and "subheadings" not in check:
             problems.append("section_items: give bullets, subheadings or both")
@@ -342,16 +386,45 @@ def validate_check(check: object, n_expectations: int) -> list[str]:
         if not isinstance(section, str) or not section.strip():
             problems.append("section_items: section must be a non-empty string")
     elif check_type == "regex":
-        target = check.get("target")
-        if not isinstance(target, str) or target not in REGEX_TARGETS:
-            targets = ", ".join(sorted(REGEX_TARGETS))
-            problems.append(f"regex: target must be one of {targets}")
-        elif target == "response" and "file" in check:
-            problems.append("regex: file applies only to target 'added'")
+        problems += _target_problems(check_type, check, check.get("target"))
         if not isinstance(check.get("present"), bool):
             problems.append("regex: present must be true or false")
+        section = check.get("section", "x")
+        if not isinstance(section, str) or not section.strip():
+            problems.append("regex: section must be a non-empty string")
     elif check_type == "findings":
         problems += _findings_problems(check)
+    elif check_type == "facts":
+        problems += _facts_problems(check)
+    return problems
+
+
+def _target_problems(check_type: str, check: dict[str, Any], target: object) -> list[str]:
+    if not isinstance(target, str) or target not in TARGETS:
+        return [f"{check_type}: target must be one of {', '.join(sorted(TARGETS))}"]
+    if target == "response" and "file" in check:
+        return [f"{check_type}: file applies only to target 'added'"]
+    return []
+
+
+def _facts_problems(check: dict[str, Any]) -> list[str]:
+    """Shape rules of a facts check. The facts file itself is checked by
+    check_evals.py, which knows the skill."""
+    problems: list[str] = []
+    facts = check.get("facts")
+    if not isinstance(facts, str) or not facts.endswith(".json"):
+        problems.append("facts: facts must be the path of a .json file")
+    metric = check.get("metric")
+    if not isinstance(metric, str) or metric not in FACTS_METRICS:
+        return problems + [f"facts: metric must be one of {', '.join(sorted(FACTS_METRICS))}"]
+    for name in sorted(set(check) - {"type", "expectation", "facts", "metric"} - FACTS_METRICS[metric]):
+        problems.append(f"facts: {name} does not apply to metric {metric!r}")
+    if "min" in check and (not is_number(check["min"]) or not 0 <= check["min"] <= 1):
+        problems.append("facts: min must be a number from 0 to 1")
+    if metric == "numbers":
+        sections = check.get("sections")
+        if not isinstance(sections, list) or not sections or not all(isinstance(s, str) and s.strip() for s in sections):
+            problems.append("facts: metric numbers needs sections, a non-empty list of headings")
     return problems
 
 

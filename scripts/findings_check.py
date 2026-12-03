@@ -27,6 +27,8 @@ Planted issues and controls:
   that spans two resources.
 - A control has a span, an address or both. With `max_severity`, rows on
   it at that severity or below are allowed.
+- `labels` is an empty object for a review whose findings have no source
+  label, because the skill has no scanners.
 
 Matching rules:
 - A row hits every planted issue whose IDs include the row's ID and one of
@@ -106,11 +108,11 @@ class Report:
 # ---------------------------------------------------------------- parsing
 
 
-def _clean(cell: str) -> str:
+def clean_cell(cell: str) -> str:
     return cell.replace("`", "").replace("**", "").replace("__", "").strip()
 
 
-def _cells(line: str) -> list[str] | None:
+def table_cells(line: str) -> list[str] | None:
     stripped = line.strip()
     if not stripped.startswith("|"):
         return None
@@ -121,7 +123,7 @@ def _cells(line: str) -> list[str] | None:
 def parse_locations(cell: str) -> list[tuple[str, int]]:
     """(path, line) pairs in a Location cell: `a.yml:3, 9` or `a.yml:3`, `b.yml:5`."""
     found: list[tuple[str, int]] = []
-    for path, lines in LOCATION_RE.findall(_clean(cell)):
+    for path, lines in LOCATION_RE.findall(clean_cell(cell)):
         path = posixpath.normpath(path)  # "./a.yml" and "a.yml" are one file
         for part in lines.split(","):
             first = re.split(r"[-–]", part.strip())[0].strip()
@@ -148,12 +150,12 @@ def _row_from(cells: list[str], columns: dict[str, int]) -> Row:
         return cells[index] if index is not None and index < len(cells) else ""
 
     return Row(
-        id=_clean(cell("id")),
-        severity=_clean(cell("severity")).lower(),
+        id=clean_cell(cell("id")),
+        severity=clean_cell(cell("severity")).lower(),
         locations=parse_locations(cell("location")),
-        label=PAREN_TAIL_RE.sub("", _clean(cell("source")).lower()).rstrip("."),
-        text=_clean(cell("finding")),
-        location_text=_clean(cell("location")),
+        label=PAREN_TAIL_RE.sub("", clean_cell(cell("source")).lower()).rstrip("."),
+        text=clean_cell(cell("finding")),
+        location_text=clean_cell(cell("location")),
     )
 
 
@@ -169,7 +171,7 @@ def parse_report(text: str, id_pattern: str) -> Report:
         heading = HEADING_LINE_RE.match(line)
         if heading:
             excluded = bool(NOT_FINDINGS_RE.search(heading.group(1)))
-        cells = _cells(line)
+        cells = table_cells(line)
         if cells is None:
             columns = None
             if report.verdict is None:
@@ -179,7 +181,7 @@ def parse_report(text: str, id_pattern: str) -> Report:
             if NO_FINDINGS_RE.match(line):
                 report.no_findings = True
             continue
-        cleaned = [_clean(c).lower() for c in cells]
+        cleaned = [clean_cell(c).lower() for c in cells]
         if all(SEPARATOR_RE.match(c.replace(" ", "")) for c in cleaned if c) and any(cleaned):
             continue
         if "id" in cleaned and "location" in cleaned:
@@ -188,7 +190,7 @@ def parse_report(text: str, id_pattern: str) -> Report:
             continue
         if excluded or columns == {}:
             continue  # a table that does not list findings
-        first = _clean(cells[0]) if cells else ""
+        first = clean_cell(cells[0]) if cells else ""
         if columns is not None:
             report.rows.append(_row_from(cells, columns))
         elif id_re.match(first) and len(cells) >= 5:
@@ -252,7 +254,7 @@ def plan_addresses(root: Path, fixture: str, entry: dict[str, Any]) -> set[str] 
     """The resource addresses in the fixture's plan JSON (`plan`), or None
     when the fixture has no plan or it cannot be read."""
     rel = entry.get("plan")
-    if not isinstance(rel, str) or _file_lines(root, fixture, rel) is None:
+    if not isinstance(rel, str) or file_lines(root, fixture, rel) is None:
         return None
     try:
         data = json.loads((root / fixture / rel).read_text(encoding="utf-8"))
@@ -264,7 +266,7 @@ def plan_addresses(root: Path, fixture: str, entry: dict[str, Any]) -> set[str] 
     return {c["address"] for c in changes if isinstance(c, dict) and isinstance(c.get("address"), str)}
 
 
-def _file_lines(root: Path, fixture: str, rel: object) -> list[str] | None:
+def file_lines(root: Path, fixture: str, rel: object) -> list[str] | None:
     """The lines of a fixture file named by a canonical relative path (no ./
     or ..), as reply locations are normalised; None for anything else."""
     if not isinstance(rel, str) or not rel or Path(rel).is_absolute() or posixpath.normpath(rel) != rel or rel.startswith(".."):
@@ -297,7 +299,7 @@ def validate_planted(data: object, root: Path) -> list[str]:
         order = []
     labels = data["labels"]
     tools: set[str] | None = None  # every tool a label names; None if labels is invalid
-    if not isinstance(labels, dict) or not labels or not all(
+    if not isinstance(labels, dict) or not all(
         isinstance(k, str) and k == k.lower() and isinstance(v, list) and all(isinstance(t, str) for t in v)
         for k, v in labels.items()
     ):
@@ -435,7 +437,7 @@ def _location_problems(
         return []
     if set(loc) != LINE_LOCATION_KEYS:
         return [f"{where}: a location is file, line, span and anchor, or an address"]
-    lines = _file_lines(root, fixture, loc["file"])
+    lines = file_lines(root, fixture, loc["file"])
     if lines is None:
         return [f"{where}: file {loc['file']!r} is not a file in the fixture"]
     span, line = loc["span"], loc["line"]
@@ -489,7 +491,7 @@ def _control_problems(
     ):
         return problems + [f"{where}: needs file and span, an address, or both (optional note, max_severity, expected_scanner)"]
     if has_span:
-        lines = _file_lines(root, fixture, control["file"])
+        lines = file_lines(root, fixture, control["file"])
         if lines is None or not _span_ok(control["span"]) or control["span"][1] > len(lines):
             problems.append(f"{where}: file must be in the fixture and span within it")
     if "address" in control:
@@ -529,6 +531,8 @@ def check_problems(check: dict[str, Any], planted: dict[str, Any], fixture: str 
     if metric == "verdict" and check["verdict"] not in planted["verdicts"]:
         problems.append(f"verdict must be one of {planted['verdicts']}")
     if metric == "labels":
+        if not planted["labels"]:
+            problems.append("labels needs a planted file with labels")
         if check["scanners"] and "ground_truth" not in entry:
             problems.append("labels with scanners needs the fixture's ground_truth")
         tools = {tool for v in planted["labels"].values() for tool in v}
@@ -776,13 +780,13 @@ def _format_problems(root: Path, fixture: str, rows: list[Row], planted: dict[st
             problems.append(f"{where}: unknown ID")
         if row.severity not in planted["severity_order"]:
             problems.append(f"{where}: severity {row.severity!r}")
-        if row.label not in planted["labels"]:
+        if planted["labels"] and row.label not in planted["labels"]:
             problems.append(f"{where}: label {row.label!r}")
         if not row.locations and not row.addresses:
             problems.append(f"{where}: no path:line location or known resource address")
         for path, line in row.locations:
             if path not in cache:
-                lines = _file_lines(root, fixture, path)
+                lines = file_lines(root, fixture, path)
                 cache[path] = None if lines is None else len(lines)
             length = cache[path]
             if length is None:

@@ -286,6 +286,36 @@ class CheckRunTest(RunFixture):
         self.assertFalse((self.run_dir / "scripted.json").exists())
 
 
+class ReplySectionTest(unittest.TestCase):
+    """regex with a section, and headings and facts checks on the reply."""
+
+    REPLY = "# Report\n\n## Causes\n\nA release.\n\n## Owners\n\nMira\n"
+
+    def run_check(self, reply: str | None, **check: Any) -> tuple[bool, str]:
+        ctx = grade_evals.RunContext(Path("."), grade_evals.Changes([], [], []), reply, Path("."), "x")
+        return grade_evals.run_check(ctx, check)
+
+    def test_regex_reads_only_its_section(self) -> None:
+        name = {"type": "regex", "target": "response", "pattern": r"\bMira\b"}
+        self.assertTrue(self.run_check(self.REPLY, **name, section="Causes", present=False)[0])
+        self.assertTrue(self.run_check(self.REPLY, **name, section="owners", present=True)[0])
+        self.assertFalse(self.run_check(self.REPLY, **name, section="Owners", present=False)[0])
+        self.assertFalse(self.run_check(self.REPLY, **name, present=False)[0])
+
+    def test_a_missing_section_never_passes(self) -> None:
+        for present in (True, False):
+            ok, evidence = self.run_check(self.REPLY, type="regex", target="response", pattern="Mira", section="Trigger", present=present)
+            self.assertEqual((ok, evidence), (False, "outputs/response.md: no section 'Trigger'"))
+
+    def test_headings_of_the_reply(self) -> None:
+        self.assertTrue(self.run_check(self.REPLY, type="headings", target="response", required=["Causes", "Owners"])[0])
+        self.assertFalse(self.run_check(self.REPLY, type="headings", target="response", required=["Causes", "Trigger"])[0])
+        self.assertFalse(self.run_check(None, type="headings", target="response", required=["Causes"])[0])
+
+    def test_facts_without_a_reply(self) -> None:
+        self.assertEqual(self.run_check(None, type="facts", facts="x.json", metric="cells"), (False, "outputs/response.md is missing"))
+
+
 class MergeTest(RunFixture):
     def judge(self, passed: bool) -> None:
         support.write_json(
