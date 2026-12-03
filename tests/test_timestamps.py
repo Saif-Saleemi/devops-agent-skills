@@ -122,9 +122,10 @@ class ZoneTextTest(unittest.TestCase):
         places = (
             "Pacific", "Eastern", "Central", "Mountain", "US Pacific", "U.S. Eastern", "the East Coast", "London", "london", "New York", "Kolkata", "Tokyo",
             "in Denver", "UK", "Mumbai", "San Francisco", "US East", "U.S. West", "Germany", "London-time", "London/Dublin",
+            "NYC", "Philadelphia", "Hamburg", "New Delhi", "Melbourne", "Amsterdam", "Sao Paulo", "S\u00e3o Paulo", "France",
         )  # fmt: skip
         if ts.zone_names():
-            places += ("Sao Paulo", "S\u00e3o Paulo", "Port-au-Prince", "Ho Chi Minh")
+            places += ("Port-au-Prince", "Ho Chi Minh", "Lagos", "Reykjavik", "Brisbane", "Honolulu", "Mauritius", "Asunci\u00f3n", "Helsinki")
         for place in places:
             for line in (f"6:14 AM {place}", f"6:14 AM {place} rollback started", f"6:14am {place}: rollback", f"06:14, {place}, rollback", f"06:14 ({place}) rollback"):
                 with self.subTest(line=line):
@@ -133,7 +134,10 @@ class ZoneTextTest(unittest.TestCase):
                     self.assertTrue(stamp.zone_doubt)
 
     def test_other_ways_to_set_a_place_beside_the_time(self) -> None:
-        for line in ("09:12 hrs London rollback", "6:14 AM London- rollback", "09:12 London.", "09:12 hrs Mumbai"):
+        for line in (
+            "09:12 hrs London rollback", "09:12hrs London", "09:12 hr London", "09:12 hours London", "09:12h London", "6:14 AM London- rollback", "09:12 London.",
+            "**6:14 AM** Pacific rollback", "`09:12` London pods down", "09:12ish London", "6:14 AM-ish Pacific x", "6:14 AM     Pacific    rollback",
+        ):  # fmt: skip
             with self.subTest(line=line):
                 self.assertTrue(ts.choose_stamp(line, None).zone_doubt)
 
@@ -143,6 +147,8 @@ class ZoneTextTest(unittest.TestCase):
                 self.assertTrue(ts.choose_stamp(line, wanted).beside_zoned)
 
     def test_every_city_of_the_zone_data(self) -> None:
+        if not ts.zone_names():
+            self.skipTest("no time zone data")
         cities = {name.rsplit("/", 1)[1].replace("_", " ") for name in ts.zone_names() if name.startswith(ts.CITY_AREAS)}
         for city in sorted(city for city in cities if city.lower() not in ts.NOT_CITIES):
             for line in (f"09:12 {city}", f"09:12 {city} rollback started"):
@@ -160,7 +166,8 @@ class ZoneTextTest(unittest.TestCase):
     def test_words_that_are_no_place_beside_the_time(self) -> None:
         for line in (
             "14:02 canary failed", "14:02 Center pods down", "14:02 london-web-1 down", "14:02 london.example.com down", "14:02 London's pods", "14:02 Londoners",
-            "14:02 london/api down", "14:02 london-db down", "14:02 london@example.com", "14:02 london:8080 down", "14:02 US customers see errors", "14:02 new pods", "14:02 rollback in London", "14:02 the rollback started",
+            "14:02 london/api down", "14:02 london-db down", "14:02 london@example.com", "14:02 london:8080 down", "14:02 london=down", "14:02 London\u2019s pods",
+            "14:02 wake the on-call", "14:02 midway through", "14:02:01 denver app[12]: error", "14:02:01 denver kernel: x", "14:02 US customers see errors", "14:02 new pods", "14:02 rollback in London", "14:02 the rollback started",
         ):  # fmt: skip
             with self.subTest(line=line):
                 stamp = ts.choose_stamp(line, None)

@@ -51,18 +51,16 @@ REGIONS = frozenset(
     |france|spain|italy|netherlands|poland|sweden|israel|india|pakistan|japan|korea|china""".replace("\n    ", "").split("|")
 )
 COMMON_CITIES = frozenset(
-    """new york|los angeles|chicago|denver|san francisco|san jose|san diego|seattle|portland|boston|washington|philadelphia
-    |atlanta|miami|dallas|houston|austin|ottawa|rio de janeiro|london|manchester|edinburgh|dublin|berlin|frankfurt|munich|hamburg
-    |paris|milan|geneva|barcelona|kiev|ankara|tel aviv|abu dhabi|cape town|lahore|islamabad|kolkata|calcutta|mumbai|delhi|new delhi
-    |bangalore|bengaluru|hyderabad|chennai|pune|saigon|beijing|shanghai|shenzhen|osaka|tokyo|singapore|sydney""".replace("\n    ", "").split("|")
+    """new york|nyc|los angeles|chicago|denver|san francisco|san jose|san diego|seattle|portland|boston|washington|philadelphia
+    |atlanta|miami|dallas|houston|austin|toronto|ottawa|sao paulo|rio de janeiro|london|manchester|edinburgh|dublin|berlin
+    |frankfurt|munich|hamburg|paris|amsterdam|madrid|barcelona|milan|geneva|zurich|warsaw|stockholm|kiev|ankara|tel aviv|dubai
+    |abu dhabi|cape town|lahore|islamabad|kolkata|calcutta|mumbai|delhi|new delhi|bangalore|bengaluru|hyderabad|chennai|pune|saigon
+    |hong kong|beijing|shanghai|shenzhen|osaka|tokyo|singapore|sydney|melbourne""".replace("\n    ", "").split("|")
 )
 CITY_AREAS = ("Africa/", "America/", "Asia/", "Atlantic/", "Australia/", "Europe/", "Indian/", "Pacific/")
-# The last part of a zone name that is an ordinary word and no city
+# Last parts of zone names that are more often an ordinary word than a place
 # ("14:02 canary failed"), or a compass point or code of an older name.
-NOT_CITIES = frozenset(
-    """act canary center christmas easter east general lhi midway north nsw oral resolute reunion south virgin wake
-    west""".split()
-)
+NOT_CITIES = frozenset("act canary center christmas easter lhi midway north nsw oral resolute reunion south virgin wake west".split())
 
 # Spaces and hyphens that look like the plain ones: "2:09\u202fPM", "UTC\u20118".
 _PLAIN = {ord(c): " " for c in "\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000\t"}
@@ -105,6 +103,8 @@ LABEL_RE = re.compile(_LEAD + r"([A-Za-z]{2,5})(?![A-Za-z0-9/_-])(?P<next>\.? ?\
 LABEL_PAIR_RE = re.compile(_LEAD + r"([A-Z]{2,5})/[A-Z]{2,5}\b")
 REGION_RE = re.compile(_LEAD + r"(?:pacific|eastern|central|mountain)\b(?:(?: standard| daylight)? time\b|(?! (?!standard|daylight)\w))", re.I)
 SHORT_LABEL_RE = re.compile(_LEAD + r"(et|ct|mt|pt)\b", re.I)
+# The host name in a syslog line: "09:12:01 denver app[12]: ".
+SYSLOG_HOST_RE = re.compile(r" +[\w.-]+ +(?:[\w./-]+\[\d+\]|kernel):")
 PLACE_DOUBT = "the region or city beside the time may be its time zone"
 BEFORE_RE = re.compile(rf"(?<![\w/])(?:([A-Za-z]{{2,5}})|((?:(?:utc|gmt) ?)?{_SIGN}\d{{1,2}}(?::?\d{{2}})?))[\])]?[ :,]{{0,3}}$", re.I)
 # An offset in prose: UTC-8, or +05:30 and -0800 on their own. Not the -03 of
@@ -219,13 +219,16 @@ def zone_names() -> frozenset[str]:
 
 @lru_cache(maxsize=1)
 def _place_re() -> re.Pattern[str]:
-    """A region or a city, but not the start of a host name (london-web-1), of
-    a path, or of "London's"."""
+    """A region or a city right after a time, also after "hrs", "-ish" or a
+    Markdown mark. Not the start of a host name (london-web-1), of a path, or
+    of "London's"; but "London-time" and "London/Dublin" count. REGION_RE has
+    taken Pacific, Eastern, Central and Mountain before a hyphen already."""
     names = {name.rsplit("/", 1)[1].replace("_", " ").lower() for name in zone_names() if name.startswith(CITY_AREAS)}
     places = sorted({*REGIONS, *COMMON_CITIES, *names} - NOT_CITIES, key=len, reverse=True)
     words = "|".join(re.escape(place) for place in places)
     end = r"(?![\w@=]|:\d|-(?!time\b)\w|/(?-i:[a-z0-9_])|\.\w|['\u2019]s\b)"
-    return re.compile(rf"(?: ?h(?:ou)?rs?\b)?{_LEAD}(?:in +)?(?:the +)?(?:u\.?s\.? +(?:east|west)|(?:u\.?s\.? +)?(?:{words})){end}", re.I)
+    lead = r"[*_`]{0,3}(?: ?-?ish\b| or so\b)?(?: ?h(?:(?:ou)?rs?)?\b)? *(?:, ?)?[(\[]?"
+    return re.compile(rf"{lead}(?:in +)?(?:the +)?(?:u\.?s\.? +(?:east|west)|(?:u\.?s\.? +)?(?:{words})){end}", re.I)
 
 
 def _place_after(line: str, end: int) -> bool:
@@ -425,7 +428,7 @@ def scan(line: str) -> tuple[list[Stamp], list[str]]:
         zone = _zone_after(line, end, hour * 60 + minute, bool(before.separator), exact, half is not None)
         if not zone.found:
             zone = _zone_before(line, before.start, position, end)
-        if not zone.found and _place_after(line, end):
+        if not zone.found and _place_after(line, end) and not (second and not half and SYSLOG_HOST_RE.match(line, end)):
             zone = _Zone(end, doubt=PLACE_DOUBT)
         position = end = zone.end
         for opening, closing in ("()", "[]"):

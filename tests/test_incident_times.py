@@ -351,6 +351,97 @@ class OrderAcrossZonesTest(TimesTestCase):
                     self.assertNotIn("2026-11-03 00:10", [row["time_utc"] for row in result["timeline"]])
 
 
+class AfterAnUnclearZoneTest(TimesTestCase):
+    """The clock before midnight may stand in another or an unclear zone."""
+
+    def rows(self, *lines: str, zone: bool = True, events: dict[int, dict[str, Any]] | None = None, **data: Any) -> dict[str, Any]:
+        """Lines 2 and later of n.txt, with the file's date and UTC."""
+        self.put("n.txt", "3 nov 2026, all times utc", *lines)
+        files = {"n.txt": {"date": "2026-11-03", "date_source": "n.txt:1", **({"zone": "UTC", "zone_source": "n.txt:1"} if zone else {})}}
+        return self.run_it(files=files, events=[{"id": f"l{n}", "source": f"n.txt:{n}", **(events or {}).get(n, {})} for n in range(2, len(lines) + 2)], **data)
+
+    def utc(self, result: dict[str, Any]) -> dict[str, str]:
+        return {row["source"]: row["time_utc"] for row in result["timeline"]}
+
+    def test_every_time_after_midnight_is_a_problem(self) -> None:
+        for above in ([], ["00:05 deploy"], ["04:00 deploy"]):
+            for paged in ("23:50 London on-call paged", "23:50 PST paged", "23:50 Pacific: paged"):
+                with self.subTest(above=above, paged=paged):
+                    result = self.rows(*above, paged, "00:10 rollback done", "00:40 resolved")
+                    self.assertEqual(len(result["problems"]), 2)
+                    self.assertIn("in another or an unclear zone", result["problems"][0])
+                    self.assertFalse({"2026-11-03 00:10", "2026-11-03 00:40"} & set(self.utc(result).values()))
+
+    def test_less_far_back_is_noted(self) -> None:
+        for paged in ("18:00 London paged", "23:50 JST paged"):
+            later = "08:00 rollback" if "London" in paged else "14:55 rollback"
+            with self.subTest(paged=paged):
+                result = self.rows(paged, later)
+                self.assertEqual(result["problems"], [])
+                note = next(row for row in result["timeline"] if row["source"] == "n.txt:3")["confirm"]
+                self.assertIn("it may be the next day", note[0])
+        self.assertNotIn("confirm", self.rows("12:00 London paged", "08:00 rollback")["timeline"][0])
+
+    def test_without_a_file_zone_it_is_noted(self) -> None:
+        result = self.rows("23:50 London paged", "00:10 rollback", "00:40 over", zone=False, marks={"detected": "l3", "mitigated": "l4"})
+        self.assertEqual(result["problems"], [])
+        self.assertIn("it may be the next day", " ".join(result["durations"]["time_to_mitigate"]["confirm"]))
+
+    def test_day_after_needs_a_clear_zone(self) -> None:
+        for key in ("day_after", "same_day_as"):
+            result = self.rows("23:50 London paged" if key == "day_after" else "00:05 London paged", "00:10 rollback", events={3: {key: "n.txt:2"}})
+            self.assertIn("give that event its own zone", result["problems"][0])
+        own = {"zone": "UTC", "zone_source": "n.txt:1"}
+        result = self.rows("23:50 London paged", "00:10 rollback", events={2: own, 3: {"day_after": "n.txt:2"}})
+        self.assertEqual((result["problems"], self.utc(result)), ([], {"n.txt:2": "2026-11-03 23:50", "n.txt:3": "2026-11-04 00:10"}))
+
+    def test_a_date_from_the_user_settles_the_day(self) -> None:
+        given = {"date": "2026-11-03", "date_source": "user: the deploy was on 3 nov 2026"}
+        for lines in (("23:50 alert", "14:00 deploy went out"), ("23:50 alert", "15:55 PST paged", "14:00 deploy went out"), ("23:50 London alert", "00:10 deploy")):
+            with self.subTest(lines=lines):
+                number = len(lines) + 1
+                result = self.rows(*lines, events={number: given})
+                self.assertEqual(result["problems"], [])
+                self.assertEqual(self.utc(result)[f"n.txt:{number}"], f"2026-11-03 {lines[-1][:5]}")
+        header = {"date": "2026-11-03", "date_source": "n.txt:1"}
+        self.assertTrue(self.rows("23:50 alert", "00:10 rollback", events={3: header})["problems"])
+
+    def test_lines_that_do_not_lower_the_last_clock(self) -> None:
+        for between in ("2026-11-03 00:05 nightly job had run", "2026-11-03T00:05:00Z nightly job", '{"ts": 1793664300, "m": "nightly job"}'):
+            with self.subTest(between=between):
+                self.assertIn("00:10 comes after 23:50", self.rows("23:50 alert", between, "00:10 rollback")["problems"][0])
+
+    def test_what_is_compared_with_what(self) -> None:
+        self.assertIn("comes after", self.rows('{"ts": 1793749800, "m": "alert"}', "00:10 rollback")["problems"][0])
+        self.put("n.txt", "3 nov 2026, all times utc", "PST is UTC-8", "16:10 PST alert", "00:30 rollback")
+        files = {"n.txt": {"date": "2026-11-03", "date_source": "n.txt:1", "zone": "UTC", "zone_source": "n.txt:1", "offsets": {"PST": {"offset": "-08:00", "source": "n.txt:2"}}}}
+        self.assertIn("00:30 comes after 16:10 PST", self.run_it(files=files, events=[{"id": "a", "source": "n.txt:3"}, {"id": "b", "source": "n.txt:4"}])["problems"][0])
+        self.put("a.txt", "3 nov 2026, utc", "23:50 closed")
+        self.put("b.txt", "3 nov 2026, utc", "09:12 alert")
+        files = {name: {"date": "2026-11-03", "date_source": f"{name}:1", "zone": "UTC", "zone_source": f"{name}:1"} for name in ("a.txt", "b.txt")}
+        self.assertEqual(self.run_it(files=files, events=[{"id": "a", "source": "a.txt:2"}, {"id": "b", "source": "b.txt:2"}])["problems"], [])
+        self.put("n.txt", "3 nov, all times utc", "23:50 alert", "2026-11-03 23:55 paged", "00:10 rollback")
+        files = {"n.txt": {"date": "11-03", "date_source": "n.txt:1", "zone": "UTC", "zone_source": "n.txt:1"}}
+        self.assertIn("00:10 comes after 23:50", self.run_it(files=files, events=[{"id": f"l{n}", "source": f"n.txt:{n}"} for n in (2, 3, 4)])["problems"][0])
+
+    def test_a_file_without_a_zone_keeps_its_durations(self) -> None:
+        marks = {"detected": "l2", "mitigated": "l3"}
+        log = self.rows("Nov  3 09:12:01 denver app[12]: error", "Nov  3 10:40:01 denver kernel: ok", zone=False, marks=marks)
+        self.assertEqual(log["durations"]["time_to_mitigate"]["text"], "1 h 28 min")
+        chat = ("09:12 Austin: pages firing", "09:40 Maria: rolled back")
+        self.assertEqual(self.rows(*chat, zone=False, marks=marks)["durations"]["time_to_mitigate"]["text"], it.UNKNOWN)
+        local = {"zone": "local", "zone_source": "user: yes, all of them are local time"}
+        result = self.rows(*chat, zone=False, events={2: local, 3: local}, marks=marks)
+        self.assertEqual(result["durations"]["time_to_mitigate"]["text"], "28 min")
+        self.assertEqual(set(self.utc(result).values()), {it.UNKNOWN})
+
+    def test_the_user_can_name_the_zone_of_a_place(self) -> None:
+        if "Europe/London" not in ts.zone_names():
+            self.skipTest("no time zone data")
+        result = self.rows("09:12 London pods down", events={2: {"zone": "Europe/London", "zone_source": "user: yes, Europe/London"}})
+        self.assertEqual(self.utc(result), {"n.txt:2": "2026-11-03 09:12"})
+
+
 class FailClosedTest(TimesTestCase):
     """A line that shows something like a zone, a date or a half day of its
     own never gets the file's default."""

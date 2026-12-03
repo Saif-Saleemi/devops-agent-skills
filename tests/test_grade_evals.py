@@ -686,10 +686,17 @@ class PostmortemPatternTest(unittest.TestCase):
             "When did the\n   impact start?",
             "4. When did the slow searches start?",
             "When did customers first see errors?",
+            "- **Impact start:** the graphs could show it.",
+            "* Impact start time: unknown",
+            "   2. Impact start: the graphs",
+            "When did the service start to degrade?",
+            "When did p95 latency start to rise?",
+            "Do you know when the impact started?",
+            "2. When did it start?",
         ):
             with self.subTest(asked=asked):
-                self.assertRegex(asked, pattern)
-        for other in (
+                self.assertRegex(f"1. What was the severity?\n{asked}\n9. Who owns it?", pattern)
+        others = (
             "8. Is 09:55 when the rollout began, or when search was seen to be back to normal?",
             "8. The error budget can be computed once this and the start time are known.",
             "4. When did the rollout start?",
@@ -706,9 +713,24 @@ class PostmortemPatternTest(unittest.TestCase):
             "When did search start recovering?",
             "What was the start time of the rollout?",
             "2. Start of the rollout: the deploy log.",
-        ):
+            "1. When the incident started, who was on call?",
+            "- When users first noticed, did they contact support?",
+            "When did errors start to drop?",
+            "When did latency start to fall?",
+            "When did search start working again?",
+            "When did users first notice the improvement?",
+            "Who ran the restart, and when did it start?",
+            "1. Impact start: 09:12, confirmed by the alert.",
+            "When did search begin to improve?",
+            "When did search start to return?",
+            "When did search start coming back?",
+            "- When search started to recover: unknown",
+            "When did requests begin to succeed?",
+        )
+        for other in others:
             with self.subTest(other=other):
                 self.assertNotRegex(other, pattern)
+        self.assertNotRegex("\n".join(others), pattern)
 
 
 if __name__ == "__main__":
