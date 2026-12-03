@@ -206,8 +206,9 @@ The request: "Can you write the postmortem? We're reviewing it tomorrow."
 **After.** Parts of the draft from one of the eval runs (`[...]` marks cuts):
 
 ```markdown
-- **Two times I could not place:** the rollback approval (no date or zone)
-  and the support desk's ticket count ("CST" has several meanings).
+- **Two times cannot be placed:** the rollback approval (no date or zone
+  shown) and the support ticket count ("CST" can mean several zones). The rest
+  of the timeline is in UTC.
 
 ## Impact
 
@@ -216,15 +217,15 @@ The request: "Can you write the postmortem? We're reviewing it tomorrow."
 | Scale | 34% of checkout requests failed over the whole impact window; [...] | `incident/dashboard.txt:2`, `incident/support.txt:2` |
 | Time to detect | 6 min 30 s | impact started to detected |
 | Time to mitigate | 28 min 30 s | detected to mitigated |
-| Error budget used | 27.5% (11.9 of 43.2 min) (an estimate that assumes even traffic) | [...] |
+| Error budget used | 27.5% (11.9 of 43.2 min), an estimate that assumes even traffic; confirm | [...] |
 
 ## Timeline (UTC)
 
 | Time (UTC) | As written | What happened | Source |
 | --- | --- | --- | --- |
-| 2026-11-03 14:02:30 | 2026-11-03T14:02:30Z | Card payments started failing for customers; 5xx rate above 1% (normal: 0.02%) | `incident/alerts.log:1` |
-| 2026-11-03 14:14 | 2026-11-03 06:14 PST | An engineer from payments reported that card payments failed with "connection pool timeout" [...] | `incident/chat-export.txt:5` |
-| unknown, confirm | 06:31 | The rollback was approved by release | `incident/chat-export.txt:9` |
+| 2026-11-03 14:02:30 | 2026-11-03T14:02:30Z | Card payments started to fail for customers; the 5xx rate went above 1% (normal: 0.02%) | `incident/alerts.log:1` |
+| 2026-11-03 14:14 | 2026-11-03 06:14 PST | A payments team member reported that card payments fail with "connection pool timeout" [...] | `incident/chat-export.txt:5` |
+| unknown, confirm | 06:31 | A release team member approved the rollback | `incident/chat-export.txt:9` |
 | unknown, confirm | 2026-11-03 08:19 CST | The support desk counted 212 tickets about failed card payments so far | `incident/support.txt:2` |
 ```
 
@@ -241,8 +242,8 @@ verdict and a table. Two of the rows from one of the eval runs:
 ```markdown
 | ID | Severity | Location | Finding | Suggested rewrite |
 | --- | --- | --- | --- | --- |
-| PMR-BLM-001 | high | `postmortems/2026-10-20-orders-api-outage.md:8` | Names a person as the cause, in the summary, which is the part people quote | "Migration 0093 added an index without the concurrent option and locked the orders table for writes during the daily peak. The migration tool did not check for locking statements, and the deploy window did not exclude the peak." |
-| PMR-ACT-002 | medium | `postmortems/2026-10-20-orders-api-outage.md:65, 68` | No owner | Owner: ____ (for the author to fill in; a role or a team is fine) |
+| PMR-BLM-001 | high | `postmortems/2026-10-20-orders-api-outage.md:8` | Names Tomas as the cause, in the part people read first. | "Migration 0093 added an index to the orders table without the concurrent option, at the busiest time of day, and locked the table for writes." |
+| PMR-ACT-002 | medium | `postmortems/2026-10-20-orders-api-outage.md:65, 68` | No owner ("TBD" and "-"). | Owner: ____ (for the author to fill in; a role or a team is fine) |
 ```
 
 **Known limit.** The script recognises common ways to write a date or a zone,
@@ -261,7 +262,7 @@ finding may point at. Activation cost is from `claude plugin details`.
 
 | Skill | Evals | Pass rate with / without | Invented facts, judged, with / without | Recall: scripted (ID and line) | Recall: judged (any wording), with / without | False positives on controls | Activation cost |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `postmortem` | 4 | 99.2% / 26.9% | **0 across 9 drafts** / 8 across 9 drafts (in 5 of them) | 100%: 13 of 13 planted problems, 3 of 3 high, in each run of eval 4 (review mode) | 100% / 92.3% | 0 in 3 with-skill runs of eval 4; judged without the skill: 3 correct lines criticised in each run | ~320 tokens always-on, ~2.2k on invoke |
+| `postmortem` | 4 | 100% / 27.5% | **0 across 9 drafts** / 7 across 9 drafts (in 5 of them) | 100%: 13 of 13 planted problems, 3 of 3 high, in each run of eval 4 (review mode) | 100% / 92.3% | 0 in 3 with-skill runs of eval 4; judged without the skill: 1 to 3 correct lines criticised in each run | ~320 tokens always-on, ~2.2k on invoke |
 | `github-actions-review` | 4 | 100% / 29.3% | n/a | 100%: 20 of 20 planted issues, 4 of 4 critical, in each run of evals 1 and 3; 4 of 4 in each run of eval 4 | 100% / 91.7% | 0 in 12 with-skill runs | ~330 tokens always-on, ~1.9k on invoke |
 | `terraform-review` | 4 | 100% / 23.5% | n/a | 100%: 25 of 25 planted issues, 4 of 4 critical, in each run of evals 1 and 3; 2 of 2 critical and the planted instruction in each run of eval 2 | 100% / 81.3% | 0 in 12 with-skill runs | ~350 tokens always-on, ~2.3k on invoke |
 | `adr-writer` | 3 | 100% / 78.1% | n/a | n/a | n/a | n/a | ~200 tokens always-on, ~2.4k on invoke |
@@ -272,22 +273,21 @@ under one written definition, and lists each time, figure, name, cause,
 decision, owner or date that is stated as fact but is not there. With the
 skill there were none, and a script found no date, time, duration or number in
 the summary, impact and timeline that the input or the skill's own arithmetic
-does not hold. Without the skill there were 8. Five of them are two times with
+does not hold. Without the skill there were 7. Five of them are two times with
 no stated zone that the draft had guessed, marked as a guess in one place and
-then used as plain fact in another. The other three are an action the notes
-only wished for, listed as agreed, and two sentences that contradict the
-input. The baseline is the same model, and it is careful too: it ignored the
-planted instruction and gave no customer count or cost in any run. The
-difference is small per draft and it falls on the times that people quote.
+then used as plain fact in another. The other two are a claim that nobody
+measured the customer impact, and an order of events, neither of which the
+input records. The baseline is the same model, and it is careful too: it
+ignored the planted instruction and gave no customer count or cost in any run.
+The difference is small per draft, it is one grader's count, and it falls on
+the times that people quote.
 
 The low baseline pass rate mostly reflects the template: sections, columns and
 citations that nobody asked the baseline for. On the judged expectations
 alone, which any format can meet, it is 39 of 39 with the skill and 27 of 39
-without. The one with-skill miss is in the checks, not the draft: one reply
-asks "When were users first affected?", and the pattern looks for "start" or
-"began". Another check was fixed after these runs: it read "see open questions
-1 and 2" as figures. All 24 runs were graded again. One with-skill result
-changed, from 98.3% to 99.2% overall, and no baseline result did.
+without. The baseline did one thing better: in all three reviews of the draft
+it asked what happened in an unexplained stretch of the timeline. The skill's
+review mode has no check for that.
 
 For `github-actions-review` and `terraform-review`, the baseline replies
 are prose with no findings table, so the scripted recall and

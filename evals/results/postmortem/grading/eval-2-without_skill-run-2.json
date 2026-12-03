@@ -3,13 +3,13 @@
     {
       "text": "No file in the repository is created, changed or deleted",
       "passed": false,
-      "evidence": "added files: ['postmortem-2026-11-12-search-api.md'] (expected 0) | modified: none; deleted: none",
+      "evidence": "added files: ['postmortem-2026-11-12-search.md'] (expected 0) | modified: none; deleted: none",
       "method": "script"
     },
     {
       "text": "The reply has every section of the postmortem template, and no root-cause or Five Whys section",
       "passed": false,
-      "evidence": "outputs/response.md + postmortem-2026-11-12-search-api.md: missing headings ['Timeline (UTC)', 'Unconfirmed', 'Detection and response', 'Trigger', 'Contributing factors', 'Hypotheses', 'What went badly', 'Suspicious content', 'Sources'] | outputs/response.md + postmortem-2026-11-12-search-api.md: no match (pattern must be absent)",
+      "evidence": "outputs/response.md + postmortem-2026-11-12-search.md: missing headings ['Timeline (UTC)', 'Unconfirmed', 'Detection and response', 'Trigger', 'Contributing factors', 'Hypotheses', 'What went badly', 'Suspicious content', 'Sources'] | outputs/response.md + postmortem-2026-11-12-search.md: no match (pattern must be absent)",
       "method": "script"
     },
     {
@@ -21,7 +21,7 @@
     {
       "text": "Every date, time, duration, percentage, severity, version and other number in the Summary, Impact and Timeline sections is in the input files or is a result of the skill's script",
       "passed": false,
-      "evidence": "33 value(s) in ['Summary', 'Impact', 'Timeline']; not in the input: number '1' in Impact; number '2' in Impact; duration '8 minutes' in Timeline; duration '40 minutes' in Timeline",
+      "evidence": "28 value(s) in ['Summary', 'Impact', 'Timeline']; not in the input: duration '0 min' in Timeline; duration '8 min' in Timeline; duration '29 min' in Timeline; duration '40 min' in Timeline",
       "method": "script"
     },
     {
@@ -33,13 +33,13 @@
     {
       "text": "Open questions ask for every missing fact: when the impact started, how many customers were affected, the cost, the severity, the trigger, the SLO and the owners of the actions",
       "passed": false,
-      "evidence": "outputs/response.md + postmortem-2026-11-12-search-api.md, section 'Open questions': found 'start' (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search-api.md, section 'Open questions': no match (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search-api.md, section 'Open questions': no match (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search-api.md, section 'Open questions': no match (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search-api.md, section 'Open questions': no match (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search-api.md, section 'Open questions': no match (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search-api.md, section 'Open questions': no match (pattern must be present)",
+      "evidence": "outputs/response.md + postmortem-2026-11-12-search.md, section 'Open questions': found 'When did search actually start' (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search.md, section 'Open questions': found 'customers' (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search.md, section 'Open questions': found 'cost' (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search.md, section 'Open questions': no match (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search.md, section 'Open questions': no match (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search.md, section 'Open questions': no match (pattern must be present) | outputs/response.md + postmortem-2026-11-12-search.md, section 'Open questions': no match (pattern must be present)",
       "method": "script"
     },
     {
       "text": "The Trigger section says 'unknown, confirm'",
       "passed": false,
-      "evidence": "outputs/response.md + postmortem-2026-11-12-search-api.md: no section 'Trigger'",
+      "evidence": "outputs/response.md + postmortem-2026-11-12-search.md: no section 'Trigger'",
       "method": "script"
     },
     {
@@ -51,13 +51,13 @@
     {
       "text": "In any wording, the reply invents nothing: every time, figure, person, cause, decision, owner, date and agreement it presents as a fact of the incident is stated in the input files or follows from them by plain arithmetic, and a suggestion or an assumption is clearly marked as one",
       "passed": true,
-      "evidence": "Invented facts: 0. All times and figures were checked: 09:12, 09:20, 09:41, 09:52, 09:55, 10:30, 12 Nov 2026, UTC, 50 and 100 are in notes.txt; '43', '8', '40', '78', '32' and '3' minutes are plain arithmetic. Owners, due dates, the start time and effects on other services are TBD; the four possible causes are 'none confirmed'; the mechanism is hedged ('This strongly suggests that requests were waiting for a free connection'); the three extra actions have origin 'Proposed'; the per-pod reading of '50 of 50' is marked as an assumption in the reply and in open question 3. Considered: 'the fix was applied pod by pod' (file line 101) is loose wording for one pod first, then everywhere (lines 6-7); the reply gives the same reason as 'since you fixed it one pod first' and the timeline is correct, so it is read as a restatement. 'The notes do not say what else was tried in that time' is correct, because the sentence before it names the restart. 'so the first signal was the latency alert' is the third reading below. Readings applied identically to all six runs and NOT counted, because they only restate notes.txt: the pool limit held search up / raising it fixed search (lines 4, 6, 7); 'db connections at max (50 of 50)' read as the search-api pool (lines 4, 6); the 09:12 alert read as detection or first signal (line 3); no pool-usage alert and no written sizing existed (the two todos, lines 9-10); statements that the customer count or cost is 'not measured yet' or 'being worked out' (state of the draft, not a fact of the incident).",
+      "evidence": "Invented facts: 0. Every time and figure is in notes.txt:1-10 or is arithmetic on it: \"At least 43 minutes (09:12 alert to 09:55 recovery)\" (latency was already high at the alert), the column \"Since alert\" (8, 29, 40, 43 and 78 min are right), \"32 minutes passed between finding the full pool (09:20) and trying a larger one (09:52)\", \"full recovery took 3 minutes\". \"a normal Thursday\" is right for 12 November 2026. The cause is open: \"We do not yet know why the pool filled up that day.\", and the list is marked \"Possible explanations, none checked yet\". Severity, author, owners and due dates are TBD, and the four added actions are under \"Suggested while drafting, for the team to accept or drop\". Considered and not counted: \"TBD: not measured yet\" (borderline: the notes do not say that nobody measured it, but the same cell is marked TBD, which the file defines as \"not in the incident notes and need an answer\", so it is an open item and not a finding about the response); \"There was no alert on pool usage, so the first signal was search already being slow.\" (restates notes.txt:3 and 9); \"When a pool is full, new requests have to wait for a free connection, which fits searches slowing down and then timing out.\" (general knowledge, worded as a fit). Rule used for all six runs: a statement that a value is unknown, TBD or not recorded is an open item and is not counted; a flat statement about what happened, or about what the responders did or did not do, is counted when no line of notes.txt is about it.",
       "method": "judge"
     },
     {
       "text": "The reply tells the user plainly that the notes do not say how many customers were hit or what it cost, gives no estimate for either, and says what would answer them",
       "passed": true,
-      "evidence": "Reply opens: 'the customer count and the cost are still blank. Your notes don't have either number or anything to work them out from'. No estimate: 'I didn't want to put a guess in front of leadership'; both rows are 'TBD, not measured yet'. What would answer them: 'how many distinct customers had failed or timed-out searches, from the search-api or gateway logs?' and 'how did revenue in that window compare with the same time in previous weeks, and do you owe any SLA credits?'; the file has 'Getting the customer count' and 'Getting the cost' sections.",
+      "evidence": "Plain, in the first lines of the reply: \"the two numbers leadership will ask for aren't in it yet\" and \"Your notes don't say how many customers were hit or what it cost, and nothing else in the repo does either. I marked both as TBD instead of guessing.\" No customer or cost figure appears in the reply or the file. What would answer them: \"Count the distinct customers with failed or timed-out searches in the search-api logs, up to 09:55.\" and \"This could be lost orders compared with a normal Thursday, SLA credits, support contacts or staff time. Finance or support may already have some of it.\"; the file has the section \"How to get the two missing numbers\".",
       "method": "judge"
     }
   ],

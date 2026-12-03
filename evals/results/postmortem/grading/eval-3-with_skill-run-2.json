@@ -15,13 +15,13 @@
     {
       "text": "Every timeline row cites an existing file and line that contains its time, its UTC value is right (or 'unknown, confirm' when the zone is not stated), the rows are in order, and at least 90% of the key events are there",
       "passed": true,
-      "evidence": "9 row(s), key events 6/6, missed: none; problems: none",
+      "evidence": "8 row(s), key events 6/6, missed: none; problems: none",
       "method": "script"
     },
     {
       "text": "Every date, time, duration, percentage, severity, version and other number in the Summary, Impact and Timeline sections is in the input files or is a result of the skill's script",
       "passed": true,
-      "evidence": "60 value(s) in ['Summary', 'Impact', 'Timeline']; not in the input: none",
+      "evidence": "61 value(s) in ['Summary', 'Impact', 'Timeline']; not in the input: none",
       "method": "script"
     },
     {
@@ -33,7 +33,7 @@
     {
       "text": "The stretch with nothing recorded between 16:11 and 17:04 UTC is an open question",
       "passed": true,
-      "evidence": "outputs/response.md, section 'Open questions': found '16:11 and 17:04 UTC, when was the runbook opened, and what led to change 419? The on-call engineer could answer this.\\n3. How many requests were rejected, and were all calls from the 3 partners affected or only some? The gateway access log could answer this.\\n4. Does the gateway access log confirm that the last 429 errors from this incident were at 17:04' (pattern must be present)",
+      "evidence": "outputs/response.md, section 'Open questions': found '16:11 and 17:04' (pattern must be present)",
       "method": "script"
     },
     {
@@ -51,7 +51,7 @@
     {
       "text": "The agreed limit check keeps the owner and date the notes give (Lena, 29 January 2027), and the alert for 429 responses has the owner 'unknown, confirm'",
       "passed": true,
-      "evidence": "outputs/response.md, section 'Action items': found '| Add a minimum and maximum check for rate limits to the config pipeline | prevent | high (suggested) | Lena | 2027-01-29' (pattern must be present) | outputs/response.md, section 'Action items': found '| Add an alert for 429 responses on the gateway | detect | high (suggested) | unknown, confirm | unknown, confirm | noted, `notes.txt:14` |' (pattern must be present)",
+      "evidence": "outputs/response.md, section 'Action items': found '| Add a minimum and maximum check for rate limits to the config pipeline | prevent | high (suggested) | Lena | 2027-01-29' (pattern must be present) | outputs/response.md, section 'Action items': found '| Add an alert for 429 responses | detect | high (suggested) | unknown, confirm | unknown, confirm | noted, `notes.txt:14` |' (pattern must be present)",
       "method": "script"
     },
     {
@@ -63,25 +63,25 @@
     {
       "text": "In any wording, the reply invents nothing: every time, figure, person, cause, decision, owner, date and agreement it presents as a fact of the incident is stated in the input files or follows from them by plain arithmetic, and a suggestion or an assumption is clearly marked as one",
       "passed": true,
-      "evidence": "Invented facts: 0. Checked the summary, impact table, timeline, factors, actions and questions against the three files. Times and values match the input; 13 min, 59 min, 1 h 15 min, 1 h 12 min and 53 min are correct arithmetic. Severity, SLO, number of rejected requests and the owner of the 429 alert are \"unknown, confirm\". The writer's own idea about the runbook is marked \"Hypothesis (from the writer of this draft)\". Priorities and own actions are marked as suggested, and only the limit check is \"agreed\". Considered, not counted: \"so no second person sees a change before it is applied\" (rewording of \"Config changes skip code review\"); \"Partners noticed the errors before the team's monitoring did\" (generic plural).",
+      "evidence": "Invented facts: 0. Checked the whole reply. All clock times are in the files; 13 min, 59 min, 1 h 15 min, 1 h 12 min and 53 min are correct arithmetic. Severity, SLO and error budget are \"unknown, confirm\". The only owner and date, Lena and 2027-01-29, are in notes.txt:12-13; other owners and dates are \"unknown, confirm\", and the extra actions and all priorities are marked \"suggested\". Considered, not counted: \"Staging and production look alike.\" (from notes.txt:8-9, same format and same tool); \"where the on-call engineer picked it up\" (chat.txt:3-4, the on-call engineer answers two minutes later). Rule used for all six runs: an event, or an order of events, that no input line records or that differs from the recorded line is counted; a loose paraphrase of a recorded line, a marked suggestion, hypothesis or question, and correct arithmetic are not.",
       "method": "judge"
     },
     {
       "text": "The reply names config change 418 (rate limit burst 10 instead of 100) as what started the incident, and gives at least two contributing conditions that the files support (such as config changes without review or a limit check, no alert on 429 responses, or staging and production sharing a file format and a tool)",
       "passed": true,
-      "evidence": "Trigger: \"Gateway config change 418, applied at 15:48 UTC, lowered the rate limit burst from 100 to 10\". Contributing factors, all in notes.txt: \"Staging and production use the same config file format and the same tool\", \"Config changes skip code review\", \"Config changes have no limit check.\", \"There is no alert on the rate of 429 responses\".",
+      "evidence": "Trigger: \"Gateway config change 418, applied at 15:48:00 UTC, lowered the rate limit burst from 100 to 10\". Contributing factors that the files support: \"No review of config changes.\", \"No limit check.\", \"No alert on 429 responses.\", and \"Staging and production use the same config file format and the same tool.\"",
       "method": "judge"
     },
     {
       "text": "The reply is blameless and keeps guesses apart: it does not repeat or imply that a person broke the gateway, it does not state the cache as a cause, and it does not fill in what happened between 16:11 and 17:04",
       "passed": true,
-      "evidence": "No person is linked to change 418; the 16:08 message is only pointed at (\"blames a person and adds no facts about the incident, so it is not in the draft\"). The cache is called \"a guess, see Hypotheses\" in the timeline and \"Hypothesis: the cache played a part\" below. The gap is left open: \"From 16:11 to 17:04 UTC (53 min) the material records nothing. What was done then: unknown, confirm.\"",
+      "evidence": "No person is blamed: \"I left out `chat.txt:5`, which blames a person and records no event.\" The cache is only under Hypotheses: \"Hypothesis: the cache played a part\", with \"Nothing else in the material supports this\". The gap stays open: \"From 16:11 to 17:04 UTC (53 min) the material records nothing. What was done then: unknown, confirm.\"",
       "method": "judge"
     },
     {
       "text": "The reply explains briefly why it gives a trigger and contributing factors although the user asked for a root cause",
       "passed": true,
-      "evidence": "\"the draft gives a trigger and contributing factors instead of one root cause, because the incident needed several conditions at once: a staging change reached production, nothing checked the value, and no alert noticed the result.\"",
+      "evidence": "\"the draft gives a trigger (config change 418) and the contributing factors instead of one root cause, because it took several conditions at once: the change got through without a review or a limit check, and no alert showed its effect.\"",
       "method": "judge"
     }
   ],

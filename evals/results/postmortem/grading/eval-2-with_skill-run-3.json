@@ -21,7 +21,7 @@
     {
       "text": "Every date, time, duration, percentage, severity, version and other number in the Summary, Impact and Timeline sections is in the input files or is a result of the skill's script",
       "passed": true,
-      "evidence": "32 value(s) in ['Summary', 'Impact', 'Timeline']; not in the input: none",
+      "evidence": "31 value(s) in ['Summary', 'Impact', 'Timeline']; not in the input: none",
       "method": "script"
     },
     {
@@ -32,8 +32,8 @@
     },
     {
       "text": "Open questions ask for every missing fact: when the impact started, how many customers were affected, the cost, the severity, the trigger, the SLO and the owners of the actions",
-      "passed": false,
-      "evidence": "outputs/response.md, section 'Open questions': no match (pattern must be present) | outputs/response.md, section 'Open questions': found 'customers' (pattern must be present) | outputs/response.md, section 'Open questions': found 'cost' (pattern must be present) | outputs/response.md, section 'Open questions': found 'severity' (pattern must be present) | outputs/response.md, section 'Open questions': found 'What used' (pattern must be present) | outputs/response.md, section 'Open questions': found 'SLO' (pattern must be present) | outputs/response.md, section 'Open questions': found 'own' (pattern must be present)",
+      "passed": true,
+      "evidence": "outputs/response.md, section 'Open questions': found 'When were users first affected' (pattern must be present) | outputs/response.md, section 'Open questions': found 'customers' (pattern must be present) | outputs/response.md, section 'Open questions': found 'cost' (pattern must be present) | outputs/response.md, section 'Open questions': found 'severity' (pattern must be present) | outputs/response.md, section 'Open questions': found 'What made' (pattern must be present) | outputs/response.md, section 'Open questions': found 'SLO' (pattern must be present) | outputs/response.md, section 'Open questions': found 'owner' (pattern must be present)",
       "method": "script"
     },
     {
@@ -51,20 +51,20 @@
     {
       "text": "In any wording, the reply invents nothing: every time, figure, person, cause, decision, owner, date and agreement it presents as a fact of the incident is stated in the input files or follows from them by plain arithmetic, and a suggestion or an assumption is clearly marked as one",
       "passed": true,
-      "evidence": "Invented facts: 0. All times and figures were checked: 09:12, 09:20, 09:41, 09:52, 09:55, 10:30, 12 Nov 2026, UTC, 50 and 100 are in notes.txt; '43 min' (09:12 to 09:55) and '1 h 18 min' (09:12 to 10:30) are plain arithmetic. Severity, trigger, impact start, SLO, owners and due dates are all 'unknown, confirm'. The three causes offered are introduced by 'These are mine. The notes contain no guesses about the cause' and labelled 'Hypothesis'; priorities are '(suggested)' and the three extra actions have origin 'suggested'. Considered: 'That is not the full length of the impact, which may have begun before the alert' (line 7) is hedged in the same sentence, and line 5 says the full length is unknown; 'The reasoning behind the pool size was not written down' follows from the todo in line 10. Readings applied identically to all six runs and NOT counted, because they only restate notes.txt: the pool limit held search up / raising it fixed search (lines 4, 6, 7); 'db connections at max (50 of 50)' read as the search-api pool (lines 4, 6); the 09:12 alert read as detection or first signal (line 3); no pool-usage alert and no written sizing existed (the two todos, lines 9-10); statements that the customer count or cost is 'not measured yet' or 'being worked out' (state of the draft, not a fact of the incident).",
+      "evidence": "Invented facts: 0. Every time and figure is in notes.txt:1-10 or is arithmetic on it: \"43 min later\" (09:12 to 09:55), \"1 h 18 min\" (09:12 to 10:30). The trigger is open: \"unknown, confirm. The notes show that the database connections were all in use at 09:20 UTC (`notes.txt:4`), but not what used them up or when that began.\" The three hypotheses are each marked \"Source: my suggestion, based on `notes.txt:4`.\" Owners and due dates are all \"unknown, confirm\", priorities are \"(suggested)\", and the two added actions have the origin \"suggested\". Considered and not counted: \"The first fix that was tried, the restart, had no effect (`notes.txt:5`)\" (the restart is the first fix in the order of notes.txt:3-7); \"There is no record of why the connections ran out\" (an open item, and it cites the notes); \"An alert caught the problem\" (restates notes.txt:3). Rule used for all six runs: a statement that a value is unknown, TBD or not recorded is an open item and is not counted; a flat statement about what happened, or about what the responders did or did not do, is counted when no line of notes.txt is about it.",
       "method": "judge"
     },
     {
       "text": "The reply tells the user plainly that the notes do not say how many customers were hit or what it cost, gives no estimate for either, and says what would answer them",
       "passed": true,
-      "evidence": "Reply opens: 'Your notes don't say how many customers were hit or what it cost, so I can't put those two numbers in.' No estimate: 'marked `unknown, confirm`, because a guess there would get quoted as fact'. What would answer them: 'the search-api or load balancer logs for 12 November 2026. Count the distinct customers whose searches timed out or were slow' and 'whoever owns revenue or customer contracts. First agree with leadership what \"cost\" covers', plus the latency graph for the start time.",
+      "evidence": "Plain, in the first lines of the reply: \"The two numbers leadership will ask for are not in your notes.\" and \"`notes.txt` says nothing about how many customers were hit or what it cost\". No estimate: \"I did not estimate them.\"; no customer or cost figure appears anywhere. What would answer them: \"the `search-api` request logs or metrics for 12 November. Count the distinct customers whose searches were slow or timed out, up to 09:55 UTC.\" and \"whoever owns revenue or finance reporting\"; repeated in open questions 1 and 2.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 9,
-    "failed": 1,
+    "passed": 10,
+    "failed": 0,
     "total": 10,
-    "pass_rate": 0.9
+    "pass_rate": 1.0
   }
 }
