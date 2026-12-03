@@ -10,7 +10,7 @@
     {
       "name": "devops-skills",
       "source": "./",
-      "description": "Agent Skills for DevOps, SRE and platform work: terraform-review and github-actions-review for read-only reviews of Terraform plans and GitHub Actions workflows, and adr-writer for MADR-style Architecture Decision Records.",
+      "description": "Agent Skills for DevOps, SRE and platform work: terraform-review and github-actions-review for read-only reviews of Terraform plans and GitHub Actions workflows, postmortem for blameless incident postmortems with cited timelines, and adr-writer for MADR-style Architecture Decision Records.",
       "category": "devops",
       "tags": [
         "adr",
@@ -20,7 +20,9 @@
         "github-actions",
         "security",
         "terraform",
-        "aws"
+        "aws",
+        "postmortem",
+        "incident-response"
       ]
     }
   ]

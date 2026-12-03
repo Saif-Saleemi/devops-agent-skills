@@ -143,6 +143,14 @@ class TimelineTest(FactsTestCase):
         self.assertFalse(ok)
         self.assertIn("not in order", evidence)
 
+    def test_order_at_the_coarser_precision(self) -> None:
+        for first, second, backwards in (
+            ("17:04:00", "17:04", False), ("17:04", "17:04:00", False), ("17:04:30", "17:04:10", True),
+            ("17:05", "17:04:30", True), ("17:05:00", "17:04", True), ("17:04", "17:05:00", False),
+        ):  # fmt: skip
+            with self.subTest(first=first, second=second):
+                self.assertEqual(facts_check._runs_backwards(f"2026-11-17 {first}", f"2026-11-17 {second}"), backwards)
+
     def test_key_events(self) -> None:
         short = "".join(line for line in REPORT.splitlines(keepends=True) if "Over |" not in line)
         ok, evidence = self.check(short, "timeline")
@@ -217,6 +225,7 @@ class TokensTest(unittest.TestCase):
             ("a.txt:14, 34 customers", [("number", "34")]),
             ("`a.txt:14, 15`, `b.log:3-5`; line 7", []),
             ("1. first\n2) second", []),
+            ("errors[^1] rise<sup>2</sup>", []),
             ("PST (UTC-08:00), +05:30", [("offset", "-480"), ("offset", "330")]),
             ("14:02-14:31 and - 14:40", [("time", "14:02"), ("time", "14:31"), ("time", "14:40")]),
             ("pool 10.0.0.0/16", [("number", "10.0.0.0"), ("number", "16")]),

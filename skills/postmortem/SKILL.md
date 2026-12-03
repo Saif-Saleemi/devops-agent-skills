@@ -100,9 +100,10 @@ you write the causes.
   a default, a limit, a process. Cite it.
 - "Maybe the cache?" is a hypothesis, whoever said it. Say what would confirm
   it.
-- Action items the material agrees on are `agreed`, with their source. You may
-  add a few of your own that follow from the factors, marked `suggested`, with
-  owner and date `unknown, confirm`.
+- An action is `agreed` only when the material shows that it was decided or
+  assigned. A todo or a "someone should" is `noted`. Both get their source.
+  You may add a few of your own that follow from the factors, marked
+  `suggested`, with owner and date `unknown, confirm`.
 
 ## Step 5: Check it against the material
 

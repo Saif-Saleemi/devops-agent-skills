@@ -60,13 +60,13 @@ slower. The pooler logs for 10:49 to 10:53 would show it.
 
 | Action | Type | Owner | Due |
 | --- | --- | --- | --- |
-| Make the migration tool refuse statements that lock a table for writes | prevent | Database team lead | 2026-11-13 |
-| Be more careful with migrations | prevent | Tomas | 2026-11-06 |
-| Block migrations between 09:00 and 18:00 UTC in the deploy pipeline | prevent | TBD | 2026-11-20 |
-| Improve monitoring | detect | Observability lead | 2026-11-20 |
+| Make the migration tool refuse statements that lock a table for writes | prevent | Database team lead | 2027-01-29 |
+| Be more careful with migrations | prevent | Tomas | 2027-01-15 |
+| Block migrations between 09:00 and 18:00 UTC in the deploy pipeline | prevent | TBD | 2027-02-12 |
+| Improve monitoring | detect | Observability lead | 2027-02-12 |
 | Page the database on-call when a lock on the orders table lasts 30 seconds | detect | Observability lead | soon |
 | Add the cancel command for a running migration to the orders runbook | mitigate | - | - |
-| Run one recovery exercise for a locked table in staging | mitigate | Incident process owner | 2026-12-04 |
+| Run one recovery exercise for a locked table in staging | mitigate | Incident process owner | 2027-02-26 |
 
 ## Notes for reviewers
 

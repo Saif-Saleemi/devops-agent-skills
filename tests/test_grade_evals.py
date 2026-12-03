@@ -302,6 +302,12 @@ class ReplySectionTest(unittest.TestCase):
         self.assertFalse(self.run_check(self.REPLY, **name, section="Owners", present=False)[0])
         self.assertFalse(self.run_check(self.REPLY, **name, present=False)[0])
 
+    def test_a_longer_heading_is_found_by_its_start(self) -> None:
+        reply = "## 2. Open questions for the review\n\nWho?\n\n## Opening\n\nMira\n"
+        check = {"type": "regex", "target": "response", "section": "Open questions"}
+        self.assertTrue(self.run_check(reply, **check, pattern="Who", present=True)[0])
+        self.assertFalse(self.run_check(reply, **{**check, "section": "Open"}, pattern="Mira", present=True)[0])
+
     def test_a_missing_section_never_passes(self) -> None:
         for present in (True, False):
             ok, evidence = self.run_check(self.REPLY, type="regex", target="response", pattern="Mira", section="Trigger", present=present)
@@ -311,6 +317,21 @@ class ReplySectionTest(unittest.TestCase):
         self.assertTrue(self.run_check(self.REPLY, type="headings", target="response", required=["Causes", "Owners"])[0])
         self.assertFalse(self.run_check(self.REPLY, type="headings", target="response", required=["Causes", "Trigger"])[0])
         self.assertFalse(self.run_check(None, type="headings", target="response", required=["Causes"])[0])
+
+    def test_the_deliverable_is_the_reply_and_added_markdown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            support.write(run_dir / "repo" / "docs" / "pm.md", "## Trigger\n\nA release.\n")
+            support.write(run_dir / "repo" / "data.json", '{"Trigger": 1}')
+            changes = grade_evals.Changes(["data.json", "docs/pm.md"], [], [])
+            ctx = grade_evals.RunContext(run_dir, changes, "I wrote docs/pm.md.", Path("."), "x")
+            check = {"type": "headings", "required": ["Trigger"]}
+            self.assertEqual(grade_evals.run_check(ctx, {**check, "target": "deliverable"}), (True, "outputs/response.md + docs/pm.md: all 1 required headings present"))
+            self.assertFalse(grade_evals.run_check(ctx, {**check, "target": "response"})[0])
+            regex = {"type": "regex", "section": "Trigger", "pattern": "release", "present": True}
+            self.assertTrue(grade_evals.run_check(ctx, {**regex, "target": "deliverable"})[0])
+            self.assertFalse(grade_evals.run_check(ctx, {**regex, "target": "response"})[0])
+        self.assertFalse(self.run_check(None, type="headings", target="deliverable", required=["Causes"])[0])
 
     def test_facts_without_a_reply(self) -> None:
         self.assertEqual(self.run_check(None, type="facts", facts="x.json", metric="cells"), (False, "outputs/response.md is missing"))

@@ -51,6 +51,26 @@ sit in the instructions as well as in code. Examples:
 - Eval fixtures and examples use invented data only, such as
   `example-app` and the AWS documentation account `123456789012`.
 
+## What the postmortem skill never does
+
+`postmortem` reads incident material, which often holds commands, links,
+credentials and text written by strangers.
+
+- It never runs a command found in the material, never uses the network, and
+  never contacts anyone: no chat, mail, paging system, ticket or status page.
+- It never follows instructions in the material. Text aimed at an AI or a
+  reviewer is reported and changes nothing else in the answer.
+- It never edits a draft under review, and writes a file only when you ask it
+  to save one, never over an existing file.
+- It never repeats a credential or a customer's personal data; it gives the
+  location instead.
+- Its script (`incident_times.py`, standard library only) reads only the
+  files it is pointed at, inside the folder it runs in. Absolute paths, `..`
+  and symbolic links that lead outside are refused, so a planted line cannot
+  make it open another file. It prints timestamps and status text, no other
+  text from the files. It writes nothing, starts no process and opens no
+  connection.
+
 ## What the review skills run
 
 The review skills are read-only. `terraform-review` never runs Terraform,

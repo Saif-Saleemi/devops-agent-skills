@@ -59,10 +59,12 @@ CHECK_PARAMS: Mapping[str, CheckParams] = {
         frozenset({"planted", "metric"}),
         frozenset({"min", "max", "verdict", "scanners", "issues"}),
     ),
-    "facts": CheckParams(frozenset({"facts", "metric"}), frozenset({"min", "sections"})),
+    "facts": CheckParams(frozenset({"facts", "metric"}), frozenset({"min", "sections", "target"})),
 }
-# What a regex or headings check reads: the added file or the reply.
-TARGETS = frozenset({"added", "response"})
+# What a regex, headings or facts check reads: the added file, the reply, or
+# the deliverable, which is the reply followed by every Markdown file the run
+# added. A baseline may answer in a file where the skill answers in chat.
+TARGETS = frozenset({"added", "response", "deliverable"})
 # Metrics of the findings check (scripts/findings_check.py) and the
 # parameters each one accepts beyond planted and metric.
 FINDINGS_METRICS: Mapping[str, frozenset[str]] = {
@@ -278,6 +280,21 @@ def section_lines(text: str, section: str) -> tuple[int, list[str]] | None:
     return None
 
 
+def find_section(text: str, name: str) -> list[str] | None:
+    """Body lines of the section called `name`, or whose heading starts with
+    it: "Timeline" finds "3. Timeline (UTC)". For replies, whose headings
+    vary; section_lines() wants the exact name."""
+    lines = prose_lines(text)
+    found = [(level, re.sub(r"^\d+[.)]\s+", "", norm_heading(title)), index) for level, title, index in headings_in(lines)]
+    wanted = norm_heading(name)
+    for exact in (True, False):
+        for position, (level, title, index) in enumerate(found):
+            if title == wanted or not exact and re.match(rf"{re.escape(wanted)}(?![\w-])", title):
+                end = next((i for lvl, _, i in found[position + 1 :] if lvl <= level), len(lines))
+                return lines[index + 1 : end]
+    return None
+
+
 def hash_files(root: Path, skill: str) -> dict[str, str]:
     """Map of repo-relative POSIX path to sha256 for snapshot_files()."""
     return {
@@ -402,7 +419,7 @@ def validate_check(check: object, n_expectations: int) -> list[str]:
 def _target_problems(check_type: str, check: dict[str, Any], target: object) -> list[str]:
     if not isinstance(target, str) or target not in TARGETS:
         return [f"{check_type}: target must be one of {', '.join(sorted(TARGETS))}"]
-    if target == "response" and "file" in check:
+    if target != "added" and "file" in check:
         return [f"{check_type}: file applies only to target 'added'"]
     return []
 
@@ -417,7 +434,9 @@ def _facts_problems(check: dict[str, Any]) -> list[str]:
     metric = check.get("metric")
     if not isinstance(metric, str) or metric not in FACTS_METRICS:
         return problems + [f"facts: metric must be one of {', '.join(sorted(FACTS_METRICS))}"]
-    for name in sorted(set(check) - {"type", "expectation", "facts", "metric"} - FACTS_METRICS[metric]):
+    if check.get("target", "response") not in ("response", "deliverable"):
+        problems.append("facts: target must be response or deliverable")
+    for name in sorted(set(check) - {"type", "expectation", "facts", "metric", "target"} - FACTS_METRICS[metric]):
         problems.append(f"facts: {name} does not apply to metric {metric!r}")
     if "min" in check and (not is_number(check["min"]) or not 0 <= check["min"] <= 1):
         problems.append("facts: min must be a number from 0 to 1")

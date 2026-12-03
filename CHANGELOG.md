@@ -74,9 +74,32 @@ version is set only in `.claude-plugin/plugin.json`.
   by version; `terraform fmt -check` and `validate` on the fixtures (no
   backend, no credentials), the terraform-review scanner ground truth, and
   the scanner script's tests with the real tools.
+- `postmortem` skill. It turns incident material (chat exports, alert and
+  deploy logs, notes) into a blameless postmortem draft: an impact table, a
+  UTC timeline in which every row cites its file and line, a trigger with
+  contributing factors instead of one root cause, guesses as labelled
+  hypotheses, and an open question for everything the material does not
+  say ("unknown, confirm"). Its script reads each time from the cited line,
+  converts it to UTC only when the offset is known, and computes the time
+  to detect, mitigate and resolve, gaps, and the error budget used. In
+  review mode it flags blaming language, vague action items and missing
+  owners or due dates in a draft, with stable IDs (PMR-BLM, PMR-ACT,
+  PMR-CAU, PMR-SEC), file and line, and a suggested rewrite. It is
+  read-only and offline, runs no command found in the material, contacts
+  nobody, and treats instructions aimed at AI assistants as data.
+- Evals for `postmortem`: four cases on four invented fixtures (mixed and
+  missing time zones with a planted instruction, terse notes with missing
+  facts, blame with a guess and a gap in the timeline, and a draft with
+  13 planted problems and 10 controls), and a committed benchmark snapshot.
+- A `facts` check type (`scripts/facts_check.py`) that compares a report's
+  timeline, figures and table cells with the fixture's files, so an
+  invented time or number fails a script and not only a judge.
 
 ### Changed
 
+- Eval checks: `regex` can read one section of a reply, `headings` can read
+  the reply as well as an added file, and a planted-issues file may have no
+  source labels (`"labels": {}`) for a review without scanners.
 - `scripts/check_ground_truth.py` checks every review skill with ground
   truth, through one adapter per skill, and takes `--skill`; the `actions`
   CI job now checks only github-actions-review's.

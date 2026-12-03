@@ -93,7 +93,7 @@ and what is known about the moment it began.}
 
 | Action | Type | Priority | Owner | Due | Origin |
 | --- | --- | --- | --- | --- | --- |
-| {something you can tell is done} | {prevent, detect or mitigate} | {as given, or high, medium or low} | {owner the material names, or unknown, confirm} | {date, or unknown, confirm} | {agreed, `path:line`, or suggested} |
+| {something you can tell is done} | {prevent, detect or mitigate} | {as given, or high, medium or low} | {owner the material names, or unknown, confirm} | {date, or unknown, confirm} | {agreed, `path:line`; noted, `path:line`; or suggested} |
 
 ## Open questions
 

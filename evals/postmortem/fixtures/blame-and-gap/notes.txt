@@ -10,5 +10,5 @@ Review notes, gateway incident of 17 November 2026 (times in UTC)
 - The runbook has the command to list recent config changes, it was not
   opened until late.
 - Agreed: Lena adds a minimum and maximum check for rate limits to the config
-  pipeline by 27 November 2026.
+  pipeline by 29 January 2027.
 - Someone should add an alert for 429 responses.

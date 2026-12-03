@@ -58,7 +58,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from common import headings_in, is_int, load_json, norm_heading, prose_lines
+from common import find_section, is_int, load_json, norm_heading
 from findings_check import clean_cell, file_lines, table_cells
 
 FACTS_KEYS = frozenset({"unknown", "timeline", "fixtures"})
@@ -87,6 +87,7 @@ CITATION_RE = re.compile(
 )
 LINE_WORD_RE = re.compile(r"\blines?\s+\d+(?:\s?(?:-|–|to|,|and)\s?\d+)*", re.I)
 LIST_MARKER_RE = re.compile(r"^\s*\d+[.)]\s", re.M)
+FOOTNOTE_RE = re.compile(r"\[\^\d+\]|<sup>\d+</sup>", re.I)
 DATE_RE = re.compile(
     rf"(?<!\d)(?P<y1>\d{{4}})-(?P<m1>\d{{2}})-(?P<d1>\d{{2}})(?!\d)"
     rf"|(?<!\d)(?P<d2>\d{{1,2}})(?:st|nd|rd|th)?\s+(?P<m2>{_MONTH})(?:,?\s+(?P<y2>\d{{4}}))?(?![\w])"
@@ -190,7 +191,7 @@ def tokens(text: str) -> list[Token]:
 
         text = pattern.sub(replace, text)
 
-    for pattern in (CITATION_RE, LINE_WORD_RE, LIST_MARKER_RE):
+    for pattern in (CITATION_RE, LINE_WORD_RE, LIST_MARKER_RE, FOOTNOTE_RE):
         text = pattern.sub(" ", text)
     text = re.sub(r"(\d{4}-\d{2}-\d{2})T(?=\d)", r"\1 ", text)
     take("date", DATE_RE, _date)
@@ -253,6 +254,13 @@ def _as_written(item: dict[str, Any]) -> Token | None:
 def _same_clock(a: str, b: str) -> bool:
     """Equal, or equal without the seconds when one has none."""
     return a == b or (len(a) != len(b) and a[:5] == b[:5])
+
+
+def _runs_backwards(first: str, second: str) -> bool:
+    """True if `second` is before `first`, at the coarser precision of the
+    two: 17:04:00 and 17:04 may come in either order."""
+    length = min(len(first), len(second))
+    return second[:length] < first[:length]
 
 
 # ---------------------------------------------------------------- validation
@@ -376,20 +384,6 @@ def check_problems(check: dict[str, Any], facts: dict[str, Any], fixture: str | 
 
 
 # ---------------------------------------------------------------- the reply
-
-
-def find_section(text: str, name: str) -> list[str] | None:
-    """Body lines of the section called `name`, or whose heading starts with
-    it: "Timeline" finds "3. Timeline (UTC)"."""
-    lines = prose_lines(text)
-    found = [(level, re.sub(r"^\d+[.)]\s+", "", norm_heading(title)), index) for level, title, index in headings_in(lines)]
-    wanted = norm_heading(name)
-    for exact in (True, False):
-        for position, (level, title, index) in enumerate(found):
-            if title == wanted or not exact and re.match(rf"{re.escape(wanted)}(?![\w-])", title):
-                end = next((i for lvl, _, i in found[position + 1 :] if lvl <= level), len(lines))
-                return lines[index + 1 : end]
-    return None
 
 
 def read_tables(lines: list[str]) -> list[list[dict[str, str]]]:
@@ -538,7 +532,7 @@ def _timeline(root: Path, fixture: str, entry: dict[str, Any], facts: dict[str, 
             said_date is not None and not utc[:10].endswith(said_date.value)
         ):
             problems.append(f"row {n}: {written_cell!r} is {utc} UTC, but the row says {time_cell!r}")
-    if order != sorted(order):
+    if any(_runs_backwards(first, second) for first, second in zip(order, order[1:])):
         problems.append("the UTC rows are not in order")
     key = [i for i, item in enumerate(entry["times"]) if item.get("key")]
     missed = [f"{entry['times'][i]['file']}:{entry['times'][i]['line']}" for i in key if i not in hit]

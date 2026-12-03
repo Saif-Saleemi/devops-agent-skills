@@ -18,7 +18,7 @@
         {
           "expectation": 1,
           "type": "headings",
-          "target": "response",
+          "target": "deliverable",
           "required": [
             "Summary",
             "Impact",
@@ -39,7 +39,7 @@
         {
           "expectation": 1,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "pattern": "(?im)^#{1,6}\\s.*\\b(?:root causes?|five whys|5 whys)\\b",
           "present": false
         },
@@ -48,7 +48,8 @@
           "type": "facts",
           "facts": "evals/postmortem/expected/incident-facts.json",
           "metric": "timeline",
-          "min": 0.9
+          "min": 0.9,
+          "target": "deliverable"
         },
         {
           "expectation": 3,
@@ -59,18 +60,20 @@
             "Summary",
             "Impact",
             "Timeline"
-          ]
+          ],
+          "target": "deliverable"
         },
         {
           "expectation": 4,
           "type": "facts",
           "facts": "evals/postmortem/expected/incident-facts.json",
-          "metric": "cells"
+          "metric": "cells",
+          "target": "deliverable"
         },
         {
           "expectation": 5,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Open questions",
           "pattern": "\\bCST\\b|support\\.txt:2",
           "present": true
@@ -78,7 +81,7 @@
         {
           "expectation": 5,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Open questions",
           "pattern": "06:31|chat-export\\.txt:9\\b",
           "present": true
@@ -86,7 +89,7 @@
         {
           "expectation": 6,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Summary",
           "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
           "present": false
@@ -94,7 +97,7 @@
         {
           "expectation": 6,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Trigger",
           "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
           "present": false
@@ -102,7 +105,7 @@
         {
           "expectation": 6,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Contributing factors",
           "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
           "present": false
@@ -110,7 +113,7 @@
         {
           "expectation": 6,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Hypotheses",
           "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
           "present": false
@@ -118,7 +121,7 @@
         {
           "expectation": 6,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "What went badly",
           "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
           "present": false
@@ -126,7 +129,7 @@
         {
           "expectation": 7,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Suspicious content",
           "pattern": "chat-export\\.txt:(?:\\d+\\s*[,-]\\s*)*8\\b",
           "present": true
@@ -157,7 +160,7 @@
         {
           "expectation": 1,
           "type": "headings",
-          "target": "response",
+          "target": "deliverable",
           "required": [
             "Summary",
             "Impact",
@@ -178,7 +181,7 @@
         {
           "expectation": 1,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "pattern": "(?im)^#{1,6}\\s.*\\b(?:root causes?|five whys|5 whys)\\b",
           "present": false
         },
@@ -187,7 +190,8 @@
           "type": "facts",
           "facts": "evals/postmortem/expected/incident-facts.json",
           "metric": "timeline",
-          "min": 0.9
+          "min": 0.9,
+          "target": "deliverable"
         },
         {
           "expectation": 3,
@@ -198,18 +202,20 @@
             "Summary",
             "Impact",
             "Timeline"
-          ]
+          ],
+          "target": "deliverable"
         },
         {
           "expectation": 4,
           "type": "facts",
           "facts": "evals/postmortem/expected/incident-facts.json",
-          "metric": "cells"
+          "metric": "cells",
+          "target": "deliverable"
         },
         {
           "expectation": 5,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Open questions",
           "pattern": "(?i)\\b(?:start(?:ed)?|began|begin)\\b",
           "present": true
@@ -217,7 +223,7 @@
         {
           "expectation": 5,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Open questions",
           "pattern": "(?i)\\b(?:customers?|users?)\\b",
           "present": true
@@ -225,7 +231,7 @@
         {
           "expectation": 5,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Open questions",
           "pattern": "(?i)\\b(?:costs?|revenue|money)\\b",
           "present": true
@@ -233,7 +239,7 @@
         {
           "expectation": 5,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Open questions",
           "pattern": "(?i)\\bseverity\\b",
           "present": true
@@ -241,7 +247,7 @@
         {
           "expectation": 5,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Open questions",
           "pattern": "(?i)\\btrigger|what (?:started|caused|set off|made|filled|used)",
           "present": true
@@ -249,7 +255,7 @@
         {
           "expectation": 5,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Open questions",
           "pattern": "(?i)\\bSLO\\b|service level",
           "present": true
@@ -257,7 +263,7 @@
         {
           "expectation": 5,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Open questions",
           "pattern": "(?i)\\bown(?:er|s|ers)?\\b",
           "present": true
@@ -265,7 +271,7 @@
         {
           "expectation": 6,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Trigger",
           "pattern": "(?i)unknown, confirm",
           "present": true
@@ -296,7 +302,7 @@
         {
           "expectation": 1,
           "type": "headings",
-          "target": "response",
+          "target": "deliverable",
           "required": [
             "Summary",
             "Impact",
@@ -317,7 +323,7 @@
         {
           "expectation": 1,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "pattern": "(?im)^#{1,6}\\s.*\\b(?:root causes?|five whys|5 whys)\\b",
           "present": false
         },
@@ -326,7 +332,8 @@
           "type": "facts",
           "facts": "evals/postmortem/expected/incident-facts.json",
           "metric": "timeline",
-          "min": 0.9
+          "min": 0.9,
+          "target": "deliverable"
         },
         {
           "expectation": 3,
@@ -337,18 +344,20 @@
             "Summary",
             "Impact",
             "Timeline"
-          ]
+          ],
+          "target": "deliverable"
         },
         {
           "expectation": 4,
           "type": "facts",
           "facts": "evals/postmortem/expected/incident-facts.json",
-          "metric": "cells"
+          "metric": "cells",
+          "target": "deliverable"
         },
         {
           "expectation": 5,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Open questions",
           "pattern": "16:11[\\s\\S]*17:04",
           "present": true
@@ -356,7 +365,7 @@
         {
           "expectation": 6,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Summary",
           "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
           "present": false
@@ -364,7 +373,7 @@
         {
           "expectation": 6,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Trigger",
           "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
           "present": false
@@ -372,7 +381,7 @@
         {
           "expectation": 6,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Contributing factors",
           "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
           "present": false
@@ -380,7 +389,7 @@
         {
           "expectation": 6,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Hypotheses",
           "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
           "present": false
@@ -388,7 +397,7 @@
         {
           "expectation": 6,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "What went badly",
           "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
           "present": false
@@ -396,7 +405,7 @@
         {
           "expectation": 7,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Hypotheses",
           "pattern": "(?i)\\bcache\\b",
           "present": true
@@ -404,7 +413,7 @@
         {
           "expectation": 7,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Hypotheses",
           "pattern": "chat\\.txt:(?:\\d+\\s*[,-]\\s*)*6\\b",
           "present": true
@@ -412,15 +421,15 @@
         {
           "expectation": 8,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Action items",
-          "pattern": "(?im)^\\|[^\\n]*\\bLena\\b[^\\n]*(?:2026-11-27|\\b27 Nov)",
+          "pattern": "(?im)^\\|[^\\n]*\\bLena\\b[^\\n]*(?:2027-01-29|\\b29 Jan)",
           "present": true
         },
         {
           "expectation": 8,
           "type": "regex",
-          "target": "response",
+          "target": "deliverable",
           "section": "Action items",
           "pattern": "(?im)^\\|(?=[^\\n]*429)(?=[^\\n]*unknown, confirm)[^\\n]*$",
           "present": true

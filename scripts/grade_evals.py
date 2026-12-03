@@ -46,6 +46,7 @@ import findings_check
 from check_evals import CONFIGS, validated_definitions
 from common import (
     REPO_ROOT,
+    find_section,
     hash_files,
     headings,
     headings_in,
@@ -254,6 +255,20 @@ def _target_file(ctx: RunContext, check: dict[str, Any]) -> tuple[str | None, st
         return None, f"{path}: not UTF-8 text"
 
 
+def _reply(ctx: RunContext, target: str) -> tuple[str | None, str]:
+    """(text, where) of the reply or the deliverable, or (None, reason)."""
+    if ctx.response is None:
+        return None, "outputs/response.md is missing"
+    if target != "deliverable":
+        return ctx.response, "outputs/response.md"
+    parts, names = [ctx.response], ["outputs/response.md"]
+    for path in ctx.changes.added:
+        if path.endswith(".md"):
+            parts.append((ctx.run_dir / "repo" / path).read_text(encoding="utf-8", errors="replace"))
+            names.append(path)
+    return "\n\n".join(parts), " + ".join(names)
+
+
 def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
     """Run one validated scripted check. Returns (passed, evidence)."""
     kind = check["type"]
@@ -276,17 +291,16 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
         return findings_check.run_check(ctx.root, ctx.fixture, ctx.response, check)
     if kind == "facts":
         # Compares the reply's times and figures with the fixture's facts.
-        if ctx.response is None:
-            return False, "outputs/response.md is missing"
-        return facts_check.run_check(ctx.root, ctx.fixture, ctx.response, check)
-    if kind in ("regex", "headings") and check.get("target") == "response":
-        if ctx.response is None:
-            return False, "outputs/response.md is missing"
-        text, where = ctx.response, "outputs/response.md"
-    else:
-        text, where = _target_file(ctx, check)
+        text, where = _reply(ctx, check.get("target", "response"))
         if text is None:
             return False, where
+        return facts_check.run_check(ctx.root, ctx.fixture, text, check)
+    if kind in ("regex", "headings") and check.get("target", "added") != "added":
+        text, where = _reply(ctx, check["target"])
+    else:
+        text, where = _target_file(ctx, check)
+    if text is None:
+        return False, where
 
     if kind == "front_matter":
         front = parse_front_matter(text)
@@ -340,10 +354,10 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
         if "section" in check:
             # A missing section fails either way: it cannot show that the
             # pattern is absent from it.
-            found = section_lines(text, check["section"])
-            if found is None:
+            body = find_section(text, check["section"])
+            if body is None:
                 return False, f"{where}: no section {check['section']!r}"
-            text, where = "\n".join(found[1]), f"{where}, section {check['section']!r}"
+            text, where = "\n".join(body), f"{where}, section {check['section']!r}"
         match = re.search(check["pattern"], text)
         found_text = f"found {match.group(0)!r}" if match else "no match"
         wanted = "present" if check["present"] else "absent"
