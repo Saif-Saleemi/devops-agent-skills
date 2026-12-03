@@ -89,8 +89,10 @@ CITATION_RE = re.compile(
     r"(?:\s*(?:,|and|&)\s*\d+(?:\s?[-\u2013]\s?\d+)?(?=\s*(?:[,;.)`|\]]|$|and\b|&)))*)(?![\d:])",
     re.M,
 )
+# "line 12" and "see open questions 1 and 2" point at something; they state no
+# figure of the incident.
 LINE_WORD_RE = re.compile(
-    r"\blines?\s+\d+(?:\s?(?:-|\u2013|to)\s?\d+)?"
+    r"\b(?:lines?|questions?)\s+\d+(?:\s?(?:-|\u2013|to)\s?\d+)?"
     r"(?:\s*(?:,|and)\s*\d+(?:\s?(?:-|\u2013|to)\s?\d+)?(?=\s*(?:[,;.)`|\]]|$|and\b|of\b|in\b)))*"
     # "lines 9000 customers" is a figure, "line 2 shows the page" is not.
     r"(?!\d|\s+(?!(?:shows|has|says|states|is|was|gives|names|reads|mentions|lists)\b)[a-z]+s\b)",
@@ -204,7 +206,8 @@ def _date(match: re.Match[str]) -> str:
 def tokens(text: str) -> list[Token]:
     """Every date, clock time, UTC offset, amount of money, duration,
     percentage, severity level, identifier and other number in the text.
-    Citations, "line 12", list numbers and footnote marks are left out."""
+    Citations, "line 12", "question 3", list numbers and footnote marks are
+    left out."""
     found: list[Token] = []
 
     def take(kind: str, pattern: re.Pattern[str], value: Callable[[re.Match[str]], str | None]) -> None:

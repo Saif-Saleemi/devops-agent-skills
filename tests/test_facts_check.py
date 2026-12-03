@@ -220,6 +220,7 @@ class NumbersTest(FactsTestCase):
             ("Errors rise", "Errors rise at 2pm UTC", "time '2pm UTC'"),
             ("Errors rise", "Errors rise at 14:09 Pacific time", "time '14:09 Pacific time'"),
             ("Errors rise", "for lines 9000 customers wait", "number '9000'"),
+            ("Errors rise", "questions 900 users asked", "number '900'"),
             ("## Impact\n", "## Impact\n\n9000. Nobody noticed.\n", "number '9000'"),
             ("## Impact\n", "## Impact\n\n```text\n9000 customers\n```\n", "number '9000'"),  # in a code block
         )
@@ -241,7 +242,7 @@ class NumbersTest(FactsTestCase):
         for new in (
             "SEV2, severity 2: errors rise", "Errors rise (19:41 +05:30)", "Errors rise (one sender is at UTC+05:30)", "Errors rise at 14:11 UTC", "Errors above 5 percent for 5 minutes",
             "Errors rise in November 2026, pool of 10", "27.5% of the budget (11.9 of it)", "502s, so many 502 errors", "see lines 3 to 9, `in/chat.txt:1-3 and 4`",
-            "Errors rise (06:31, no zone)", "Impact lasted 35 min.", "Line 2 shows the page", "On line 2 the page fires", "lines 1-3: errors",
+            "Errors rise (06:31, no zone)", "Impact lasted 35 min.", "Line 2 shows the page", "On line 2 the page fires", "lines 1-3: errors", "see open questions 1 and 2", "(open question 3)",
         ):  # fmt: skip
             with self.subTest(new=new):
                 ok, evidence = self.check(REPORT.replace("Errors rise", new), "numbers")
