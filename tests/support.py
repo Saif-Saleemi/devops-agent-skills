@@ -12,6 +12,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 SKILL_SCRIPTS = (
     SCRIPTS.parent / "skills" / "github-actions-review" / "scripts",
     SCRIPTS.parent / "skills" / "terraform-review" / "scripts",
+    SCRIPTS.parent / "skills" / "postmortem" / "scripts",
 )
 for _path in (SCRIPTS, *SKILL_SCRIPTS):
     if str(_path) not in sys.path:
