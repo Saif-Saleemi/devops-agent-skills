@@ -278,7 +278,9 @@ citations that nobody asked the baseline for. On the judged expectations
 alone, which any format can meet, it is 39 of 39 with the skill and 27 of 39
 without. The one with-skill miss is in the checks, not the draft: one reply
 asks "When were users first affected?", and the pattern looks for "start" or
-"began".
+"began". Another check was fixed after these runs: it read "see open questions
+1 and 2" as figures. All 24 runs were graded again. One with-skill result
+changed, from 98.3% to 99.2% overall, and no baseline result did.
 
 For `github-actions-review` and `terraform-review`, the baseline replies
 are prose with no findings table, so the scripted recall and
