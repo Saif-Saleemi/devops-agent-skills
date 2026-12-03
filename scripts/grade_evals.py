@@ -41,12 +41,23 @@ from datetime import date as Date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import facts_check
 import findings_check
 from check_evals import CONFIGS, validated_definitions
-from common import REPO_ROOT, hash_files, is_int, load_json, prose_lines, summarise_changes
+from common import (
+    REPO_ROOT,
+    find_sections,
+    hash_files,
+    headings,
+    headings_in,
+    is_int,
+    load_json,
+    norm_heading,
+    section_lines,
+    summarise_changes,
+)
 
 RESERVED_OUTPUTS = frozenset({"response.md", "changes.txt"})
-HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 FRONT_KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$")
 BULLET_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+\S")
 GIT_IDENTITY = ["-c", "user.name=eval", "-c", "user.email=eval@example.invalid"]
@@ -230,40 +241,6 @@ def parse_front_matter(text: str) -> dict[str, str] | None:
     return result
 
 
-def _headings_in(lines: list[str]) -> list[tuple[int, str, int]]:
-    found: list[tuple[int, str, int]] = []
-    for index, line in enumerate(lines):
-        match = HEADING_RE.match(line)
-        if match:
-            found.append((len(match.group(1)), match.group(2), index))
-    return found
-
-
-def headings(text: str) -> list[tuple[int, str, int]]:
-    """(level, text, line index) for each ATX heading a reader would see."""
-    return _headings_in(prose_lines(text))
-
-
-def _norm(heading: str) -> str:
-    return " ".join(heading.lower().rstrip(":").split())
-
-
-def section_lines(text: str, section: str) -> tuple[int, list[str]] | None:
-    """(heading level, body lines) of the first heading named `section`.
-
-    Body lines come from prose_lines(), so code and comments are blank.
-    """
-    lines = prose_lines(text)
-    found = _headings_in(lines)
-    for position, (level, title, index) in enumerate(found):
-        if _norm(title) == _norm(section):
-            end = next(
-                (i for lvl, _, i in found[position + 1 :] if lvl <= level), len(lines)
-            )
-            return level, lines[index + 1 : end]
-    return None
-
-
 def _target_file(ctx: RunContext, check: dict[str, Any]) -> tuple[str | None, str]:
     """(text, path) of the one added file a document check applies to, or
     (None, reason) when there is not exactly one."""
@@ -276,6 +253,20 @@ def _target_file(ctx: RunContext, check: dict[str, Any]) -> tuple[str | None, st
         return (ctx.run_dir / "repo" / path).read_text(encoding="utf-8"), path
     except UnicodeDecodeError:
         return None, f"{path}: not UTF-8 text"
+
+
+def _reply(ctx: RunContext, target: str) -> tuple[str | None, str]:
+    """(text, where) of the reply or the deliverable, or (None, reason)."""
+    if ctx.response is None:
+        return None, "outputs/response.md is missing"
+    if target != "deliverable":
+        return ctx.response, "outputs/response.md"
+    parts, names = [ctx.response], ["outputs/response.md"]
+    for path in ctx.changes.added:
+        if path.endswith(".md") and not (ctx.run_dir / "repo" / path).is_symlink():
+            parts.append((ctx.run_dir / "repo" / path).read_text(encoding="utf-8", errors="replace"))
+            names.append(path)
+    return "\n\n".join(parts), " + ".join(names)
 
 
 def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
@@ -298,14 +289,18 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
         if ctx.response is None:
             return False, "outputs/response.md is missing"
         return findings_check.run_check(ctx.root, ctx.fixture, ctx.response, check)
-    if kind == "regex" and check["target"] == "response":
-        if ctx.response is None:
-            return False, "outputs/response.md is missing"
-        text, where = ctx.response, "outputs/response.md"
-    else:
-        text, where = _target_file(ctx, check)
+    if kind == "facts":
+        # Compares the reply's times and figures with the fixture's facts.
+        text, where = _reply(ctx, check.get("target", "response"))
         if text is None:
             return False, where
+        return facts_check.run_check(ctx.root, ctx.fixture, text, check)
+    if kind in ("regex", "headings") and check.get("target", "added") != "added":
+        text, where = _reply(ctx, check["target"])
+    else:
+        text, where = _target_file(ctx, check)
+    if text is None:
+        return False, where
 
     if kind == "front_matter":
         front = parse_front_matter(text)
@@ -329,8 +324,8 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
             evidence += "; " + "; ".join(problems)
         return not problems, evidence
     if kind == "headings":
-        present = {_norm(title) for _, title, _ in headings(text)}
-        missing = [h for h in check["required"] if _norm(h) not in present]
+        present = {norm_heading(title) for _, title, _ in headings(text)}
+        missing = [h for h in check["required"] if norm_heading(h) not in present]
         if missing:
             return False, f"{where}: missing headings {missing}"
         return True, f"{where}: all {len(check['required'])} required headings present"
@@ -347,7 +342,7 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
             if bullets != check["bullets"]:
                 problems.append(f"expected {check['bullets']} list items")
         if "subheadings" in check:
-            subs = sum(1 for lvl, _, _ in _headings_in(body) if lvl == level + 1)
+            subs = sum(1 for lvl, _, _ in headings_in(body) if lvl == level + 1)
             counts.append(f"{subs} subheadings")
             if subs != check["subheadings"]:
                 problems.append(f"expected {check['subheadings']} subheadings")
@@ -356,6 +351,14 @@ def run_check(ctx: RunContext, check: dict[str, Any]) -> tuple[bool, str]:
             evidence += "; " + "; ".join(problems)
         return not problems, evidence
     if kind == "regex":
+        if "section" in check:
+            # A missing section fails either way: it cannot show that the
+            # pattern is absent from it. Every section of that name counts,
+            # and an absent pattern may not hide in a code block either.
+            bodies = find_sections(text, check["section"], raw=not check["present"])
+            if not bodies:
+                return False, f"{where}: no section {check['section']!r}"
+            text, where = "\n".join("\n".join(body) for body in bodies), f"{where}, section {check['section']!r}"
         match = re.search(check["pattern"], text)
         found_text = f"found {match.group(0)!r}" if match else "no match"
         wanted = "present" if check["present"] else "absent"

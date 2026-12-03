@@ -1,0 +1,9 @@
+#inc-gateway, 17 November 2026, times in UTC
+
+16:05 Ines (partner support): first report, a partner says their API calls get 429 errors, that is how we found out
+16:07 Tomas (on call): no alert fired for this
+16:08 Lena (platform): Rafi broke the gateway again. Nobody ever checks what Rafi pushes
+16:09 Tomas (on call): maybe the cache? the hit rate looked odd this morning
+16:11 Tomas (on call): restarted the gateway pods, still 429s
+17:04 Tomas (on call): partners got 429s right up to now, they stopped with change 419, so change 418 was what started this
+17:20 Tomas (on call): no new 429s, incident over, closing

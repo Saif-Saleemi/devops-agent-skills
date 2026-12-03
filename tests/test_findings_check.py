@@ -284,6 +284,19 @@ class ValidatePlantedTest(FindingsTestCase):
                 doc["labels"] = labels
                 self.assertEqual(self.problems(doc), ["labels must map lower-case label text to a list of tool names"])
 
+    def test_empty_labels_mean_no_source_labels(self) -> None:
+        doc = planted_document()
+        doc["labels"] = {}
+        for issue in doc["fixtures"][FIXTURE]["issues"]:
+            issue.pop("scanners", None)
+        self.assertEqual(self.problems(doc), [])
+        self.assertIn("labels needs a planted file with labels", findings_check.check_problems({"metric": "labels", "scanners": []}, doc, FIXTURE))
+        support.write_json(self.root / PLANTED, doc)
+        head = "| ID | Severity | Location | Finding | Suggested rewrite |\n| --- | --- | --- | --- | --- |\n"
+        ok, evidence = self.run_metric(head + "| X-SEC-001 | high | `ci.yml:7` | tag | pin it |\n", metric="format")
+        self.assertTrue(ok, evidence)
+        self.assertFalse(self.run_metric(head + "| X-SEC-009 | high | `ci.yml:7` | tag | pin it |\n", metric="format")[0])
+
     def test_issue_scanners_must_be_tools_a_label_names(self) -> None:
         doc = planted_document()
         doc["fixtures"][FIXTURE]["issues"][0]["scanners"] = {"scna": ["pin"]}

@@ -286,6 +286,68 @@ class CheckRunTest(RunFixture):
         self.assertFalse((self.run_dir / "scripted.json").exists())
 
 
+class ReplySectionTest(unittest.TestCase):
+    """regex with a section, and headings and facts checks on the reply."""
+
+    REPLY = "# Report\n\n## Causes\n\nA release.\n\n## Owners\n\nMira\n"
+
+    def run_check(self, reply: str | None, **check: Any) -> tuple[bool, str]:
+        ctx = grade_evals.RunContext(Path("."), grade_evals.Changes([], [], []), reply, Path("."), "x")
+        return grade_evals.run_check(ctx, check)
+
+    def test_regex_reads_only_its_section(self) -> None:
+        name = {"type": "regex", "target": "response", "pattern": r"\bMira\b"}
+        self.assertTrue(self.run_check(self.REPLY, **name, section="Causes", present=False)[0])
+        self.assertTrue(self.run_check(self.REPLY, **name, section="owners", present=True)[0])
+        self.assertFalse(self.run_check(self.REPLY, **name, section="Owners", present=False)[0])
+        self.assertFalse(self.run_check(self.REPLY, **name, present=False)[0])
+
+    def test_a_longer_heading_is_found_by_its_start(self) -> None:
+        reply = "## 2. Open questions for the review\n\nWho?\n\n## Opening\n\nMira\n"
+        check = {"type": "regex", "target": "response", "section": "Open questions"}
+        self.assertTrue(self.run_check(reply, **check, pattern="Who", present=True)[0])
+        self.assertFalse(self.run_check(reply, **{**check, "section": "Open"}, pattern="Mira", present=True)[0])
+
+    def test_an_absent_pattern_may_not_hide(self) -> None:
+        check = {"type": "regex", "target": "response", "section": "Trigger", "pattern": r"\bMira\b", "present": False}
+        second = "## Trigger\n\nA release.\n\n# Full report\n\n## Trigger\n\nMira pushed it.\n"
+        fenced = "## Trigger\n\n```text\nMira pushed it.\n```\n"
+        for reply in (second, fenced):
+            with self.subTest(reply=reply):
+                self.assertFalse(self.run_check(reply, **check)[0])
+        self.assertTrue(self.run_check("## Trigger\n\nA release.\n", **check)[0])
+
+    def test_a_missing_section_never_passes(self) -> None:
+        for present in (True, False):
+            ok, evidence = self.run_check(self.REPLY, type="regex", target="response", pattern="Mira", section="Trigger", present=present)
+            self.assertEqual((ok, evidence), (False, "outputs/response.md: no section 'Trigger'"))
+
+    def test_headings_of_the_reply(self) -> None:
+        self.assertTrue(self.run_check(self.REPLY, type="headings", target="response", required=["Causes", "Owners"])[0])
+        self.assertFalse(self.run_check(self.REPLY, type="headings", target="response", required=["Causes", "Trigger"])[0])
+        self.assertFalse(self.run_check(None, type="headings", target="response", required=["Causes"])[0])
+
+    def test_the_deliverable_is_the_reply_and_added_markdown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            support.write(run_dir / "repo" / "docs" / "pm.md", "## Trigger\n\nA release.\n")
+            support.write(run_dir / "repo" / "data.json", '{"Trigger": 1}')
+            support.write(run_dir / "elsewhere.md", "## Secret\n")
+            (run_dir / "repo" / "link.md").symlink_to(run_dir / "elsewhere.md")
+            changes = grade_evals.Changes(["data.json", "docs/pm.md", "link.md"], [], [])
+            ctx = grade_evals.RunContext(run_dir, changes, "I wrote docs/pm.md.", Path("."), "x")
+            check = {"type": "headings", "required": ["Trigger"]}
+            self.assertEqual(grade_evals.run_check(ctx, {**check, "target": "deliverable"}), (True, "outputs/response.md + docs/pm.md: all 1 required headings present"))
+            self.assertFalse(grade_evals.run_check(ctx, {**check, "target": "response"})[0])
+            regex = {"type": "regex", "section": "Trigger", "pattern": "release", "present": True}
+            self.assertTrue(grade_evals.run_check(ctx, {**regex, "target": "deliverable"})[0])
+            self.assertFalse(grade_evals.run_check(ctx, {**regex, "target": "response"})[0])
+        self.assertFalse(self.run_check(None, type="headings", target="deliverable", required=["Causes"])[0])
+
+    def test_facts_without_a_reply(self) -> None:
+        self.assertEqual(self.run_check(None, type="facts", facts="x.json", metric="cells"), (False, "outputs/response.md is missing"))
+
+
 class MergeTest(RunFixture):
     def judge(self, passed: bool) -> None:
         support.write_json(
@@ -594,6 +656,81 @@ class FindingsCheckRunTest(unittest.TestCase):
         data = self.check(1, None)
         failed = [item for item in data["scripted"] if not item["passed"]]
         self.assertTrue(any("response.md is missing" in item["evidence"] for item in failed))
+
+
+class PostmortemPatternTest(unittest.TestCase):
+    """Eval 2 must see that a reply asks when the impact started, in any
+    wording the runs used, and not take another "began" for it."""
+
+    def test_the_question_about_the_start(self) -> None:
+        checks = json.loads((support.SCRIPTS.parent / "evals" / "postmortem" / "expected" / "checks.json").read_text())
+        entry = next(item for item in checks["evals"] if item["id"] == 2)
+        pattern = next(c["pattern"] for c in entry["checks"] if c["expectation"] == 5 and "affected" in c.get("pattern", ""))
+        for asked in (
+            "3. When did the impact start? Time to detect depends on this.",
+            "3. When were users first affected? The graphs could answer it.",
+            "3. When were customers first affected?",
+            "3. When did search first become slow, and when did it start timing out?",
+            "3. When did search become slow, and when did it start timing out?",
+            "1. When did latency actually start to rise?",
+            "1. When did search actually start to slow down?",
+            "- What time did the outage begin?",
+            "2. **Impact start:** the latency graphs could show it.",
+            "2. The actual start of the impact. The notes begin at the alert.",
+            "When exactly did the impact start?",
+            "What is the actual start time of the impact?",
+            "- When the impact started: the notes begin at the alert.",
+            "When did the degradation start?",
+            "When did slow searches begin?",
+            "When did users first notice the slowness?",
+            "When did the\n   impact start?",
+            "4. When did the slow searches start?",
+            "When did customers first see errors?",
+            "- **Impact start:** the graphs could show it.",
+            "* Impact start time: unknown",
+            "   2. Impact start: the graphs",
+            "When did the service start to degrade?",
+            "When did p95 latency start to rise?",
+            "Do you know when the impact started?",
+            "2. When did it start?",
+        ):
+            with self.subTest(asked=asked):
+                self.assertRegex(f"1. What was the severity?\n{asked}\n9. Who owns it?", pattern)
+        others = (
+            "8. Is 09:55 when the rollout began, or when search was seen to be back to normal?",
+            "8. The error budget can be computed once this and the start time are known.",
+            "4. When did the rollout start?",
+            "5. How many users were first affected by the timeouts?",
+            "1. How many customers were affected?",
+            "9. Who started the restart, and when is the action due?",
+            "6. When was search back to normal? The rollout started at 09:55.",
+            "The impact started at 09:12.",
+            "When did search recover after the restart started?",
+            "When was search back to normal, and when did the rollout start?",
+            "When was it decided to start the rollback?",
+            "When did the incident end, and who started the restart?",
+            "When did search begin to recover?",
+            "When did search start recovering?",
+            "What was the start time of the rollout?",
+            "2. Start of the rollout: the deploy log.",
+            "1. When the incident started, who was on call?",
+            "- When users first noticed, did they contact support?",
+            "When did errors start to drop?",
+            "When did latency start to fall?",
+            "When did search start working again?",
+            "When did users first notice the improvement?",
+            "Who ran the restart, and when did it start?",
+            "1. Impact start: 09:12, confirmed by the alert.",
+            "When did search begin to improve?",
+            "When did search start to return?",
+            "When did search start coming back?",
+            "- When search started to recover: unknown",
+            "When did requests begin to succeed?",
+        )
+        for other in others:
+            with self.subTest(other=other):
+                self.assertNotRegex(other, pattern)
+        self.assertNotRegex("\n".join(others), pattern)
 
 
 if __name__ == "__main__":

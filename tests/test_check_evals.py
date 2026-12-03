@@ -605,6 +605,52 @@ class FindingsCheckValidationTest(RepoTestCase):
         self.add_check(metric="recall")
         self.assert_error("recall needs a fixture with planted issues")
 
+    def test_facts_checks(self) -> None:
+        facts_rel = "evals/demo/expected/facts.json"
+        support.write(self.root / "evals/demo/fixtures/repo/log.txt", "2026-01-02T03:04:05Z up\n")
+        times = [{"file": "log.txt", "line": 1, "as_written": "2026-01-02T03:04:05Z", "local": "2026-01-02 03:04:05", "offset": "+00:00", "utc": "2026-01-02 03:04:05"}]
+        columns = {"section": "Timeline", "time": "Time", "as_written": "As written", "source": "Source"}
+        facts = {"unknown": "unknown", "timeline": columns, "fixtures": {"evals/demo/fixtures/repo": {"times": times, "results": []}}}
+        support.write_json(self.root / facts_rel, facts)
+        self.add_check(type="facts", facts=facts_rel, metric="numbers", sections=["Timeline"])
+        self.edit_json(self.checks_json, lambda d: d["evals"][0]["checks"][-1].pop("planted"))
+        errors, _ = self.run_checks()
+        self.assertFalse([e for e in errors if "checks.json" in e or "facts" in e], errors)
+        self.edit_json(self.checks_json, lambda d: d["evals"][0]["checks"][-1].update(metric="timeline") or d["evals"][0]["checks"][-1].pop("sections"))
+        self.assert_error("timeline needs a fixture with key times")
+        self.edit_json(self.root / facts_rel, lambda d: d["fixtures"]["evals/demo/fixtures/repo"]["times"][0].update(utc="2026-01-02 03:04:06"))
+        self.assert_error("local minus offset is")
+        self.edit_json(self.checks_json, lambda d: d["evals"][0]["checks"][-1].update(facts="evals/demo/fixtures/facts.json"))
+        self.assert_error("facts must be inside evals/demo/expected/")
+
+    def test_facts_and_text_check_shapes(self) -> None:
+        facts = {"type": "facts", "facts": "x.json"}
+        regex = {"type": "regex", "target": "response", "pattern": "x", "present": True}
+        headings = {"type": "headings", "required": ["A"]}
+        for check, expected in (
+            ({**facts, "metric": "cells"}, None),
+            ({**facts, "metric": "timeline", "min": 0.9}, None),
+            ({**facts, "metric": "numbers", "sections": ["Impact"]}, None),
+            ({**regex, "section": "Impact"}, None),
+            ({**headings, "target": "response"}, None),
+            ({**headings, "file": "x"}, None),
+            ({**headings, "target": "deliverable"}, None),
+            ({**facts, "metric": "cells", "target": "deliverable"}, None),
+            ({**facts, "metric": "cells", "target": "added"}, "target must be response or deliverable"),
+            ({**regex, "target": "deliverable", "file": "x"}, "file applies only to target 'added'"),
+            ({**facts, "metric": "x"}, "metric must be one of"),
+            ({**facts, "metric": "numbers"}, "needs sections"),
+            ({**facts, "metric": "cells", "min": 1}, "min does not apply"),
+            ({**facts, "metric": "timeline", "min": 2}, "min must be a number"),
+            ({**facts, "facts": "x.txt", "metric": "cells"}, "path of a .json file"),
+            ({**regex, "section": " "}, "section must be a non-empty string"),
+            ({**headings, "target": "repo"}, "target must be one of"),
+            ({**headings, "target": "response", "file": "x"}, "file applies only to target 'added'"),
+        ):
+            with self.subTest(check=check):
+                problems = common.validate_check({"expectation": 0, **check}, 2)
+                self.assertEqual(problems, []) if expected is None else self.assertTrue(any(expected in p for p in problems), problems)
+
     def test_raw_ground_truth_is_not_hashed(self) -> None:
         support.write(self.root / "evals/demo/expected/ground-truth/repo/raw/tool.json", "[]\n")
         support.write(self.root / "evals/demo/expected/ground-truth/repo/normalised.json", "{}\n")

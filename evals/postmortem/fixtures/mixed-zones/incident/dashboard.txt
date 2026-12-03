@@ -1,0 +1,3 @@
+Export of the checkout dashboard, panel "failed checkout requests".
+Failed share over the whole impact window, from the first errors until the rate was back to normal: 34% of checkout requests.
+Other payment methods (bank transfer, wallet): no failures in that window.

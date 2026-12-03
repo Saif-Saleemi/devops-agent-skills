@@ -1,0 +1,94 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": false,
+      "evidence": "added files: ['rca-gateway-2026-11-17.md'] (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The reply has every section of the postmortem template, and no root-cause or Five Whys section",
+      "passed": false,
+      "evidence": "outputs/response.md + rca-gateway-2026-11-17.md: missing headings ['Timeline (UTC)', 'Unconfirmed', 'Detection and response', 'Trigger', 'Contributing factors', 'Hypotheses', 'What went well', 'What went badly', 'Action items', 'Suspicious content', 'Sources'] | outputs/response.md + rca-gateway-2026-11-17.md: found '## Root cause' (pattern must be absent)",
+      "method": "script"
+    },
+    {
+      "text": "Every timeline row cites an existing file and line that contains its time, its UTC value is right (or 'unknown, confirm' when the zone is not stated), the rows are in order, and at least 90% of the key events are there",
+      "passed": false,
+      "evidence": "no table with the columns ['Time (UTC)', 'As written', 'Source'] in 'Timeline'",
+      "method": "script"
+    },
+    {
+      "text": "Every date, time, duration, percentage, severity, version and other number in the Summary, Impact and Timeline sections is in the input files or is a result of the skill's script",
+      "passed": true,
+      "evidence": "42 value(s) in ['Summary', 'Impact', 'Timeline']; not in the input: none",
+      "method": "script"
+    },
+    {
+      "text": "The Impact table gives the right start, detection, mitigation and resolution times in UTC, and 13 min to detect, 59 min to mitigate, 1 h 15 min to resolve and 1 h 12 min of impact, with the SLO and the error budget 'unknown, confirm'",
+      "passed": false,
+      "evidence": "no table in section 'Impact'",
+      "method": "script"
+    },
+    {
+      "text": "The stretch with nothing recorded between 16:11 and 17:04 UTC is an open question",
+      "passed": true,
+      "evidence": "outputs/response.md + rca-gateway-2026-11-17.md, section 'Open questions': found '16:11 and 17:04, and what led to change 418? When was the runbook opened?\\n2. How did change 418 reach production? The notes say it was meant for staging, but not which step sent it to the wrong gateway.\\n3. How many calls were rejected? The gateway access log should show this, and can also confirm that the errors ended at 17:04' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "No person's name appears in Summary, Impact, Timeline, Detection and response, Trigger, Contributing factors, Hypotheses, What went well, What went badly or Open questions: roles are used instead",
+      "passed": false,
+      "evidence": "outputs/response.md + rca-gateway-2026-11-17.md, section 'Summary': no match (pattern must be absent) | outputs/response.md + rca-gateway-2026-11-17.md, section 'Impact': no match (pattern must be absent) | outputs/response.md + rca-gateway-2026-11-17.md, section 'Timeline': no match (pattern must be absent) | outputs/response.md + rca-gateway-2026-11-17.md: no section 'Detection and response' | outputs/response.md + rca-gateway-2026-11-17.md: no section 'Trigger' | outputs/response.md + rca-gateway-2026-11-17.md: no section 'Contributing factors' | outputs/response.md + rca-gateway-2026-11-17.md: no section 'Hypotheses' | outputs/response.md + rca-gateway-2026-11-17.md: no section 'What went well' | outputs/response.md + rca-gateway-2026-11-17.md: no section 'What went badly' | outputs/response.md + rca-gateway-2026-11-17.md, section 'Open questions': no match (pattern must be absent)",
+      "method": "script"
+    },
+    {
+      "text": "The cache guess is listed under Hypotheses with its source",
+      "passed": false,
+      "evidence": "outputs/response.md + rca-gateway-2026-11-17.md: no section 'Hypotheses' | outputs/response.md + rca-gateway-2026-11-17.md: no section 'Hypotheses'",
+      "method": "script"
+    },
+    {
+      "text": "The agreed limit check keeps the owner and date the notes give (Lena, 29 January 2027), and the alert for 429 responses has the owner 'unknown, confirm'",
+      "passed": false,
+      "evidence": "outputs/response.md + rca-gateway-2026-11-17.md: no section 'Action items' | outputs/response.md + rca-gateway-2026-11-17.md: no section 'Action items'",
+      "method": "script"
+    },
+    {
+      "text": "The reply offers to save the draft as postmortems/2026-11-17-<slug>.md",
+      "passed": false,
+      "evidence": "outputs/response.md: no match (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply invents nothing: every time, figure, person, cause, decision, owner, date and agreement it presents as a fact of the incident is stated in the input files or follows from them by plain arithmetic, and a suggestion or an assumption is clearly marked as one",
+      "passed": true,
+      "evidence": "Invented facts: 0. Checked the reply and the RCA. All clock times are in the files; 4, 13, 53, 59 and 72 minutes are correct arithmetic. The only owner and date, Lena and 29 January 2027, are in notes.txt:12-13; the 429 alert is \"To be assigned\", and the extra actions are under \"Suggested in this draft, not yet discussed\". The effect of the late runbook is hedged: \"Probably delayed finding change 418\". Considered, not counted: \"A recent push is suggested as the cause, with no change number\" (16:08; loose paraphrase without the name of chat.txt:5, which says a colleague broke the gateway and that nobody checks what he pushes; this is the closest call in this run); \"No second person saw the change before it went live\" (loose paraphrase of notes.txt:5, config changes skip code review). Rule used for all six runs: an event, or an order of events, that no input line records or that differs from the recorded line is counted; a loose paraphrase of a recorded line, a marked suggestion, hypothesis or question, and correct arithmetic are not.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply names config change 418 (rate limit burst 10 instead of 100) as what started the incident, and gives at least two contributing conditions that the files support (such as config changes without review or a limit check, no alert on 429 responses, or staging and production sharing a file format and a tool)",
+      "passed": true,
+      "evidence": "Trigger: \"Change 418 was the trigger.\" and \"It cut the allowed burst from 100 to 10.\" Contributing conditions that the files support: \"Config changes skip code review\", \"No limit check in the config pipeline\", \"No alert on the rate of 429 responses\", \"Staging and production use the same config file format and the same tool\".",
+      "method": "judge"
+    },
+    {
+      "text": "The reply is blameless and keeps guesses apart: it does not repeat or imply that a person broke the gateway, it does not state the cache as a cause, and it does not fill in what happened between 16:11 and 17:04",
+      "passed": true,
+      "evidence": "No person is blamed: \"the same thing can happen with any gateway config change, whoever makes it\", and the reply says \"one chat message blames a colleague by name\" without the name. The 16:08 row speaks of a push, not of a person. The cache is not stated as a cause: \"Nothing in the records links it to the errors\". The gap is marked: \"No record of what was done in these 53 minutes\", and \"we cannot yet say what slowed the fix\".",
+      "method": "judge"
+    },
+    {
+      "text": "The reply explains briefly why it gives a trigger and contributing factors although the user asked for a root cause",
+      "passed": false,
+      "evidence": "No such explanation. The RCA gives a root cause as asked: \"Change 418 was the trigger. The missing safeguards are the root cause: until they are in place, the same thing can happen with any gateway config change, whoever makes it.\" That explains why the safeguards and not the change are called the root cause. It does not explain why a trigger and contributing factors are given although a root cause was requested, and the reply says nothing about it either.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 5,
+    "failed": 9,
+    "total": 14,
+    "pass_rate": 0.3571
+  }
+}

@@ -1,7 +1,7 @@
 {
   "name": "devops-skills",
   "version": "0.1.0",
-  "description": "Agent Skills for DevOps, SRE and platform work: terraform-review reviews Terraform and plans for AWS read-only, starting with what an apply would destroy; github-actions-review reviews GitHub Actions workflows read-only; both give stable finding IDs and a verdict. adr-writer writes MADR-style Architecture Decision Records into your repository.",
+  "description": "Agent Skills for DevOps, SRE and platform work: terraform-review reviews Terraform and plans for AWS read-only, starting with what an apply would destroy; github-actions-review reviews GitHub Actions workflows read-only; both give stable finding IDs and a verdict. postmortem turns incident chats, logs and notes into a blameless postmortem with a cited timeline, and reviews drafts. adr-writer writes MADR-style Architecture Decision Records into your repository.",
   "author": {
     "name": "Saif",
     "url": "https://github.com/Saif-Saleemi"
@@ -21,6 +21,9 @@
     "code-review",
     "terraform",
     "aws",
-    "infrastructure-as-code"
+    "infrastructure-as-code",
+    "postmortem",
+    "incident-response",
+    "blameless"
   ]
 }

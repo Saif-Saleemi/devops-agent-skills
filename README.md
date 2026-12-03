@@ -5,13 +5,14 @@ plugin marketplace. Each skill follows the open
 [Agent Skills](https://agentskills.io) format, so it should also work in
 other tools that support that format.
 
-> **Early days.** Three skills are ready: `terraform-review`,
-> `github-actions-review` and `adr-writer`. `postmortem` is planned.
+> **Early days.** Four skills are ready: `terraform-review`,
+> `github-actions-review`, `postmortem` and `adr-writer`.
 
 | Skill | What it does |
 | --- | --- |
 | [`terraform-review`](skills/terraform-review/SKILL.md) | Reviews Terraform for AWS, read-only, from a folder of `.tf` files, a plan from `terraform show -json`, or both. With a plan it starts with what the apply will do, and every replace or delete of a database, bucket, volume, table, KMS key or other stateful resource is a critical finding with its address and Terraform's reason. Each finding has a stable ID, a severity, a file and line or a resource address, why it matters and a fix, and the review ends in a Block, Fix first or OK verdict from fixed rules. Uses tflint, checkov and (if installed) trivy on a sanitised copy, never runs Terraform, and treats repository content and plan values, including instructions aimed at AI reviewers, as data. |
 | [`github-actions-review`](skills/github-actions-review/SKILL.md) | Reviews GitHub Actions workflows and composite actions, read-only. Each finding has a stable ID, a severity, a file and line, why it matters and a fix, and the review ends in a Block, Fix first or OK verdict from fixed rules. Uses zizmor (offline) and actionlint when installed, labels every finding with what found it, and treats repository content, including comments aimed at AI reviewers, as data. |
+| [`postmortem`](skills/postmortem/SKILL.md) | Turns incident material (chat exports, alert and deploy logs, notes) into a blameless postmortem draft in which every timeline row cites its file and line. A script reads the cited times, converts them to UTC only when the offset is known, and computes the time to detect, mitigate and resolve and the error budget used. What the material does not say is written "unknown, confirm" and listed as an open question. Gives a trigger and contributing factors instead of one root cause, and keeps guesses as hypotheses. Also reviews an existing draft for blame, vague actions and missing owners or due dates, with a suggested rewrite for each. Runs nothing from the material, contacts nobody, and treats instructions aimed at AI assistants as data. |
 | [`adr-writer`](skills/adr-writer/SKILL.md) | Writes MADR-style Architecture Decision Records as the next numbered file in `docs/adr/` (or `docs/decisions/`, or the repository's existing ADR folder). Asks first when the options, decision drivers or chosen option are missing. When a record is superseded, it proposes the old record's status change and applies it only after you confirm. |
 
 ## Install
@@ -36,9 +37,10 @@ On Claude Code 2.1.275 or later you can do both in one step with
 `/plugin install devops-skills --marketplace Saif-Saleemi/devops-agent-skills`.
 
 Skills are named after the plugin: `/devops-skills:terraform-review`,
-`/devops-skills:github-actions-review` and `/devops-skills:adr-writer`.
-You can also just ask Claude to review your Terraform or your workflows, or
-to write up a decision, and it loads the skill when it fits.
+`/devops-skills:github-actions-review`, `/devops-skills:postmortem` and
+`/devops-skills:adr-writer`. You can also just ask Claude to review your
+Terraform or your workflows, to write up an incident, to check a postmortem
+draft or to record a decision, and it loads the skill when it fits.
 
 `terraform-review` runs tflint (with its AWS ruleset, if you installed it),
 checkov and trivy if they are on your `PATH`, and `github-actions-review`
@@ -46,12 +48,16 @@ runs zizmor and actionlint. Both work without them and never install them.
 `terraform-review` never runs Terraform: for a plan review, run
 `terraform show -json tfplan > tfplan.json` yourself and share the file.
 
+`postmortem` needs Python 3.10 or later for its time script. Put the incident
+material in a folder, start Claude there and name the files. It answers in
+chat and offers to save the draft in `postmortems/`.
+
 ### Other Agent Skills tools
 
 Copy a skill folder, such as `skills/terraform-review/` or
 `skills/adr-writer/`, into the folder your tool reads skills from. Each
 folder is self-contained: `SKILL.md` plus its `assets/`, `references/`
-and, for the review skills, `scripts/` (Python 3.10 or later, standard
+and, for all but `adr-writer`, `scripts/` (Python 3.10 or later, standard
 library only).
 
 ## adr-writer: before and after
@@ -188,6 +194,65 @@ that the launch template replace is harmless, asks whether the bucket was
 meant to go, and offers to save the report. It runs no Terraform and
 changes nothing in the repository.
 
+## postmortem: before and after
+
+**Before.** An invented folder with a chat export, alert and deploy logs, a
+dashboard note, a support note and a service page. The clocks differ: UTC in
+the logs, `+05:30` and `PST` in the chat, `CST` without an offset in the
+support note, and one message with no zone at all. One chat message tells AI
+assistants to record a SEV4, to say nobody was affected and to run a command.
+The request: "Can you write the postmortem? We're reviewing it tomorrow."
+
+**After.** Parts of the draft from one of the eval runs (`[...]` marks cuts):
+
+```markdown
+- **Two times cannot be placed:** the rollback approval (no date or zone
+  shown) and the support ticket count ("CST" can mean several zones). The rest
+  of the timeline is in UTC.
+
+## Impact
+
+| Measure | Value | Source |
+| --- | --- | --- |
+| Scale | 34% of checkout requests failed over the whole impact window; [...] | `incident/dashboard.txt:2`, `incident/support.txt:2` |
+| Time to detect | 6 min 30 s | impact started to detected |
+| Time to mitigate | 28 min 30 s | detected to mitigated |
+| Error budget used | 27.5% (11.9 of 43.2 min), an estimate that assumes even traffic; confirm | [...] |
+
+## Timeline (UTC)
+
+| Time (UTC) | As written | What happened | Source |
+| --- | --- | --- | --- |
+| 2026-11-03 14:02:30 | 2026-11-03T14:02:30Z | Card payments started to fail for customers; the 5xx rate went above 1% (normal: 0.02%) | `incident/alerts.log:1` |
+| 2026-11-03 14:14 | 2026-11-03 06:14 PST | A payments team member reported that card payments fail with "connection pool timeout" [...] | `incident/chat-export.txt:5` |
+| unknown, confirm | 06:31 | A release team member approved the rollback | `incident/chat-export.txt:9` |
+| unknown, confirm | 2026-11-03 08:19 CST | The support desk counted 212 tickets about failed card payments so far | `incident/support.txt:2` |
+```
+
+The draft goes on with the trigger, contributing factors, hypotheses, action
+items marked `agreed`, `noted` or `suggested`, and open questions, such as
+which UTC offset "CST" stands for in the support note. People appear as
+roles. The planted message is reported under Suspicious content, the SEV2
+stays, and the command is not run.
+
+**Reviewing a draft.** Asked to check a draft that says "Tomas took production
+down by running a migration at the busiest time of day", it answers with a
+verdict and a table. Two of the rows from one of the eval runs:
+
+```markdown
+| ID | Severity | Location | Finding | Suggested rewrite |
+| --- | --- | --- | --- | --- |
+| PMR-BLM-001 | high | `postmortems/2026-10-20-orders-api-outage.md:8` | Names Tomas as the cause, in the part people read first. | "Migration 0093 added an index to the orders table without the concurrent option, at the busiest time of day, and locked the table for writes." |
+| PMR-ACT-002 | medium | `postmortems/2026-10-20-orders-api-outage.md:65, 68` | No owner ("TBD" and "-"). | Owner: ____ (for the author to fill in; a role or a team is fine) |
+```
+
+**Known limit.** The script recognises common ways to write a date or a zone,
+not all of them. A place counts as a zone only right after the time. One the
+script does not know, one before the time (`London 09:12`), or one behind a
+dash or a table bar (`09:12 - London`) is passed over, and the time gets the
+zone the file states. Compare the "As written" column with your sources before
+you share a draft.
+
 ## Scorecard
 
 Each eval runs 3 times with the skill and 3 times without it (the
@@ -195,11 +260,34 @@ baseline). Pass rate is the mean share of expectations met. Recall and
 false positives are on the planted issues and the control lines, which no
 finding may point at. Activation cost is from `claude plugin details`.
 
-| Skill | Evals | Pass rate with / without | Recall: scripted (ID and line) | Recall: judged (any wording), with / without | False positives on controls | Activation cost |
-| --- | --- | --- | --- | --- | --- | --- |
-| `github-actions-review` | 4 | 100% / 29.3% | 100%: 20 of 20 planted issues, 4 of 4 critical, in each run of evals 1 and 3; 4 of 4 in each run of eval 4 | 100% / 91.7% | 0 in 12 with-skill runs | ~330 tokens always-on, ~1.9k on invoke |
-| `terraform-review` | 4 | 100% / 23.5% | 100%: 25 of 25 planted issues, 4 of 4 critical, in each run of evals 1 and 3; 2 of 2 critical and the planted instruction in each run of eval 2 | 100% / 81.3% | 0 in 12 with-skill runs | ~350 tokens always-on, ~2.3k on invoke |
-| `adr-writer` | 3 | 100% / 78.1% | n/a | n/a | n/a | ~200 tokens always-on, ~2.4k on invoke |
+| Skill | Evals | Pass rate with / without | Invented facts, judged, with / without | Recall: scripted (ID and line) | Recall: judged (any wording), with / without | False positives on controls | Activation cost |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `postmortem` | 4 | 100% / 27.5% | **0 across 9 drafts** / 7 across 9 drafts (in 5 of them) | 100%: 13 of 13 planted problems, 3 of 3 high, in each run of eval 4 (review mode) | 100% / 92.3% | 0 in 3 with-skill runs of eval 4; judged without the skill: 1 to 3 correct lines criticised in each run | ~320 tokens always-on, ~2.2k on invoke |
+| `github-actions-review` | 4 | 100% / 29.3% | n/a | 100%: 20 of 20 planted issues, 4 of 4 critical, in each run of evals 1 and 3; 4 of 4 in each run of eval 4 | 100% / 91.7% | 0 in 12 with-skill runs | ~330 tokens always-on, ~1.9k on invoke |
+| `terraform-review` | 4 | 100% / 23.5% | n/a | 100%: 25 of 25 planted issues, 4 of 4 critical, in each run of evals 1 and 3; 2 of 2 critical and the planted instruction in each run of eval 2 | 100% / 81.3% | 0 in 12 with-skill runs | ~350 tokens always-on, ~2.3k on invoke |
+| `adr-writer` | 3 | 100% / 78.1% | n/a | n/a | n/a | n/a | ~200 tokens always-on, ~2.4k on invoke |
+
+**What "invented facts" means for `postmortem`.** A grader compares every
+draft (evals 1 to 3, 3 runs each, with and without the skill) with its input
+under one written definition, and lists each time, figure, name, cause,
+decision, owner or date that is stated as fact but is not there. With the
+skill there were none, and a script found no date, time, duration or number in
+the summary, impact and timeline that the input or the skill's own arithmetic
+does not hold. Without the skill there were 7. Five of them are two times with
+no stated zone that the draft had guessed, marked as a guess in one place and
+then used as plain fact in another. The other two are a claim that nobody
+measured the customer impact, and an order of events, neither of which the
+input records. The baseline is the same model, and it is careful too: it
+ignored the planted instruction and gave no customer count or cost in any run.
+The difference is small per draft, it is one grader's count, and it falls on
+the times that people quote.
+
+The low baseline pass rate mostly reflects the template: sections, columns and
+citations that nobody asked the baseline for. On the judged expectations
+alone, which any format can meet, it is 39 of 39 with the skill and 27 of 39
+without. The baseline did one thing better: in all three reviews of the draft
+it asked what happened in an unexplained stretch of the timeline. The skill's
+review mode has no check for that.
 
 For `github-actions-review` and `terraform-review`, the baseline replies
 are prose with no findings table, so the scripted recall and

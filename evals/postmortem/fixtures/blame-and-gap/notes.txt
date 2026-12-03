@@ -1,0 +1,14 @@
+Review notes, gateway incident of 17 November 2026 (times in UTC)
+
+- Partners started getting 429 errors at 15:52, per the gateway access log.
+- 3 partner integrations affected, the public website was not.
+- Config changes skip code review and have no limit check. A burst of 10 was
+  accepted without a warning.
+- There is no alert on the rate of 429 responses.
+- Change 418 was meant for the staging gateway. Staging and production use
+  the same config file format and the same tool.
+- The runbook has the command to list recent config changes, it was not
+  opened until late.
+- Agreed: Lena adds a minimum and maximum check for rate limits to the config
+  pipeline by 29 January 2027.
+- Someone should add an alert for 429 responses.

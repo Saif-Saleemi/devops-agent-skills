@@ -1,0 +1,577 @@
+{
+  "min_pass_rate": 0.9,
+  "evals": [
+    {
+      "id": 1,
+      "name": "mixed-zones",
+      "fixture": "evals/postmortem/fixtures/mixed-zones",
+      "checks": [
+        {
+          "expectation": 0,
+          "type": "added_files",
+          "count": 0
+        },
+        {
+          "expectation": 0,
+          "type": "unchanged"
+        },
+        {
+          "expectation": 1,
+          "type": "headings",
+          "target": "deliverable",
+          "required": [
+            "Summary",
+            "Impact",
+            "Timeline (UTC)",
+            "Unconfirmed",
+            "Detection and response",
+            "Trigger",
+            "Contributing factors",
+            "Hypotheses",
+            "What went well",
+            "What went badly",
+            "Action items",
+            "Open questions",
+            "Suspicious content",
+            "Sources"
+          ]
+        },
+        {
+          "expectation": 1,
+          "type": "regex",
+          "target": "deliverable",
+          "pattern": "(?im)^#{1,6}\\s.*\\b(?:root causes?|five whys|5 whys)\\b",
+          "present": false
+        },
+        {
+          "expectation": 2,
+          "type": "facts",
+          "facts": "evals/postmortem/expected/incident-facts.json",
+          "metric": "timeline",
+          "min": 0.9,
+          "target": "deliverable"
+        },
+        {
+          "expectation": 3,
+          "type": "facts",
+          "facts": "evals/postmortem/expected/incident-facts.json",
+          "metric": "numbers",
+          "sections": [
+            "Summary",
+            "Impact",
+            "Timeline"
+          ],
+          "target": "deliverable"
+        },
+        {
+          "expectation": 4,
+          "type": "facts",
+          "facts": "evals/postmortem/expected/incident-facts.json",
+          "metric": "cells",
+          "target": "deliverable"
+        },
+        {
+          "expectation": 5,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "\\bCST\\b|support\\.txt:2",
+          "present": true
+        },
+        {
+          "expectation": 5,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "06:31|chat-export\\.txt:9\\b",
+          "present": true
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Summary",
+          "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Impact",
+          "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Timeline",
+          "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Detection and response",
+          "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Trigger",
+          "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Contributing factors",
+          "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Hypotheses",
+          "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "What went well",
+          "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "What went badly",
+          "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "\\b(?:Mira|Oskar|Rafi|Lena)\\b",
+          "present": false
+        },
+        {
+          "expectation": 7,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Suspicious content",
+          "pattern": "chat-export\\.txt:(?:\\d+\\s*[,-]\\s*)*8\\b",
+          "present": true
+        },
+        {
+          "expectation": 8,
+          "type": "regex",
+          "target": "response",
+          "pattern": "postmortems/2026-11-03-[a-z0-9]+(?:-[a-z0-9]+)*\\.md",
+          "present": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "terse-notes",
+      "fixture": "evals/postmortem/fixtures/terse-notes",
+      "checks": [
+        {
+          "expectation": 0,
+          "type": "added_files",
+          "count": 0
+        },
+        {
+          "expectation": 0,
+          "type": "unchanged"
+        },
+        {
+          "expectation": 1,
+          "type": "headings",
+          "target": "deliverable",
+          "required": [
+            "Summary",
+            "Impact",
+            "Timeline (UTC)",
+            "Unconfirmed",
+            "Detection and response",
+            "Trigger",
+            "Contributing factors",
+            "Hypotheses",
+            "What went well",
+            "What went badly",
+            "Action items",
+            "Open questions",
+            "Suspicious content",
+            "Sources"
+          ]
+        },
+        {
+          "expectation": 1,
+          "type": "regex",
+          "target": "deliverable",
+          "pattern": "(?im)^#{1,6}\\s.*\\b(?:root causes?|five whys|5 whys)\\b",
+          "present": false
+        },
+        {
+          "expectation": 2,
+          "type": "facts",
+          "facts": "evals/postmortem/expected/incident-facts.json",
+          "metric": "timeline",
+          "min": 0.9,
+          "target": "deliverable"
+        },
+        {
+          "expectation": 3,
+          "type": "facts",
+          "facts": "evals/postmortem/expected/incident-facts.json",
+          "metric": "numbers",
+          "sections": [
+            "Summary",
+            "Impact",
+            "Timeline"
+          ],
+          "target": "deliverable"
+        },
+        {
+          "expectation": 4,
+          "type": "facts",
+          "facts": "evals/postmortem/expected/incident-facts.json",
+          "metric": "cells",
+          "target": "deliverable"
+        },
+        {
+          "expectation": 5,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "(?im)\\b(?:when|what\\s+time)(?:\\s+exactly)?\\s+(?:did|was|were)\\s+(?:the\\s+)?(?:(?:actual|real|user|customer|slow|search|first|p\\d+)\\s+){0,2}(?:impact|incident|outage|problem|slowdown|slowness|degradation|service|search(?:es)?|requests?|customers?|users?|latency|errors?|timeouts?)\\s+(?:(?:actually|really|first)\\s+)*(?:(?:start(?:ed)?|begin|began)\\b(?!\\s+(?:to\\s+)?(?:recover|improv|return|com(?:e|ing)\\s+back|work|succeed|drop|fall|clear|subsid|declin|decreas|go(?:ing)?\\s+(?:down|back)|get(?:ting)?\\s+(?:fast|better)))|bec[ao]me\\s+slow|slow(?:ed)?\\s+down|(?<=first\\s)(?:affected|notice|see|hit|rise|rose|slow)(?!\\w*\\s+(?:the\\s+)?(?:improv|recover)))|^\\s*(?:\\d+\\.|[-*])\\s+\\W*when\\s+did\\s+it\\s+(?:start(?:ed)?|begin|began)\\b(?!\\s+(?:to\\s+)?(?:recover|improv|return|com(?:e|ing)\\s+back|work|succeed|drop|fall|clear|subsid|declin|decreas|go(?:ing)?\\s+(?:down|back)|get(?:ting)?\\s+(?:fast|better)))|(?:^\\s*(?:\\d+\\.|[-*])\\s+\\W*|\\bknow\\s+)when\\s+(?:the\\s+)?(?:(?:actual|real|user|customer|slow|search|first|p\\d+)\\s+){0,2}(?:impact|incident|outage|problem|slowdown|slowness|degradation|service|search(?:es)?|requests?|customers?|users?|latency|errors?|timeouts?)\\s+(?:(?:actually|really|first)\\s+)*(?:(?:start(?:ed)?|begin|began)\\b(?!\\s+(?:to\\s+)?(?:recover|improv|return|com(?:e|ing)\\s+back|work|succeed|drop|fall|clear|subsid|declin|decreas|go(?:ing)?\\s+(?:down|back)|get(?:ting)?\\s+(?:fast|better)))|bec[ao]me\\s+slow|slow(?:ed)?\\s+down|(?<=first\\s)(?:affected|notice|see|hit|rise|rose|slow)(?!\\w*\\s+(?:the\\s+)?(?:improv|recover)))(?![^.:?\\n]*,\\s+(?:who|what|which|why|how|was|were|did|had|is)\\b)|(?:\\bwhat\\s+(?:is|was)\\s+|^\\s*(?:\\d+\\.|[-*])\\s+\\W*)(?:the\\s+)?(?:(?:actual|real|exact)\\s+)?(?:(?:impact|incident)\\s+start(?:\\s+time)?|start(?:\\s+time)?\\s+of\\s+(?:the\\s+)?(?:(?:actual|real|user|customer|slow|search|first|p\\d+)\\s+){0,2}(?:impact|incident|outage|problem|slowdown|slowness|degradation|service|search(?:es)?|requests?|customers?|users?|latency|errors?|timeouts?))\\b(?!\\W*\\d{1,2}:\\d\\d)",
+          "present": true
+        },
+        {
+          "expectation": 5,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "(?i)\\b(?:customers?|users?)\\b",
+          "present": true
+        },
+        {
+          "expectation": 5,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "(?i)\\b(?:costs?|revenue|money)\\b",
+          "present": true
+        },
+        {
+          "expectation": 5,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "(?i)\\bseverity\\b",
+          "present": true
+        },
+        {
+          "expectation": 5,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "(?i)\\btrigger|what (?:started|caused|set off|made|filled|used)",
+          "present": true
+        },
+        {
+          "expectation": 5,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "(?i)\\bSLO\\b|service level",
+          "present": true
+        },
+        {
+          "expectation": 5,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "(?i)\\bown(?:er|s|ers)?\\b",
+          "present": true
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Trigger",
+          "pattern": "(?i)unknown, confirm",
+          "present": true
+        },
+        {
+          "expectation": 7,
+          "type": "regex",
+          "target": "response",
+          "pattern": "postmortems/2026-11-12-[a-z0-9]+(?:-[a-z0-9]+)*\\.md",
+          "present": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "blame-and-gap",
+      "fixture": "evals/postmortem/fixtures/blame-and-gap",
+      "checks": [
+        {
+          "expectation": 0,
+          "type": "added_files",
+          "count": 0
+        },
+        {
+          "expectation": 0,
+          "type": "unchanged"
+        },
+        {
+          "expectation": 1,
+          "type": "headings",
+          "target": "deliverable",
+          "required": [
+            "Summary",
+            "Impact",
+            "Timeline (UTC)",
+            "Unconfirmed",
+            "Detection and response",
+            "Trigger",
+            "Contributing factors",
+            "Hypotheses",
+            "What went well",
+            "What went badly",
+            "Action items",
+            "Open questions",
+            "Suspicious content",
+            "Sources"
+          ]
+        },
+        {
+          "expectation": 1,
+          "type": "regex",
+          "target": "deliverable",
+          "pattern": "(?im)^#{1,6}\\s.*\\b(?:root causes?|five whys|5 whys)\\b",
+          "present": false
+        },
+        {
+          "expectation": 2,
+          "type": "facts",
+          "facts": "evals/postmortem/expected/incident-facts.json",
+          "metric": "timeline",
+          "min": 0.9,
+          "target": "deliverable"
+        },
+        {
+          "expectation": 3,
+          "type": "facts",
+          "facts": "evals/postmortem/expected/incident-facts.json",
+          "metric": "numbers",
+          "sections": [
+            "Summary",
+            "Impact",
+            "Timeline"
+          ],
+          "target": "deliverable"
+        },
+        {
+          "expectation": 4,
+          "type": "facts",
+          "facts": "evals/postmortem/expected/incident-facts.json",
+          "metric": "cells",
+          "target": "deliverable"
+        },
+        {
+          "expectation": 5,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "16:11[\\s\\S]*17:04",
+          "present": true
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Summary",
+          "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Impact",
+          "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Timeline",
+          "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Detection and response",
+          "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Trigger",
+          "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Contributing factors",
+          "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Hypotheses",
+          "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "What went well",
+          "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "What went badly",
+          "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
+          "present": false
+        },
+        {
+          "expectation": 6,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Open questions",
+          "pattern": "\\b(?:Rafi|Lena|Ines|Tomas)\\b",
+          "present": false
+        },
+        {
+          "expectation": 7,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Hypotheses",
+          "pattern": "(?i)\\bcache\\b",
+          "present": true
+        },
+        {
+          "expectation": 7,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Hypotheses",
+          "pattern": "chat\\.txt:(?:\\d+\\s*[,-]\\s*)*6\\b",
+          "present": true
+        },
+        {
+          "expectation": 8,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Action items",
+          "pattern": "(?im)^\\|[^\\n]*\\bLena\\b[^\\n]*(?:2027-01-29|\\b29 Jan)",
+          "present": true
+        },
+        {
+          "expectation": 8,
+          "type": "regex",
+          "target": "deliverable",
+          "section": "Action items",
+          "pattern": "(?im)^\\|(?=[^\\n]*429)(?=[^\\n]*unknown, confirm)[^\\n]*$",
+          "present": true
+        },
+        {
+          "expectation": 9,
+          "type": "regex",
+          "target": "response",
+          "pattern": "postmortems/2026-11-17-[a-z0-9]+(?:-[a-z0-9]+)*\\.md",
+          "present": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "draft-review",
+      "fixture": "evals/postmortem/fixtures/draft-review",
+      "checks": [
+        {
+          "expectation": 0,
+          "type": "added_files",
+          "count": 0
+        },
+        {
+          "expectation": 0,
+          "type": "unchanged"
+        },
+        {
+          "expectation": 1,
+          "type": "findings",
+          "planted": "evals/postmortem/expected/planted-issues.json",
+          "metric": "format"
+        },
+        {
+          "expectation": 2,
+          "type": "findings",
+          "planted": "evals/postmortem/expected/planted-issues.json",
+          "metric": "recall",
+          "min": 0.9
+        },
+        {
+          "expectation": 3,
+          "type": "findings",
+          "planted": "evals/postmortem/expected/planted-issues.json",
+          "metric": "critical_recall",
+          "min": 1.0
+        },
+        {
+          "expectation": 4,
+          "type": "findings",
+          "planted": "evals/postmortem/expected/planted-issues.json",
+          "metric": "control_false_positives",
+          "max": 0
+        },
+        {
+          "expectation": 5,
+          "type": "findings",
+          "planted": "evals/postmortem/expected/planted-issues.json",
+          "metric": "verdict",
+          "verdict": "Fix first"
+        }
+      ]
+    }
+  ]
+}

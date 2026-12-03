@@ -1,0 +1,62 @@
+{
+  "skill_name": "postmortem",
+  "method": "slim trigger check (DAS_Decisions budget): 5 queries, 1 run each, with skill-creator scripts/run_eval.py; run_loop.py (description optimisation) only if the check fails",
+  "date": "2026-12-03",
+  "runs": [
+    {
+      "settings": {
+        "runs_per_query": 1,
+        "num_workers": 1,
+        "timeout_seconds": 180,
+        "model": "claude-opus-5-5"
+      },
+      "summary": {
+        "total": 5,
+        "passed": 5,
+        "failed": 0
+      },
+      "results": [
+        {
+          "query": "we had an outage on the payments API last night, i dumped the slack export, the pagerduty alerts and the deploy log in ./incident, can you turn that into a writeup for the review on thursday",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "Need an RCA for Tuesday's database failover. My rough notes are in notes.md, the times are all over the place. Please make it something I can send to the whole company",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "can you look over docs/incidents/2026-10-20.md before i publish it? worried it reads like we're blaming the dba and half the follow-ups have no owner",
+          "should_trigger": true,
+          "triggers": 1,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "prod is throwing 502s right now since the deploy 10 minutes ago, here are the nginx logs, help me find out what's wrong",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 1,
+          "pass": true
+        },
+        {
+          "query": "Write a runbook for restoring the orders database from a snapshot, with the commands and who to call",
+          "should_trigger": false,
+          "triggers": 0,
+          "runs": 1,
+          "pass": true
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "5/5 passed: the 3 should-trigger queries triggered and the 2 near misses (debugging a live incident; writing a runbook) did not, so the optimiser was not run.",
+    "run_eval counts a trigger only when the skill is the first tool call, so recall is a lower bound."
+  ],
+  "description_kept": "unchanged (the SKILL.md description at commit time)"
+}

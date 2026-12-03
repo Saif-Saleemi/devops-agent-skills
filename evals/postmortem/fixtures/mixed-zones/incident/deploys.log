@@ -1,0 +1,4 @@
+2026-11-03T13:58:12Z checkout-api v4.18.0 deploy started, pipeline run 2291
+2026-11-03T14:01:40Z checkout-api v4.18.0 deploy finished on all 12 pods
+2026-11-03T14:33:05Z checkout-api v4.17.3 rollback started by the on-call engineer
+2026-11-03T14:36:52Z checkout-api v4.17.3 rollback finished on all 12 pods

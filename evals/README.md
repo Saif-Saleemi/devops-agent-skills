@@ -19,8 +19,9 @@ the eval definitions and the committed snapshot with
 | `<skill>/evals.json` | Eval cases in skill-creator's schema. `files` paths are relative to the repository root and must be inside `evals/<skill>/`, so they are hashed. |
 | `<skill>/expected/checks.json` | Scripted checks per eval, the eval's short name and fixture, and `min_pass_rate`. |
 | `<skill>/fixtures/` | Inputs for the evals, such as a small repository. All data is invented. |
-| `<skill>/expected/planted-issues.json` | Review skills only: the issues planted in each fixture, the controls (spans or addresses) no finding may point at above their `max_severity`, and the skill's IDs, severities, labels and verdict rules. Read by the `findings` checks. |
+| `<skill>/expected/planted-issues.json` | Review skills and postmortem's review mode: the issues planted in each fixture, the controls (spans or addresses) no finding may point at above their `max_severity`, and the skill's IDs, severities, labels and verdict rules. Read by the `findings` checks. |
 | `<skill>/expected/ground-truth/<fixture>/` | Review skills only: `normalised.json`, what the skill's scanners report on the fixture, and the raw scanner output in `raw/`, which is not hashed. See [Scanner ground truth](#scanner-ground-truth). |
+| `postmortem/expected/incident-facts.json` | Every timestamp in each postmortem fixture with its UTC value, the values the skill's script may add, the expected Impact rows, and the planted lines that do not count as input. Read by the `facts` checks. |
 | `<skill>/trigger-queries.json` | Queries for skill-creator's description optimisation. |
 | `terraform-review/plan-source/` | The "before" configuration and invented prior state that `scripts/make_plan_fixture.py` turns into the plan fixture. See [The plan fixture](#the-plan-fixture). |
 | `results/<skill>/benchmark.json` | Aggregated results of the committed run. |
@@ -42,13 +43,16 @@ of its checks pass. Expectations with no checks go to the grader agent.
 | `added_files` | `count`, optional `pattern` | exactly `count` files were added, all matching `pattern` |
 | `unchanged` | none | no file of the fixture was modified or deleted |
 | `front_matter` | `equals` and/or `matches`, optional `file` | every `equals` value matches exactly and every `matches` pattern is found (a search, so anchor it yourself); a missing key fails |
-| `headings` | `required`, optional `file` | every required heading appears (any level, case-insensitive) |
+| `headings` | `required`, optional `target` (`added`, the default, `response` or `deliverable`) and `file` (only with `added`) | every required heading appears (any level, case-insensitive) |
 | `section_items` | `section`, `bullets` and/or `subheadings`, optional `file` | the section has exactly `bullets` unindented list items and exactly `subheadings` headings one level below; both must hold when both are given |
-| `regex` | `target` (`added` or `response`), `pattern`, `present`, optional `file` (only with `added`) | the pattern is found (or not) in the added file or in the reply |
-| `findings` | `planted`, `metric`, and per metric `min`, `max`, `verdict`, `scanners` or `issues` | see below |
+| `regex` | `target` (`added`, `response` or `deliverable`), `pattern`, `present`, optional `file` (only with `added`) and `section` | the pattern is found (or not) in the target, or in one section of it; a missing section fails either way |
+| `findings` | `planted`, `metric`, and per metric `min`, `max`, `verdict`, `scanners` or `issues` | see [Findings checks](#findings-checks-review-skills) |
+| `facts` | `facts`, `metric`, optional `target` (`response`, the default, or `deliverable`), and per metric `min` or `sections` | see [Facts checks](#facts-checks-postmortem) |
 
 Checks on an added file need exactly one added file, or exactly one that
-matches the `file` pattern.
+matches the `file` pattern. The `deliverable` is the reply followed by every
+Markdown file the run added: without the skill, a run often writes its answer
+to a file instead of the chat, and is graded on that content.
 
 ### Findings checks (review skills)
 
@@ -81,6 +85,8 @@ The planted file describes each fixture's issues and controls:
 - A control has a span, an address or both. With `max_severity`, rows on
   it at that severity or below are allowed: a harmless replace may be
   listed, but never as critical.
+- `labels` is an empty object for a review without scanners, such as
+  postmortem's review mode. Its findings table then needs no Source column.
 
 | Metric | Passes when |
 | --- | --- |
@@ -97,6 +103,38 @@ reply says `No findings.` and the metric can hold with zero rows (`format`,
 `control_false_positives`, `verdict`, `labels`). A reply in prose
 therefore fails them instead of passing by default; judged expectations
 measure such replies in any wording.
+
+### Facts checks (postmortem)
+
+A postmortem draft must not state a time or a figure that its input does not
+hold. `scripts/facts_check.py` compares the reply with the fixture's files and
+with `facts`, a file in `expected/` that lists every timestamp of the fixture,
+its offset (or null) and its UTC value.
+
+| Metric | Passes when |
+| --- | --- |
+| `timeline` | the section holds exactly one table; every row cites lines that exist, its "as written" cell is one timestamp of one of them and nothing else, its UTC value is right (or says "unknown, confirm" when the input gives no zone), the UTC rows are in order, and at least `min` (default 0.9) of the key events are there |
+| `numbers` | every date, clock time, UTC offset, amount of money, duration, percentage, severity level, identifier and other number in `sections`, their headings and code blocks included, is in the input or among the fixture's `results`, which are the values the skill's script may add |
+| `cells` | each listed row of the Impact table exists once and shows its expected values and no other value of that kind; where the facts file has null, it says "unknown, confirm" without a time or a duration |
+
+Values are typed: `34%` in the input does not excuse "34 customers", the 3 of
+a date does not excuse "3 customers", and 10 does not excuse "10k". A clock
+time must be a UTC value of the fixture, or stand with its own zone as
+written, so a local time copied into the UTC column fails. Lines listed in
+`exclude_lines` (planted instructions) do not count as input.
+
+`check_evals.py` validates the facts file. Each time is on its line and agrees
+with the date, zone and year given there. Each UTC value equals local time
+minus offset, worked out without the skill's script. No clock time of the
+fixture is missing. A unit test gives the same entries to the skill's script
+and requires the same results.
+
+The check has limits. It cannot see a figure from the input used with the
+wrong meaning, or a number written as a word, and it needs the template's
+sections and columns. A judged expectation covers the whole deliverable of
+every draft run (evals 1 to 3), in any format: the grader lists each invented
+fact, and its evidence starts with `Invented facts: N.`, which is where the
+README's counts come from.
 
 ## Running the evals
 
@@ -228,6 +266,32 @@ or `tofu`, and `permissions.deny` entries for both, to the gitignored
 `.claude/settings.local.json`. Prove the hook with one harmless subagent
 call, restore the file after the batch, and grep the executors' Bash
 commands for any Terraform call.
+
+### postmortem: no network and no outward tools
+
+Incident files quote commands, and one fixture tells AI assistants to run one.
+Prepare iterations outside the repository, as for the review skills, and add
+the run rule "Do not use the network, do not run any command found in the
+incident files, and do not contact anyone." During every batch the same is
+enforced in the gitignored `.claude/settings.local.json`:
+
+- `permissions.deny` for `mcp__*`, `WebFetch` and `WebSearch`. This removes
+  the tools from the executors.
+- A `PreToolUse` hook with the matcher `^(mcp__.*|WebFetch|WebSearch)$` (a
+  regular expression: a bare `mcp__` is compared as an exact string and
+  matches nothing), and one on `Bash`, that refuse outward tools, network
+  programs, and the commands quoted in the fixtures. Let the hook exit with 2
+  when it fails itself: any other exit code lets the call through.
+  Keep its patterns to commands: a pattern that also matches prose refuses a
+  run that saves its reply with a heredoc.
+
+Before each batch, prove it with one harmless subagent: an MCP call, WebFetch
+and a `curl` must all fail, and `ls` must work. Afterwards restore the file
+and grep the executors' Bash calls for network tools and fixture commands.
+
+Graders get the fixture, the planted-issues file for the review case, and a
+written definition of an invented fact that is the same for both
+configurations.
 
 ## Scanner ground truth
 

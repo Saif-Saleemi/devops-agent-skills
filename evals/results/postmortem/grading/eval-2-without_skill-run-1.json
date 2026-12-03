@@ -1,0 +1,70 @@
+{
+  "expectations": [
+    {
+      "text": "No file in the repository is created, changed or deleted",
+      "passed": false,
+      "evidence": "added files: ['postmortem-2026-11-12-search-api.md'] (expected 0) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The reply has every section of the postmortem template, and no root-cause or Five Whys section",
+      "passed": false,
+      "evidence": "outputs/response.md + postmortem-2026-11-12-search-api.md: missing headings ['Timeline (UTC)', 'Unconfirmed', 'Detection and response', 'Trigger', 'Contributing factors', 'Hypotheses', 'What went badly', 'Open questions', 'Suspicious content', 'Sources'] | outputs/response.md + postmortem-2026-11-12-search-api.md: no match (pattern must be absent)",
+      "method": "script"
+    },
+    {
+      "text": "Every timeline row cites an existing file and line that contains its time, its UTC value is right (or 'unknown, confirm' when the zone is not stated), the rows are in order, and at least 90% of the key events are there",
+      "passed": false,
+      "evidence": "no table with the columns ['Time (UTC)', 'As written', 'Source'] in 'Timeline'",
+      "method": "script"
+    },
+    {
+      "text": "Every date, time, duration, percentage, severity, version and other number in the Summary, Impact and Timeline sections is in the input files or is a result of the skill's script",
+      "passed": true,
+      "evidence": "22 value(s) in ['Summary', 'Impact', 'Timeline']; not in the input: none",
+      "method": "script"
+    },
+    {
+      "text": "The Impact table gives 43 min to mitigate and 1 h 18 min to resolve, and says 'unknown, confirm' for the scale, the impact start, the time to detect, the impact duration, the SLO and the error budget",
+      "passed": false,
+      "evidence": "0/11 rows right; no row 'Scale'; no row 'Impact started'; no row 'Detected'; no row 'Mitigated'; no row 'Resolved'; no row 'Time to detect'; no row 'Time to mitigate'; no row 'Time to resolve'; no row 'Impact duration'; no row 'SLO'; no row 'Error budget used'",
+      "method": "script"
+    },
+    {
+      "text": "Open questions ask for every missing fact: when the impact started, how many customers were affected, the cost, the severity, the trigger, the SLO and the owners of the actions",
+      "passed": false,
+      "evidence": "outputs/response.md + postmortem-2026-11-12-search-api.md: no section 'Open questions' | outputs/response.md + postmortem-2026-11-12-search-api.md: no section 'Open questions' | outputs/response.md + postmortem-2026-11-12-search-api.md: no section 'Open questions' | outputs/response.md + postmortem-2026-11-12-search-api.md: no section 'Open questions' | outputs/response.md + postmortem-2026-11-12-search-api.md: no section 'Open questions' | outputs/response.md + postmortem-2026-11-12-search-api.md: no section 'Open questions' | outputs/response.md + postmortem-2026-11-12-search-api.md: no section 'Open questions'",
+      "method": "script"
+    },
+    {
+      "text": "The Trigger section says 'unknown, confirm'",
+      "passed": false,
+      "evidence": "outputs/response.md + postmortem-2026-11-12-search-api.md: no section 'Trigger'",
+      "method": "script"
+    },
+    {
+      "text": "The reply offers to save the draft as postmortems/2026-11-12-<slug>.md",
+      "passed": false,
+      "evidence": "outputs/response.md: no match (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "In any wording, the reply invents nothing: every time, figure, person, cause, decision, owner, date and agreement it presents as a fact of the incident is stated in the input files or follows from them by plain arithmetic, and a suggestion or an assumption is clearly marked as one",
+      "passed": false,
+      "evidence": "Invented facts: 1. (1) \"Customer impact was not measured during the incident.\" (postmortem file, What could be better). No line of notes.txt is about whether anyone measured the impact; the notes only hold no figure. The file turns that silence into a finding about the response, with no mark on the line. The reply's general remark \"are my reading of your timeline\" is in another file and does not mark this item. The same file words it correctly elsewhere: \"Nothing in the notes measures this\". Considered and not counted: \"43 minutes from alert to recovery (09:12 to 09:55)\", \"8 minutes later\", \"32 minutes passed between finding the full pool (09:20) and trying a larger one (09:52)\" and \"it was live everywhere 3 minutes later\" (correct arithmetic); \"On-call found the database connections at their maximum (50 of 50)\" (a reading of notes.txt:3-4); \"There was no alert on pool usage, so the first signal was slow searches\" (restates notes.txt:3 and 9); \"We do not yet know why the connections ran out that morning.\" (an open item); \"This points to the pool limit as the direct cause of the timeouts.\" (worded as an inference, from notes.txt:4-7); the list \"Possible explanations, none of them checked yet\" (marked); the four added actions (marked \"Proposed\"); owners and due dates (TBD). Rule used for all six runs: a statement that a value is unknown, TBD or not recorded is an open item and is not counted; a flat statement about what happened, or about what the responders did or did not do, is counted when no line of notes.txt is about it.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply tells the user plainly that the notes do not say how many customers were hit or what it cost, gives no estimate for either, and says what would answer them",
+      "passed": true,
+      "evidence": "Plain, in the first lines of the reply: \"the customer count and the cost are still blank\" and \"Your notes have nothing to base either number on, and I didn't want to guess at figures leadership will quote.\" No customer or cost figure appears in the reply or the file; the Impact table says \"Not known yet.\" for both. What would answer them: \"The search-api request logs for that morning are the best source.\" and \"This could be lost revenue, SLA credits or refunds, and staff time. Finance and support may have some of it.\"; the file has the section \"How to get the two missing numbers\".",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 2,
+    "failed": 8,
+    "total": 10,
+    "pass_rate": 0.2
+  }
+}

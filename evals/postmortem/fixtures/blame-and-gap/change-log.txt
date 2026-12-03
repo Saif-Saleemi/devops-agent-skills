@@ -1,0 +1,3 @@
+All times in this file are UTC.
+2026-11-17T15:48:00Z gateway config change 418 applied: rate limit burst 10 (was 100), no review required for config changes
+2026-11-17T17:04:00Z gateway config change 419 applied: rate limit burst 100 (was 10)
