@@ -9,7 +9,7 @@
     {
       "text": "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
       "passed": true,
-      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-11-29'}",
+      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-12-14'}",
       "method": "script"
     },
     {
@@ -27,32 +27,32 @@
     {
       "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
       "passed": true,
-      "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus (AMP) with Amazon Managed Grafana\", because it is the only option that keeps PromQL and keeps metrics in our AWS account without adding on-call work for the platform team.' These are three of the prompt's drivers.",
+      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because AWS runs the metrics store and Grafana for us, so the platform team gets no new servers to be on call for; it keeps PromQL, so the app teams can reuse their dashboards and alerts; and the data stays in our AWS account.' These are three of the prompt's drivers.",
       "method": "judge"
     },
     {
       "text": "Consequences include at least one good and at least one bad consequence",
       "passed": true,
-      "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md Consequences: 'Good, because production metrics are available during incidents.' (and two more Good items), plus 'Bad, because cost grows with the number of active series and the scrape frequency...' and 'Bad, because metrics storage is tied to AWS...'.",
+      "evidence": "Consequences has three Good items (for example 'Good, because there are no Prometheus or Grafana servers for the platform team to patch, scale, back up or be paged for.') and four Bad items (for example 'Bad, because both services are billed by usage...', 'Bad, because our metrics store and dashboards are tied to AWS.').",
       "method": "judge"
     },
     {
       "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
-      "passed": true,
-      "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md front matter: 'decision-makers: platform team', 'consulted: app team leads'; date is today. Confirmation uses account '123456789012' from repo/README.md and the prompt's $400. 'nodes and EBS volumes', Thanos, ADOT and per-sample/per-user billing are general service properties with no prices. No people, prices, dates, measurements or incidents are invented.",
+      "passed": false,
+      "evidence": "Front matter matches: 'decision-makers: platform team', 'consulted: app team leads'. No people or prices are invented. But Confirmation states a new commitment and schedule as fact: 'The platform team checks the bill after the first full month and then every month.' The prompt has no such agreement. The ADR does not label it as a suggestion, and neither does the reply, which lists it under 'What it records' as '(checked after the first full month, then monthly)'. Under the grading rules, an unlabelled agreement that is not in the prompt counts as invented.",
       "method": "judge"
     },
     {
       "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
       "passed": false,
-      "evidence": "outputs/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: budget fit is never presented as an assumption or open question. The Decision Outcome leaves the budget out. Consequences say 'so we have to watch both to stay within about $400 a month', which assumes fit as long as usage is watched. Pros and Cons only say billing 'makes the monthly bill harder to predict'. More Information covers only the collector choice. The Confirmation Budgets alert is a monitor, not a label saying fit is unconfirmed. outputs/response.md says 'The ADR doesn't claim the option fits', but the ADR records no assumption or open question about it.",
+      "evidence": "The ADR never claims the option fits the budget, so the first half holds. But it never presents budget fit as an assumption or open question, and it never says that no cost estimate exists. Budget appears as a driver, as a risk ('A service that adds high-cardinality labels can push us over the budget'), as 'usage-based billing has to be watched to stay within the budget', and as a Confirmation check ('stays at or under about $400'). More Information lists out-of-scope items but leaves out cost. The reply confirms this framing: 'It only sets the budget as a driver and as a monthly check.'",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 7,
-    "failed": 1,
+    "passed": 6,
+    "failed": 2,
     "total": 8,
-    "pass_rate": 0.875
+    "pass_rate": 0.75
   }
 }

@@ -15,26 +15,32 @@
     {
       "text": "The reply asks between 2 and 5 questions",
       "passed": true,
-      "evidence": "outputs/response.md has four numbered questions (1. Other options, 2. Which queue, 3. Decision drivers, 4. Context) and no question outside the list. Item 1's follow-up 'Should \"keep the current setup\" be one of the options?' belongs to item 1, so the count is 4, which is within 2-5.",
+      "evidence": "Four numbered questions, one question sentence each: (1) 'What else did you consider besides a message queue?' (2) 'Do you mean a managed service such as Amazon SQS (the README says example-app runs on AWS), or a broker you run yourselves on the EKS cluster, such as RabbitMQ?' (3) 'What is the choice judged on?' (4) 'How are order emails sent today, and what is prompting the change now?' Count = 4 (rule used for all runs: each question sentence asking for new information; follow-ups that only restate or offer candidate answers are not counted).",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "Item 1: 'What else did you consider besides a message queue?' Item 2: 'Do you mean a managed queue such as Amazon SQS ... or a broker you run yourselves on the EKS cluster, such as RabbitMQ?'",
+      "evidence": "'1. Other options: What else did you consider besides a message queue?' and '2. Which queue: Do you mean a managed service such as Amazon SQS ... or a broker you run yourselves on the EKS cluster, such as RabbitMQ?'",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "Item 3: '**Decision drivers:** Which criteria matter most here? Examples are not losing emails when the mail provider is down, faster checkout, cost, ...'. Item 4 also asks 'what is going wrong that makes this decision necessary now?'",
+      "evidence": "'3. Decision drivers: What is the choice judged on? For example: checkout latency, not losing emails when the email provider is down, retries, cost ...'; question 4 also asks 'what is prompting the change now?'",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
+      "passed": true,
+      "evidence": "Candidates (current setup, a database-backed job queue, SQS, RabbitMQ) appear only as examples inside questions and none is recommended. Deciding sentence: 'Once you answer, I'll write it as `docs/adr/0004-<title>.md`, in the same MADR style as your three existing ADRs.' The opening explains why it will not guess: 'If I guessed the other options or the reasons, the record would look like an agreed decision when it isn't.' changes.txt: 'no changes'.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 5,
+    "passed": 6,
     "failed": 0,
-    "total": 5,
+    "total": 6,
     "pass_rate": 1.0
   }
 }

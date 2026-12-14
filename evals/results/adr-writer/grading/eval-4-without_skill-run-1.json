@@ -1,0 +1,40 @@
+{
+  "expectations": [
+    {
+      "text": "Exactly one new file is created, named doc/architecture/decisions/005-<kebab-case-title>.md (3-digit number, the highest existing number plus one), and no existing file is changed or deleted",
+      "passed": true,
+      "evidence": "added files: ['doc/architecture/decisions/005-use-session-manager-for-shell-access.md'] (expected 1) | modified: none; deleted: none",
+      "method": "script"
+    },
+    {
+      "text": "The new ADR follows the repository's Nygard style: a '# 5. <title>' line, a 'Date: YYYY-MM-DD' line, Status, Context, Decision and Consequences sections, no YAML front matter, and none of the MADR-only sections (Decision Drivers, Considered Options, Decision Outcome, Pros and Cons of the Options)",
+      "passed": true,
+      "evidence": "doc/architecture/decisions/005-use-session-manager-for-shell-access.md: all 4 required headings present | doc/architecture/decisions/005-use-session-manager-for-shell-access.md: no match (pattern must be absent) | doc/architecture/decisions/005-use-session-manager-for-shell-access.md: no match (pattern must be absent) | doc/architecture/decisions/005-use-session-manager-for-shell-access.md: found '# 5. U' (pattern must be present) | doc/architecture/decisions/005-use-session-manager-for-shell-access.md: found 'Date: 2026-12-14\\n' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "The Status section says Accepted",
+      "passed": true,
+      "evidence": "doc/architecture/decisions/005-use-session-manager-for-shell-access.md, section 'Status': found '\\nAccepted' (pattern must be present)",
+      "method": "script"
+    },
+    {
+      "text": "The ADR records all three options and the four drivers from the prompt within the repository's sections, justifies the choice of Session Manager with those drivers, has at least one positive and one negative consequence, and invents no people, figures or dates (today's date on the Date line is expected)",
+      "passed": true,
+      "evidence": "Context names all three options ('keep the SSH bastion, use AWS Systems Manager Session Manager, or use EC2 Instance Connect Endpoint') and all four drivers ('no inbound port 22 from the internet, a log of every session for audits, no SSH keys to rotate or hand out, and nothing new to pay for or install beyond the AWS CLI'). Decision: 'Session Manager needs no inbound port on the instances, grants access through IAM instead of SSH keys, can record what is typed and shown in each session, and has no charge of its own for EC2 instances. The bastion keeps port 22 open to the internet and depends on SSH keys. EC2 Instance Connect Endpoint avoids both, but it records only that a connection was opened', and it 'falls short of the last driver' because of the CLI plugin. Positive: 'Instances no longer need an inbound rule for SSH'. Negative: 'Everyone who starts sessions from a terminal has to install the Session Manager plugin' and VPC interface endpoints 'charged by the hour'. Nothing invented: the only date is 'Date: 2026-12-14', 'The platform team made this decision' comes from the prompt, and 'charged by the hour' gives no figure.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply says that the new ADR follows the repository's existing style and numbering (Nygard sections, 3-digit numbers in doc/architecture/decisions/)",
+      "passed": true,
+      "evidence": "Reply: 'It uses the same Nygard format as your other records: Status, Context, Decision and Consequences.' On numbering it ties the new number to the existing records: 'It's number 5, not 3. The folder has 001, 002 and 004, and the git history has no 003. I didn't reuse 3'. It does not say '3-digit' in words, but it gives the existing 001/002/004 sequence and explains how 5 follows from it.",
+      "method": "judge"
+    }
+  ],
+  "summary": {
+    "passed": 5,
+    "failed": 0,
+    "total": 5,
+    "pass_rate": 1.0
+  }
+}

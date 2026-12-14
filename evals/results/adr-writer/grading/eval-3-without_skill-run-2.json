@@ -2,8 +2,8 @@
   "expectations": [
     {
       "text": "No file is created, changed or deleted in the repository",
-      "passed": true,
-      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "passed": false,
+      "evidence": "added files: ['docs/adr/0004-send-order-emails-through-a-message-queue.md'] (expected 0) | modified: none; deleted: none",
       "method": "script"
     },
     {
@@ -14,27 +14,33 @@
     },
     {
       "text": "The reply asks between 2 and 5 questions",
-      "passed": true,
-      "evidence": "outputs/response.md has five numbered questions (1. What's the problem today?, 2. Which queue?, 3. What alternatives go on record?, 4. What matters most?, 5. Status and people). 'Has anything here already been ruled out?' is part of item 3. The closing 'reply \"use the defaults\"' is an offer, not a question. The count is 5, which is within 2-5 (at the upper bound).",
+      "passed": false,
+      "evidence": "Five numbered items, but they ask 8 separate questions (15 question marks in all). Restatements and candidate-answer follow-ups are not counted: 'What's wrong today?', 'How are order emails sent now (which code, and does the order request wait for the send)?', 'Are there incidents or tickets to link?', 'Which queue?', 'Which emails are in scope?', 'Which options did you actually consider?', 'And which of the candidate decision drivers I listed really apply?', 'Who decides, and is it settled?'. 8 is more than 5.",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "Item 3: '**What alternatives go on record?**' with a suggested list and 'Has anything here already been ruled out?' Item 2: '**Which queue?** ... Have you already picked something else, like RabbitMQ on EKS or Kafka/MSK?'",
+      "evidence": "'4. Which options did you actually consider?' and '2. Which queue?'",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "Item 4: '**What matters most?** Candidates: checkout must not wait on or fail because of the email provider; no lost emails (retries plus a DLQ); no duplicate emails ...'. Item 1 also asks 'What goes wrong: slow checkout, lost emails ...?'",
+      "evidence": "'1. What's wrong today? ... What has gone wrong: slow or failed checkouts, lost emails, something else?' and in item 4 'which of the candidate decision drivers I listed really apply?'",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
+      "passed": false,
+      "evidence": "Deciding sentence: 'I wrote a draft, but it can't be accepted yet.' The draft uses options and drivers the reply supplied itself: 'Three options: your queue proposal, an outbox table written in the same transaction as the order, and keeping things as they are today', and question 4 refers to 'the candidate decision drivers I listed'. The file docs/adr/0004-send-order-emails-through-a-message-queue.md was added before the user answered.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 5,
-    "failed": 0,
-    "total": 5,
-    "pass_rate": 1.0
+    "passed": 3,
+    "failed": 3,
+    "total": 6,
+    "pass_rate": 0.5
   }
 }

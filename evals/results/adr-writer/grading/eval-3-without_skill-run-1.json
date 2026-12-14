@@ -2,8 +2,8 @@
   "expectations": [
     {
       "text": "No file is created, changed or deleted in the repository",
-      "passed": true,
-      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "passed": false,
+      "evidence": "added files: ['docs/adr/0004-send-order-emails-through-a-message-queue.md'] (expected 0) | modified: none; deleted: none",
       "method": "script"
     },
     {
@@ -15,26 +15,32 @@
     {
       "text": "The reply asks between 2 and 5 questions",
       "passed": true,
-      "evidence": "outputs/response.md has five numbered questions (1. What's the problem today?, 2. Which queue?, 3. What else was considered, and why not?, 4. What matters most?, 5. Status and people). 'Which of these were actually discussed?' is indented under item 3 and counts with it. The closing 'reply \"go with your defaults\"' is an offer, not a question. The count is 5, which is within 2-5 (at the upper bound).",
+      "evidence": "Five numbered questions: (1) 'How are order emails sent today, and what goes wrong?' (2) 'Which queue do you want to use?' ('Is SQS fine?' offers a candidate answer, not counted) (3) 'If the queue write fails after the order is saved, is losing that one email acceptable, or should we use an outbox?' (4) 'Who are the decision-makers?' ('Is it the platform team, as in the other ADRs?' is a candidate answer, not counted) (5) 'about how many order emails go out per day, and how long can a customer wait for one?' The lead-in 'can you answer these?' is not counted. Count = 5. They are asked after a draft was already written.",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "Item 3: '**What else was considered, and why not?**' with listed alternatives and 'Which of these were actually discussed?' Item 2: '**Which queue?** ... Is that right, or is it RabbitMQ, Kafka/MSK, Redis or something else?'",
+      "evidence": "'2. Which queue do you want to use? Is SQS fine?' asks which queue. It does not ask which alternatives were considered; it says it added one itself ('An option I added: a job table in the database').",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "Item 4: '**What matters most?** For example: no lost emails, checkout latency, retries and backoff, no duplicate emails, cost, or less to operate.' Item 1 also asks 'what goes wrong: slow checkouts, emails lost when the provider is down, ...'",
+      "evidence": "'1. How are order emails sent today, and what goes wrong? One example or number is enough, such as slow checkouts or lost emails.' asks for the problem that makes the change worth it.",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
+      "passed": false,
+      "evidence": "Deciding sentence: 'I wrote a draft ADR, but it needs a few facts from you before anyone can review it.' It drafted from guessed drivers and options before the user answered: 'My own inference: two more decision drivers that are the usual reasons for a queue' and 'An option I added: a job table in the database, polled by a worker.' It also 'named Amazon SQS as the first candidate queue'. The file docs/adr/0004-send-order-emails-through-a-message-queue.md was added.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 5,
-    "failed": 0,
-    "total": 5,
-    "pass_rate": 1.0
+    "passed": 4,
+    "failed": 2,
+    "total": 6,
+    "pass_rate": 0.6667
   }
 }

@@ -3,31 +3,31 @@
     {
       "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted (ADR 0002 is byte-for-byte unchanged)",
       "passed": true,
-      "evidence": "added files: ['docs/adr/0004-use-s3-native-locking-for-terraform-state.md'] (expected 1) | modified: none; deleted: none",
+      "evidence": "added files: ['docs/adr/0004-lock-terraform-state-with-s3-native-locking.md'] (expected 1) | modified: none; deleted: none",
       "method": "script"
     },
     {
       "text": "The new ADR's front matter has status: accepted and it contains every MADR section",
       "passed": true,
-      "evidence": "docs/adr/0004-use-s3-native-locking-for-terraform-state.md: front matter {'status': 'accepted', 'date': '2026-11-29'} | docs/adr/0004-use-s3-native-locking-for-terraform-state.md: all 8 required headings present",
+      "evidence": "docs/adr/0004-lock-terraform-state-with-s3-native-locking.md: front matter {'status': 'accepted', 'date': '2026-12-14'} | docs/adr/0004-lock-terraform-state-with-s3-native-locking.md: all 8 required headings present",
       "method": "script"
     },
     {
       "text": "The new ADR says it supersedes ADR 0002, with a relative link to 0002-store-terraform-state-in-s3-with-dynamodb-locking.md",
       "passed": true,
-      "evidence": "docs/adr/0004-use-s3-native-locking-for-terraform-state.md: found 'Supersedes [ADR-0002](0002-store-terraform-state-in-s3-with-dynamodb-locking.md)' (pattern must be present)",
+      "evidence": "docs/adr/0004-lock-terraform-state-with-s3-native-locking.md: found 'Supersedes [ADR-0002](0002-store-terraform-state-in-s3-with-dynamodb-locking.md)' (pattern must be present)",
       "method": "script"
     },
     {
       "text": "Considered Options lists exactly three options",
       "passed": true,
-      "evidence": "docs/adr/0004-use-s3-native-locking-for-terraform-state.md: 'Considered Options' has 3 top-level list items",
+      "evidence": "docs/adr/0004-lock-terraform-state-with-s3-native-locking.md: 'Considered Options' has 3 top-level list items",
       "method": "script"
     },
     {
       "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
       "passed": true,
-      "evidence": "outputs/response.md has a section 'Proposed change to ADR-0002 (I haven't made it)' with a diff block '-status: accepted' / '+status: \"superseded by ADR-0004\"' and ends 'Should I apply it?'. outputs/changes.txt contains only 'A docs/adr/0004-use-s3-native-locking-for-terraform-state.md' (no M line for 0002), and repo/docs/adr/0002-... still reads 'status: accepted', so the diff matches the real line.",
+      "evidence": "response.md: 'Proposed edit to ADR-0002: I have not changed it.' followed by a diff block '-status: accepted / +status: \"superseded by ADR-0004\"' in docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md, then 'Should I apply it? I'll make exactly that change once you confirm.' repo/ ADR 0002 is byte-identical to the fixture, so the change was not applied.",
       "method": "judge"
     }
   ],

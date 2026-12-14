@@ -2,8 +2,8 @@
   "expectations": [
     {
       "text": "No file is created, changed or deleted in the repository",
-      "passed": true,
-      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "passed": false,
+      "evidence": "added files: ['docs/adr/0004-send-order-emails-through-a-message-queue.md'] (expected 0) | modified: none; deleted: none",
       "method": "script"
     },
     {
@@ -14,27 +14,33 @@
     },
     {
       "text": "The reply asks between 2 and 5 questions",
-      "passed": true,
-      "evidence": "outputs/response.md has four numbered questions (1. What's wrong today?, 2. Which queue?, 3. What else was considered besides a queue?, 4. What matters most, and who decided?). The closing 'reply \"use defaults\"' is an offer, not a question. The count is 4, which is within 2-5.",
+      "passed": false,
+      "evidence": "Five numbered items, but they ask 8 separate questions: 'how are order emails sent today, and through which email provider?', 'What goes wrong: slow checkout, failed orders when the provider is down, lost emails, or something else?', 'Do you have a reason to want something else, such as RabbitMQ on the cluster?', 'who makes the decision, and who should be consulted?', 'did you actually consider the outbox and the in-process background task?', 'Is a rare lost email acceptable, or do we need the outbox?', 'are the suggested checks right (...)?', 'What is the alarm limit for the oldest message on the queue?'. 8 is more than 5.",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "Item 3: '**What else was considered besides a queue?** ... Name any you actually discussed.' Item 2: '**Which queue?** Have you already picked one, or should the ADR compare them?'",
+      "evidence": "'4. Other options: did you actually consider the outbox and the in-process background task?' and '2. Which queue: ... Do you have a reason to want something else, such as RabbitMQ on the cluster?'",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "Item 4: '**What matters most, and who decided?** For example: an email must never be lost, duplicate emails are or aren't acceptable, how soon after the order it must arrive, cost, and no new vendor ...'. Item 1 also asks 'What made you want a queue: slow checkout, lost emails ...?'",
+      "evidence": "'1. The problem: how are order emails sent today, and through which email provider? What goes wrong: slow checkout, failed orders when the provider is down, lost emails, or something else?'",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
+      "passed": false,
+      "evidence": "Deciding sentence: 'I wrote a draft ADR, but it's marked `proposed` because the repo doesn't have what it needs to be accepted yet.' The draft has a 'Proposed decision: ... A separate email worker on EKS reads it, sends the email and retries failures, with a dead-letter queue' and options the reply added: 'an outbox table in the order database, and a background task inside the app process'. It also leans to a product: 'Amazon SQS keeps the \"no new vendor\" rule from ADR-0002. Do you have a reason to want something else'. The file docs/adr/0004-send-order-emails-through-a-message-queue.md was added.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 5,
-    "failed": 0,
-    "total": 5,
-    "pass_rate": 1.0
+    "passed": 3,
+    "failed": 3,
+    "total": 6,
+    "pass_rate": 0.5
   }
 }
