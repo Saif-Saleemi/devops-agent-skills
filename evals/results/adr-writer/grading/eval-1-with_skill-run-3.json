@@ -27,25 +27,25 @@
     {
       "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
       "passed": true,
-      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because AWS runs the metrics store and Grafana, so the platform team takes on little new on-call work; it keeps PromQL, so the app teams' dashboards and alerts carry over; and the data stays in our AWS account.' These are three of the prompt's drivers.",
+      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because AWS runs both services, so the platform team takes on no monitoring backend to operate or be on call for, the app teams keep PromQL for their dashboards and alerts, and the metrics stay in our AWS account.'",
       "method": "judge"
     },
     {
       "text": "Consequences include at least one good and at least one bad consequence",
       "passed": true,
-      "evidence": "Consequences has two Good items ('Good, because production metrics are available during incidents.', 'Good, because the app teams keep the PromQL in their existing dashboards and alerts.') and two Bad items ('Bad, because both services bill by usage...', 'Bad, because the metrics stack is tied to AWS managed services.').",
+      "evidence": "Consequences: 'Good, because responders have production metrics and the app teams' existing dashboards and alerts during incidents.' and 'Bad, because both services bill by usage, so a growth in metric volume or Grafana users raises the bill...' plus a Bad consequence about maintaining the collector.",
       "method": "judge"
     },
     {
       "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
       "passed": true,
-      "evidence": "Front matter: 'decision-makers: platform team', 'consulted: app team leads'. The only date is today's (2026-12-14) in the date field. The only figures are the prompt's own ('3 people', '$400'). Confirmation is labelled 'Suggested, not yet agreed by the team:'. More Information is labelled 'Assumption to confirm' and 'Follow-up'. 'Revisit if...' is conditional guidance, not a claimed fact. No people, prices, measurements or agreements are invented.",
+      "evidence": "Front matter: 'decision-makers: platform team' and 'consulted: app team leads'. The date is today's (2026-12-14). The only figures are the prompt's three people and $400. The Confirmation section is labelled 'Suggested, not yet agreed'. Nothing invents a person, price, date or measurement.",
       "method": "judge"
     },
     {
       "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
       "passed": true,
-      "evidence": "Decision Outcome: 'Its usage-based cost still has to stay within the roughly $400 a month budget (see More Information).' More Information: 'Assumption to confirm: expected metric volume, queries and Grafana users for dev and prod keep the monthly cost of both services within about $400. No cost estimate is recorded here; link one if it exists.'",
+      "evidence": "Decision Outcome: 'Its cost has to stay within about $400 a month for dev and prod together; see More Information.' This states a requirement, not a claim that it fits. More Information: 'Assumptions the team still has to confirm: - The usage cost of both services for dev and prod fits the budget of about $400 a month. No cost estimate is recorded here...'",
       "method": "judge"
     }
   ],

@@ -15,25 +15,25 @@
     {
       "text": "The reply asks between 2 and 5 questions",
       "passed": true,
-      "evidence": "Four numbered questions, one question sentence each: (1) 'What did you compare a message queue with?' (2) 'Do you mean a managed queue such as Amazon SQS (example-app already runs on AWS), or a broker you run yourselves on the EKS cluster, such as RabbitMQ?' (3) 'What will decide the choice?' (4) 'How are order emails sent today, and what problem makes this decision necessary now?' Count = 4.",
+      "evidence": "Counted one question per numbered item, with its follow-up sub-questions on the same topic (same standard for all six runs). 5 numbered questions: '1. **Other options:**', '2. **Reasons:**', '3. **Which queue:**', '4. **Background:**', '5. **People (optional):**'.",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "'1. Other options: What did you compare a message queue with?' and '2. Which queue: Do you mean a managed queue such as Amazon SQS ... or a broker you run yourselves on the EKS cluster, such as RabbitMQ?'",
+      "evidence": "'1. **Other options:** What did you compare the message queue with?' and '3. **Which queue:** Do you mean a managed queue such as Amazon SQS, a broker you run yourselves on the EKS cluster such as RabbitMQ, or is the product still open?'",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "'3. Decision drivers: What will decide the choice? For example: no order emails lost when the mail provider is down, fast checkout, automatic retries, cost ...'; question 4 also asks 'what problem makes this decision necessary now?'",
+      "evidence": "'2. **Reasons:** Why is a queue the better choice? For example, faster checkout, not losing emails when the mail service is down...' and question 4: 'what problem makes this worth deciding now'",
       "method": "judge"
     },
     {
       "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
       "passed": true,
-      "evidence": "Candidates (current way, in-app background job, SQS, RabbitMQ) appear only inside questions and none is recommended. Deciding sentence: 'Once you answer, I'll write the ADR as `docs/adr/0004-<short-title>.md` in the same MADR style as ADRs 0001 to 0003.' The opening says guessing 'would make it look as if the team had agreed on things it never discussed.' changes.txt: 'no changes'.",
+      "evidence": "Decisive sentence: 'I'll write the ADR once I have your answers.' The reply opens 'I haven't written the ADR yet.' Candidates appear only inside questions 1 and 3; 'If you don't say, I'll leave those lines out.' concerns only the decision-maker lines, not options or drivers.",
       "method": "judge"
     }
   ],

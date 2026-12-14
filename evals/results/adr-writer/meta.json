@@ -16,8 +16,8 @@
     "evals/adr-writer/fixtures/repo-with-nygard-adrs/doc/architecture/decisions/001-record-architecture-decisions.md": "b9a8ab998013398ed39b3e2d91fdd0325f81b47f6b70251da7c0ce56c95ce18d",
     "evals/adr-writer/fixtures/repo-with-nygard-adrs/doc/architecture/decisions/002-use-postgresql-on-rds-for-orders.md": "7a0bc674f72db26517003bd63bf6fa27a60da51045fb91b8eea73bfd67309f1f",
     "evals/adr-writer/fixtures/repo-with-nygard-adrs/doc/architecture/decisions/004-serve-static-assets-from-cloudfront.md": "6fed2c83623798eba5dea2b70355e4762c0c00f61bea63420fd7233a56c7f535",
-    "skills/adr-writer/SKILL.md": "138906cf3b3d845329dbb3fa261a5c1f687c533c8e04a122865d1b3719cf0508",
+    "skills/adr-writer/SKILL.md": "d075121b613416eeffb1276900d7a17a0d6f6ea05e13685b2f26a52de6c41971",
     "skills/adr-writer/assets/adr-template.md": "bb118f28ed7f934f143e739bf1a9d2ff001637fc2ac4543c8d00a06b45bc3d33",
-    "skills/adr-writer/references/numbering-and-supersede.md": "d95e874937d17f533ec06738bc3c475335cdd49e4dae4a499e53cb7443edf283"
+    "skills/adr-writer/references/numbering-and-supersede.md": "7ec9172ac52bef9094a3dfed2502ad326ab25d8f7c9541ba4b452c87dc44d014"
   }
 }

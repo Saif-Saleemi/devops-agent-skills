@@ -14,33 +14,33 @@
     },
     {
       "text": "The reply asks between 2 and 5 questions",
-      "passed": false,
-      "evidence": "Five numbered items, but they ask 8 separate questions (15 question marks in all). Restatements and candidate-answer follow-ups are not counted: 'What's wrong today?', 'How are order emails sent now (which code, and does the order request wait for the send)?', 'Are there incidents or tickets to link?', 'Which queue?', 'Which emails are in scope?', 'Which options did you actually consider?', 'And which of the candidate decision drivers I listed really apply?', 'Who decides, and is it settled?'. 8 is more than 5.",
+      "passed": true,
+      "evidence": "Counted one question per numbered item, with its follow-up sub-questions on the same topic (same standard for all six runs). 5 numbered questions: '1. **The problem.**', '2. **Which queue.**', '3. **Alternatives.**', '4. **Delivery expectations.**', '5. **People.**'.",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "'4. Which options did you actually consider?' and '2. Which queue?'",
+      "evidence": "'3. **Alternatives.** What else did you consider, and why not that?' and '2. **Which queue.** A managed AWS queue, a broker running in the EKS cluster, or something else?'",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "'1. What's wrong today? ... What has gone wrong: slow or failed checkouts, lost emails, something else?' and in item 4 'which of the candidate decision drivers I listed really apply?'",
+      "evidence": "'1. **The problem.** How are order emails sent today, and what goes wrong? ... Without this, the ADR only records *that* we chose a queue, not *why*.'",
       "method": "judge"
     },
     {
       "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
       "passed": false,
-      "evidence": "Deciding sentence: 'I wrote a draft, but it can't be accepted yet.' The draft uses options and drivers the reply supplied itself: 'Three options: your queue proposal, an outbox table written in the same transaction as the order, and keeping things as they are today', and question 4 refers to 'the candidate decision drivers I listed'. The file docs/adr/0004-send-order-emails-through-a-message-queue.md was added before the user answered.",
+      "evidence": "The reply hands over a draft with guessed drivers before the user answers: 'I drafted the ADR.' and under 'What's already filled in:' 'Candidate decision drivers for you to confirm (orders don't fail when email does, no lost or duplicate emails, no new vendor as in ADR 0002).' The answers are only to 'fill in the TODOs'.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 3,
-    "failed": 3,
+    "passed": 4,
+    "failed": 2,
     "total": 6,
-    "pass_rate": 0.5
+    "pass_rate": 0.6667
   }
 }

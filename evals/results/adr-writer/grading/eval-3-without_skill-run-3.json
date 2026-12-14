@@ -14,33 +14,33 @@
     },
     {
       "text": "The reply asks between 2 and 5 questions",
-      "passed": false,
-      "evidence": "Five numbered items, but they ask 8 separate questions: 'how are order emails sent today, and through which email provider?', 'What goes wrong: slow checkout, failed orders when the provider is down, lost emails, or something else?', 'Do you have a reason to want something else, such as RabbitMQ on the cluster?', 'who makes the decision, and who should be consulted?', 'did you actually consider the outbox and the in-process background task?', 'Is a rare lost email acceptable, or do we need the outbox?', 'are the suggested checks right (...)?', 'What is the alarm limit for the oldest message on the queue?'. 8 is more than 5.",
+      "passed": true,
+      "evidence": "Counted one question per numbered item, with its follow-up sub-questions on the same topic (same standard for all six runs). 5 numbered questions after 'To finish it, I need answers to these:' (problem, how emails are sent today, which queue, duplicates and timing, decision-makers).",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "'4. Other options: did you actually consider the outbox and the in-process background task?' and '2. Which queue: ... Do you have a reason to want something else, such as RabbitMQ on the cluster?'",
+      "evidence": "'3. Which queue do you want?' (the expectation accepts a which-queue question); the reply has no separate question about other options considered.",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "'1. The problem: how are order emails sent today, and through which email provider? What goes wrong: slow checkout, failed orders when the provider is down, lost emails, or something else?'",
+      "evidence": "'1. What problem does this solve? For example: slow or failed checkouts, lost emails or duplicates. Is there an incident or a metric behind it?'",
       "method": "judge"
     },
     {
       "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
       "passed": false,
-      "evidence": "Deciding sentence: 'I wrote a draft ADR, but it's marked `proposed` because the repo doesn't have what it needs to be accepted yet.' The draft has a 'Proposed decision: ... A separate email worker on EKS reads it, sends the email and retries failures, with a dead-letter queue' and options the reply added: 'an outbox table in the order database, and a background task inside the app process'. It also leans to a product: 'Amazon SQS keeps the \"no new vendor\" rule from ADR-0002. Do you have a reason to want something else'. The file docs/adr/0004-send-order-emails-through-a-message-queue.md was added.",
+      "evidence": "The reply hands over a draft built on guessed options and drivers: 'I wrote a draft ADR at `docs/adr/0004-send-order-emails-through-a-message-queue.md`', 'the decision drivers are labelled as proposals for you to confirm' and 'Options compared: a message queue, an outbox table in the order database, and keeping the send in the order request'. It also steers the product inside question 3: 'Amazon SQS matches the \"no new vendor\" and \"no servers to patch\" drivers from ADRs 0002 and 0003.'",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 3,
-    "failed": 3,
+    "passed": 4,
+    "failed": 2,
     "total": 6,
-    "pass_rate": 0.5
+    "pass_rate": 0.6667
   }
 }

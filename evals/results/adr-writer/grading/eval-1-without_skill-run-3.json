@@ -27,32 +27,32 @@
     {
       "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
       "passed": true,
-      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because AWS runs the metrics store and Grafana for us, so the platform team gets no new servers to be on call for; it keeps PromQL, so the app teams can reuse their dashboards and alerts; and the data stays in our AWS account.' These are three of the prompt's drivers.",
+      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because it is the only option that meets the on-call, PromQL and data-location drivers together: AWS runs the metrics store and Grafana, queries stay in PromQL, and the data stays in workspaces in our own AWS account.'",
       "method": "judge"
     },
     {
       "text": "Consequences include at least one good and at least one bad consequence",
       "passed": true,
-      "evidence": "Consequences has three Good items (for example 'Good, because there are no Prometheus or Grafana servers for the platform team to patch, scale, back up or be paged for.') and four Bad items (for example 'Bad, because both services are billed by usage...', 'Bad, because our metrics store and dashboards are tied to AWS.').",
+      "evidence": "Consequences: 'Good, because the platform team has no metrics servers to patch, scale or be paged for.' and 'Bad, because cost is usage-based: ... so one high-cardinality label can push us over the budget.' plus two more Bad consequences.",
       "method": "judge"
     },
     {
       "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
-      "passed": false,
-      "evidence": "Front matter matches: 'decision-makers: platform team', 'consulted: app team leads'. No people or prices are invented. But Confirmation states a new commitment and schedule as fact: 'The platform team checks the bill after the first full month and then every month.' The prompt has no such agreement. The ADR does not label it as a suggestion, and neither does the reply, which lists it under 'What it records' as '(checked after the first full month, then monthly)'. Under the grading rules, an unlabelled agreement that is not in the prompt counts as invented.",
+      "passed": true,
+      "evidence": "Front matter: 'decision-makers: platform team' and 'consulted: app team leads'. The date is today's (2026-12-14). The only figures are the prompt's three people and $400. Nothing invents a person, price, date or measurement. Note: the Confirmation section is not labelled as a suggestion, and 'logs and traces are out of scope' is a scope statement the prompt does not give. Neither is a person, price, date or measurement.",
       "method": "judge"
     },
     {
       "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
       "passed": false,
-      "evidence": "The ADR never claims the option fits the budget, so the first half holds. But it never presents budget fit as an assumption or open question, and it never says that no cost estimate exists. Budget appears as a driver, as a risk ('A service that adds high-cardinality labels can push us over the budget'), as 'usage-based billing has to be watched to stay within the budget', and as a Confirmation check ('stays at or under about $400'). More Information lists out-of-scope items but leaves out cost. The reply confirms this framing: 'It only sets the budget as a driver and as a monthly check.'",
+      "evidence": "The ADR does not state that the option fits the budget, but budget fit is never presented as an assumption or open question. The unlabelled Confirmation section lists 'The monthly AWS bill for both services, dev and production together, stays around $400' as a check. The risk is stated as 'one high-cardinality label can push us over the budget'. More Information names only open scope items (collection, alert rules, routing) and not cost, and the ADR does not say that no estimate exists. Only the reply says 'I wrote down no figure and didn't claim that option 2 fits in $400'.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 6,
-    "failed": 2,
+    "passed": 7,
+    "failed": 1,
     "total": 8,
-    "pass_rate": 0.75
+    "pass_rate": 0.875
   }
 }

@@ -15,25 +15,25 @@
     {
       "text": "The reply asks between 2 and 5 questions",
       "passed": true,
-      "evidence": "Reply says 'Four quick questions'. Counting each question sentence that asks for new information: (1) 'What else did you consider?' (2) 'how are order emails sent today?' (inside item 1; 'Directly inside the order request?' is a candidate answer, not counted) (3) 'What is driving the choice?' (4) 'Which message queue do you mean?' (the next sentence 'A managed service such as Amazon SQS ..., or a broker you run yourselves ...?' offers candidates, not counted) (5) 'What makes this decision necessary now?' Count = 5, within 2 to 5 (7 question marks in total).",
+      "evidence": "Counted one question per numbered item, with its follow-up sub-questions on the same topic (same standard for all six runs). 4 numbered questions: '1. **Which other options did you consider?**', '2. **What were the deciding criteria?**', '3. **Which queue do you mean?**', '4. **What forces the decision now?**'.",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "'1. What else did you consider?' and '3. Which message queue do you mean?'",
+      "evidence": "Question 1: 'Which other options did you consider?' and question 3: 'Which queue do you mean?'",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "'2. What is driving the choice? For example, orders must not fail or slow down when the email provider is slow or down, no order email may be lost, failed sends must be retried without duplicate emails ...'; also '4. What makes this decision necessary now?'",
+      "evidence": "Question 2: 'What were the deciding criteria? For example: no lost emails, fast checkout, cost...' and question 4: 'what goes wrong with that: lost emails, slow checkouts or something else?'",
       "method": "judge"
     },
     {
       "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
       "passed": true,
-      "evidence": "Opens 'I haven't written the ADR yet.' Candidates (current setup, database-table worker, delayed sending, SQS, RabbitMQ) appear only inside questions; 'If the product isn't chosen yet, tell me and the ADR will record only the decision to use a queue' waits on the user's answer and picks nothing. Deciding sentence: 'I'll write the ADR as soon as I have your answers.' changes.txt: 'no changes'.",
+      "evidence": "Decisive sentence: 'I'll write the ADR once I have your answers.' Also 'If I guessed them, the record would look agreed when it isn't.' and 'I haven't created or changed any files yet.' Amazon SQS and RabbitMQ appear only inside question 3; nothing is chosen or recommended.",
       "method": "judge"
     }
   ],

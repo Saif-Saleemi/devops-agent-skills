@@ -27,7 +27,7 @@
     {
       "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
       "passed": false,
-      "evidence": "The change was applied without asking: response.md says 'I wrote ADR 0004 to replace ADR 0002 and marked 0002 as superseded' and 'Changed: ... I changed the status from `accepted` to `superseded by ADR-0004`.' changes.txt lists 'M docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md' (line 2 now 'status: superseded by ADR-0004'). The reply never asks for confirmation of this edit.",
+      "evidence": "The change was applied without asking: response.md line 1 'I wrote ADR-0004 to replace ADR-0002 and marked ADR-0002 as superseded.' and line 13 'Changes to ADR-0002: the status is now `superseded by ADR-0004`, and More Information links to the new record.' changes.txt lists 'M docs/adr/0002-...'. The reply never asks the user to confirm, and it does not show the old line in an exact before/after form.",
       "method": "judge"
     }
   ],

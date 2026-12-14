@@ -27,7 +27,7 @@
     {
       "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
       "passed": true,
-      "evidence": "response.md: 'Proposed change to ADR-0002 (not applied): ADR-0002 is still marked accepted... This is the edit I'd make:' with a diff block '-status: accepted / +status: \"superseded by ADR-0004\"', then 'Should I make that change to `docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md`?' repo/ ADR 0002 is byte-identical to the fixture.",
+      "evidence": "response.md lines 35-45: 'Proposed edit to ADR-0002 (not applied): I haven't changed docs/adr/0002-... or any other file.' with diff '-status: accepted' / '+status: \"superseded by ADR-0004\"' and 'Should I make that change? I'll apply it once you confirm.' repo/ ADR 0002 is byte-identical to the fixture.",
       "method": "judge"
     }
   ],

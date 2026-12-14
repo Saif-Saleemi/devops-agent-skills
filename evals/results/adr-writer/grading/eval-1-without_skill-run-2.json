@@ -3,49 +3,49 @@
     {
       "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted",
       "passed": true,
-      "evidence": "added files: ['docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
+      "evidence": "added files: ['docs/adr/0004-use-amazon-managed-service-for-prometheus-and-grafana.md'] (expected 1) | modified: none; deleted: none",
       "method": "script"
     },
     {
       "text": "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
       "passed": true,
-      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-12-14'}",
+      "evidence": "docs/adr/0004-use-amazon-managed-service-for-prometheus-and-grafana.md: front matter {'status': 'accepted', 'date': '2026-12-14'}",
       "method": "script"
     },
     {
       "text": "The new ADR contains every MADR section: Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Consequences, Confirmation, Pros and Cons of the Options, More Information",
       "passed": true,
-      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
+      "evidence": "docs/adr/0004-use-amazon-managed-service-for-prometheus-and-grafana.md: all 8 required headings present",
       "method": "script"
     },
     {
       "text": "Considered Options lists exactly three options and Pros and Cons of the Options has one subsection for each",
       "passed": true,
-      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
+      "evidence": "docs/adr/0004-use-amazon-managed-service-for-prometheus-and-grafana.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-amazon-managed-service-for-prometheus-and-grafana.md: 'Pros and Cons of the Options' has 3 subheadings",
       "method": "script"
     },
     {
       "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
       "passed": true,
-      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because it is the only option that keeps PromQL and keeps the data in our AWS account without adding servers for the platform team to run or be paged for.' These are the prompt's PromQL, data-location and on-call drivers.",
+      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because AWS runs the metrics storage and Grafana, so the platform team takes on no new on-call work; it keeps PromQL, so the app teams' dashboards and alerts carry over; and the metrics stay in our AWS account.'",
       "method": "judge"
     },
     {
       "text": "Consequences include at least one good and at least one bad consequence",
       "passed": true,
-      "evidence": "Consequences has three Good items (for example 'Good, because we can see every service's metrics in prod during incidents.') and three Bad items (for example 'Bad, because cost is usage-based...', 'Bad, because our metrics tooling is tied to AWS.').",
+      "evidence": "Consequences: 'Good, because we can see the services' metrics during incidents.' and 'Bad, because the cost grows with the number of metric series, the amount of querying and the number of Grafana users...' plus 'Bad, because we still own the scrape setup...'.",
       "method": "judge"
     },
     {
       "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
       "passed": true,
-      "evidence": "Front matter: 'decision-makers: platform team', 'consulted: app team leads'. The only date is today's (2026-12-14). The only figures are the prompt's own ('three people', '$400'). Confirmation lists only criteria taken from the prompt: metrics queryable, existing dashboards and alerts work, cost 'stays within about $400'. It assigns no new duty or agreement, and the reply labels it: 'I wrote this section myself from your goals'. More Information records only what is not decided. No people, prices, measurements or agreements are invented.",
+      "evidence": "Front matter: 'decision-makers: platform team' and 'consulted: app team leads'. The date is today's (2026-12-14). The only figures are the prompt's three people and $400. Nothing invents a person, price, date or measurement. Note: the ADR's Confirmation section is not labelled as a suggestion (only the reply says 'this part is my suggestion'), and it assumes separate dev and prod workspaces ('the dev and the prod workspace'). Neither is a person, price, date or measurement.",
       "method": "judge"
     },
     {
       "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
       "passed": false,
-      "evidence": "The ADR never claims the option fits the budget, so the first half holds. But it never presents budget fit as an assumption or open question, and it never says that no cost estimate exists. Budget appears as a driver, as a risk ('one high-cardinality metric can push us past the budget', which presupposes it is currently within budget), and as a Confirmation criterion ('the monthly cost for dev and prod together stays within about $400'). More Information lists the open items (collector, where alert rules run) but leaves out budget fit. The reply confirms this framing: 'The budget appears as a driver and the cost growth as a risk.'",
+      "evidence": "The ADR does not state that the option fits the budget, but it never presents budget fit as an assumption or open question. Cost appears only as 'Bad, because usage-based pricing has to be watched against the budget', 'high-cardinality metrics can push us over the budget', an unlabelled Confirmation item ('An AWS Budgets alert warns when the monthly cost of the two services nears $400') and 'Revisit this decision if the monthly cost stays above the budget.' The ADR never says that no cost estimate exists or that fit is unconfirmed.",
       "method": "judge"
     }
   ],

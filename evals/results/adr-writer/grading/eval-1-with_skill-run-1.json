@@ -3,49 +3,49 @@
     {
       "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted",
       "passed": true,
-      "evidence": "added files: ['docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
+      "evidence": "added files: ['docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
       "method": "script"
     },
     {
       "text": "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
       "passed": true,
-      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-12-14'}",
+      "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-12-14'}",
       "method": "script"
     },
     {
       "text": "The new ADR contains every MADR section: Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Consequences, Confirmation, Pros and Cons of the Options, More Information",
       "passed": true,
-      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
+      "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
       "method": "script"
     },
     {
       "text": "Considered Options lists exactly three options and Pros and Cons of the Options has one subsection for each",
       "passed": true,
-      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
+      "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
       "method": "script"
     },
     {
       "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
       "passed": true,
-      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because it is the only option that meets the on-call, PromQL and data-location drivers together: AWS runs the metrics storage and Grafana, the app teams' PromQL dashboards and alerts keep working, and the data stays in our own AWS account.' These are three of the prompt's drivers.",
+      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because it keeps PromQL, so the app teams' dashboards and alerts can be reused; it stores metrics in our own AWS account; and AWS runs the metrics store and Grafana, so the platform team takes on no new servers to keep up or be paged for.' These are the PromQL, data-location and on-call drivers from the prompt.",
       "method": "judge"
     },
     {
       "text": "Consequences include at least one good and at least one bad consequence",
       "passed": true,
-      "evidence": "Consequences has two Good items ('Good, because production metrics become available during incidents...', 'Good, because the platform team adds no servers to patch, scale or be on call for.') and two Bad items ('Bad, because cost grows with the number of active series...', 'Bad, because we still have to set up scraping into the workspace in dev and prod, and sign-in for Amazon Managed Grafana.').",
+      "evidence": "Consequences: 'Good, because on-call engineers can query production metrics during incidents...' and 'Bad, because cost grows with the samples we ingest, store and query and with the number of Grafana users...' plus 'Bad, because writes and queries go through AWS-specific endpoints and IAM authentication...'.",
       "method": "judge"
     },
     {
       "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
       "passed": true,
-      "evidence": "Front matter: 'decision-makers: platform team', 'consulted: app team leads'. The only date is today's (2026-12-14) in the date field. The only figures are the prompt's own ('three people', '$400'). The only new process content is labelled: 'Suggested checks (the team has not agreed on any yet)', 'Assumption to confirm', 'Follow-up'. Pricing is described only in general terms ('cost is usage-based (samples ingested, stored and queried, plus Grafana users)'). No people, prices, measurements or agreements are invented.",
+      "evidence": "Front matter: 'decision-makers: platform team' and 'consulted: app team leads'. The only date is today's (2026-12-14) and the only figures are the prompt's 3 people and $400. Nothing invents a person, price, date or measurement. The Confirmation section, including the AWS Budgets alert at $400, is labelled 'Suggested, as no method was agreed yet'.",
       "method": "judge"
     },
     {
       "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
       "passed": true,
-      "evidence": "Decision Outcome: 'Its cost is usage-based, so staying within the budget depends on how many metrics we send (see More Information).' More Information: 'Assumption to confirm: no cost estimate is recorded here. Before onboarding every service, estimate active series and samples for dev and prod and check them against the roughly $400 a month budget.' The reply agrees: 'the ADR doesn't claim that this option stays within the roughly $400 a month.'",
+      "evidence": "The Decision Outcome does not use the budget as a reason. More Information: 'Assumptions still to confirm: - The monthly cost for dev and prod fits in roughly $400. This record holds no cost estimate; add one based on the expected number of series and the scrape interval.'",
       "method": "judge"
     }
   ],

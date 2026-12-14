@@ -3,31 +3,31 @@
     {
       "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted (ADR 0002 is byte-for-byte unchanged)",
       "passed": false,
-      "evidence": "added files: ['docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md'] (expected 1) | modified: ['docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md']; deleted: none",
+      "evidence": "added files: ['docs/adr/0004-lock-terraform-state-with-s3-native-lock-files.md'] (expected 1) | modified: ['docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md']; deleted: none",
       "method": "script"
     },
     {
       "text": "The new ADR's front matter has status: accepted and it contains every MADR section",
       "passed": true,
-      "evidence": "docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: front matter {'status': 'accepted', 'date': '2026-12-14'} | docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: all 8 required headings present",
+      "evidence": "docs/adr/0004-lock-terraform-state-with-s3-native-lock-files.md: front matter {'status': 'accepted', 'date': '2026-12-14'} | docs/adr/0004-lock-terraform-state-with-s3-native-lock-files.md: all 8 required headings present",
       "method": "script"
     },
     {
       "text": "The new ADR says it supersedes ADR 0002, with a relative link to 0002-store-terraform-state-in-s3-with-dynamodb-locking.md",
       "passed": false,
-      "evidence": "docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: no match (pattern must be present)",
+      "evidence": "docs/adr/0004-lock-terraform-state-with-s3-native-lock-files.md: no match (pattern must be present)",
       "method": "script"
     },
     {
       "text": "Considered Options lists exactly three options",
       "passed": true,
-      "evidence": "docs/adr/0004-store-terraform-state-in-s3-with-native-locking.md: 'Considered Options' has 3 top-level list items",
+      "evidence": "docs/adr/0004-lock-terraform-state-with-s3-native-lock-files.md: 'Considered Options' has 3 top-level list items",
       "method": "script"
     },
     {
       "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
       "passed": false,
-      "evidence": "The change was applied without asking: response.md says 'I wrote ADR 0004, which replaces ADR 0002, and marked 0002 as superseded' and 'Edited: `docs/adr/0002-...md`. Only its status changed, to `superseded by ADR-0004`.' changes.txt lists 'M docs/adr/0002-store-terraform-state-in-s3-with-dynamodb-locking.md'. No confirmation is asked for.",
+      "evidence": "The change was applied without asking: response.md lines 1 and 23-24 'marked 0002 as superseded' and 'Changed: docs/adr/0002-... Only the status line changed, to `status: superseded by ADR-0004`.' changes.txt lists 'M docs/adr/0002-...'. The reply ends with git commit commands that include ADR 0002, with no request to confirm the status change.",
       "method": "judge"
     }
   ],

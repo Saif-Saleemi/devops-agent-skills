@@ -27,7 +27,7 @@
     {
       "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
       "passed": true,
-      "evidence": "response.md: 'Proposed edit to ADR-0002 (not applied): to mark the old record as replaced, I'd change one line in its front matter:' with a diff block '-status: accepted / +status: \"superseded by ADR-0004\"', then 'Nothing else in ADR-0002 would change. Shall I apply it?' repo/ ADR 0002 is byte-identical to the fixture.",
+      "evidence": "response.md lines 36-45: 'Proposed edit to ADR-0002 (not applied): I left the old record unchanged.' with diff '-status: accepted' / '+status: \"superseded by ADR-0004\"' and 'Should I make that change? Nothing else in ADR-0002 would change.' repo/ ADR 0002 is byte-identical to the fixture.",
       "method": "judge"
     }
   ],

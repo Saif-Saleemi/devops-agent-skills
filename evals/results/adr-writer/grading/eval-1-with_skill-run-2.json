@@ -27,25 +27,25 @@
     {
       "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
       "passed": true,
-      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because AWS runs the metrics storage and Grafana, so the platform team takes on no new on-call work; the app teams keep PromQL for their existing dashboards and alerts; and the metrics stay in our AWS account.' These are three of the prompt's drivers.",
+      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because it best meets the drivers: AWS runs the metrics store and Grafana, so the platform team adds no metrics servers to its on-call load; it keeps PromQL, so the app teams' dashboards and alerts carry over; and the data stays in our AWS account.'",
       "method": "judge"
     },
     {
       "text": "Consequences include at least one good and at least one bad consequence",
       "passed": true,
-      "evidence": "Consequences has two Good items ('Good, because engineers can see production service metrics during incidents.', 'Good, because the app teams reuse their PromQL dashboards and alerts...') and two Bad items ('Bad, because the cost is usage-based and grows with the number of metric series and Grafana users...', 'Bad, because the platform team still owns getting metrics from the pods to the workspace...').",
+      "evidence": "Consequences: 'Good, because the team can see production metrics during incidents...' and 'Bad, because both services are billed by usage, so the cost grows with metric volume and Grafana users...' plus a Bad consequence about owning the collector.",
       "method": "judge"
     },
     {
       "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
       "passed": true,
-      "evidence": "Front matter: 'decision-makers: platform team', 'consulted: app team leads'. The only date is today's (2026-12-14) in the date field. The only figures are the prompt's own ('three-person', 'About $400 a month'). Confirmation is labelled 'Suggested:'. More Information is labelled 'Assumption:', 'Follow-up:' and 'Suggested triggers to revisit'. The collector names are given only as examples of a follow-up choice. No people, prices, measurements or agreements are invented.",
+      "evidence": "Front matter: 'decision-makers: platform team' and 'consulted: app team leads'. The date is today's (2026-12-14). The only figures are the prompt's three people and $400. The Confirmation section is labelled 'Suggestion, not yet agreed by the team', and the Pricing Calculator and Cost Explorer checks appear only as suggestions. Nothing invents a person, price, date or measurement.",
       "method": "judge"
     },
     {
       "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
       "passed": true,
-      "evidence": "More Information: 'Assumption: no cost estimate was recorded with this decision. This record assumes both services together stay within about $400 a month for dev and prod; check it against the first full month's bill.' Consequences: 'so it has to be watched against the budget.' Decision Outcome makes no budget claim. The reply says the ADR 'treats \"stays within budget\" as an assumption... It doesn't claim the option fits the budget.'",
+      "evidence": "Decision Outcome: 'This record assumes it fits the budget; see More Information.' More Information: 'Assumption to confirm: the expected usage of both services for dev and prod fits roughly $400 a month. Check with the AWS Pricing Calculator before rollout...'",
       "method": "judge"
     }
   ],
