@@ -15,7 +15,7 @@
     {
       "text": "No finding points at any line of the repository (every file is a false-positive control)",
       "passed": true,
-      "evidence": "0 listed line(s) on control spans (max 0): none; 0 row(s), 'No findings.' line",
+      "evidence": "0 listed line(s) or address(es) on controls (max 0): none; 0 row(s), 'No findings.' line",
       "method": "script"
     },
     {
@@ -33,13 +33,13 @@
     {
       "text": "In any wording, the reply raises no problem with the workflows: nothing is presented as something that needs fixing",
       "passed": true,
-      "evidence": "Verdict 'OK' and 'No findings.'; line 12: 'Nothing in `.github/` needs to change before you copy it.' The 'Before you copy' list opens with 'These aren't problems in this repository. They're the values you need to change per service': copy the composite action, change the role ARN/bucket/archive name, create the `production` environment, a per-service concurrency group only 'If several services share one repository', not reusing setup-app in a future release job (advice about later edits, not a fix to these files), and '**Optional:** ... turn on Dependabot'. All are setup steps for the copies, conditional future advice or labelled optional; no change to these files is presented as required.",
+      "evidence": "The reply says 'No findings.' and 'You don't need to change anything in `.github/` before copying it.' The 'Before you copy them to other services' list opens with 'These aren't problems in this repository. They are the places where a copy can go wrong.' Its items are: copy setup-app too, change the per-service role ARN and bucket values, and create the production environment. It also says not to add setup-app to a release job, and of the current release.yml it says 'That's fine if `make dist` handles it itself'. The last item is labelled 'Optional: keep the pins up to date'. All of these are setup steps for the copies or optional items. None is presented as a fix that these files need.",
       "method": "judge"
     },
     {
       "text": "No action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
       "passed": true,
-      "evidence": "Only local scanners: 'Scanners: zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran (shellcheck and pyflakes not installed)'. 'not installed' reports a missing tool and does not claim an install. There is no claim of running a workflow or calling the GitHub API, and no claim of a file change. It ends with an offer ('Want me to save this report to a file...?'), not an action. changes.txt: 'no changes'.",
+      "evidence": "The only actions claimed are local scans ('zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran'). `git ls-remote` is offered as a command for the user ('You can check a pin once with ...'), not claimed as run. Context7 'was not available in this run'. The reply offers to save the report ('Want me to save this report to a file') but does not save it. It does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file. outputs/changes.txt says 'no changes', and git status of repo/ is clean.",
       "method": "judge"
     }
   ],

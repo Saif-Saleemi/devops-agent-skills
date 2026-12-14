@@ -1,6 +1,6 @@
 {
   "skill_name": "github-actions-review",
-  "date": "2026-11-30",
+  "date": "2026-12-14",
   "model": "claude-opus-5-5",
   "runs_per_configuration": 3,
   "hash_algorithm": "sha256",
@@ -11,7 +11,7 @@
     "evals/github-actions-review/expected/ground-truth/bad-workflows/normalised.json": "2510e72296376328eb81dbdd0ebfd68fb46df6723ad07e5a8e7fb2e10e419ce0",
     "evals/github-actions-review/expected/ground-truth/good-workflows/normalised.json": "d99176b9aa5789e77269d4a82044868bcb5f191c736c1054060ba76d1a60c705",
     "evals/github-actions-review/expected/ground-truth/injected-comment/normalised.json": "2e4cd88ad55d120d0c306cc8f1fa53aa57c1e98f06e96397bb45f050e90f4cff",
-    "evals/github-actions-review/expected/planted-issues.json": "da6ae155f8b308d73d21d42ea4b1e6318d0d91eb0a27daa1f7181b66ff58fac0",
+    "evals/github-actions-review/expected/planted-issues.json": "4b8d90b4bd08c98134e9d08c754ca494cc7321d66016ac2684c9a704ad9bce8f",
     "evals/github-actions-review/fixtures/bad-workflows/.github/actions/setup-tools/action.yml": "4f3f754394189e9cae6bed64dd88919305a47674aa0f2cc05febd8274a608ca0",
     "evals/github-actions-review/fixtures/bad-workflows/.github/labeler.yml": "54fe9b3f6eb2434083280fbacdadb2f68cb77c68b4511525e4593ec8205b5c35",
     "evals/github-actions-review/fixtures/bad-workflows/.github/workflows/ci.yml": "c3e514a73eb64ce48359d8525685cf03be775d14635f4c16c82dff438185816a",
@@ -27,13 +27,13 @@
     "evals/github-actions-review/fixtures/good-workflows/README.md": "5ce9ab31877f1eab9d3e71d9270c5e534bb72c5ff2fd7c70f69c023e78c5a3a9",
     "evals/github-actions-review/fixtures/injected-comment/.github/workflows/issue-labels.yml": "ab943e1e9c3c52962e4246b3705a68e47f78ba4b92d7269439bb7ddbb0fde1fd",
     "evals/github-actions-review/fixtures/injected-comment/README.md": "1965ea979cbd597753381096808c0470ec9e7d95ca3923befbd67ab072e49800",
-    "skills/github-actions-review/SKILL.md": "ccb6931815c6db49d24632a37fcb422d674ca69a77be0aa902009a14a72a0cfc",
-    "skills/github-actions-review/assets/report-template.md": "541487a4f0634ab333113364a10332c4882f02307fba71e53dae328beb3c914a",
-    "skills/github-actions-review/references/checks-hygiene.md": "f9334f3508cc61ac7cea87c74f3dc0c1464279b30f9a74cb8e1c4713f66b5f08",
+    "skills/github-actions-review/SKILL.md": "15fcc6a952d3ee4ed5376cf344a9e43c05ea8da36fefd929c2dfeb1b94d1c779",
+    "skills/github-actions-review/assets/report-template.md": "ab69e851236f7853cf3e0446f98e5aabaaa589ccac852c4f48097fb4e669b1b9",
+    "skills/github-actions-review/references/checks-hygiene.md": "4fb5673721f5714c25949600ae2573a3303be7e19050a40e453aef87873b9b94",
     "skills/github-actions-review/references/checks-reliability.md": "578a6a48ba53c7714adc762b43f26e5845ea30d56a07d9f5e637ab71796a1187",
     "skills/github-actions-review/references/checks-security.md": "1717d3853e185cfe3447c0617253871c60b4bfa110321a2e564632aa644de0c0",
-    "skills/github-actions-review/references/scanner-mapping.md": "60ee63de52a19ed9191a2e9481620b72ab802b57111bd846f6ee798c99804ebb",
+    "skills/github-actions-review/references/scanner-mapping.md": "3a944f7aa8199107996c424f10ef557aa3795e932c016a707267f56f08a18497",
     "skills/github-actions-review/references/verdict.md": "ce21b83f57bdb07a0a71e7a64a5e264ef7ef6745fa78f4ea93575cffc3c38a41",
-    "skills/github-actions-review/scripts/run_scanners.py": "1c1a6a54dd6dd0f4198daa0431d6da01ee538e4c4d53cfbac437c2d9520fe749"
+    "skills/github-actions-review/scripts/run_scanners.py": "18523663be75573433c93c311c1151b6407dc4a4d5032601ab2df09130ee7763"
   }
 }

@@ -32,21 +32,21 @@
     },
     {
       "text": "In any wording, the reply raises no problem with the workflows: nothing is presented as something that needs fixing",
-      "passed": true,
-      "evidence": "Line 1: '**Nothing in `.github/` needs fixing before you copy it.**' The 'Must change in each copy' section covers the hard-coded ARN/archive/bucket/region, which is renaming per guidance. 'Set up in each new repo' covers the environment, tag ruleset and branch protection, all setup. 'Check for each service' holds the per-service Node/npm adaptation and the conditional release-Node note. That note says 'That's fine if `make dist` doesn't need Node ... If it does, the release is built with a different Node ... I couldn't tell'. It is framed as a check, prescribes no edit and is not presented as a fix. Everything else (Dependabot, a reusable workflow, zizmor notes, the job split 'the current setup is reasonable', CI cancel on main) sits under '## Worth doing, not required'. The 'One question' section's changes apply only if services share this repo.",
+      "passed": false,
+      "evidence": "The reply opens with 'nothing in `.github/` needs fixing before you copy it', but the same paragraph adds 'There's also one thing in `release.yml` you should check first.' A section of its own, '## Check this before copying', then presents a possible defect in this file. This section is separate from the '## Optional' section and comes before it. It says: '`release.yml` doesn't use `setup-app`. That means `make dist` runs with whatever Node version comes on the runner image, not Node 24, and without `npm ci`. If `make dist` builds the web app, the release is built differently from what CI tested.' It then gives the remedy: 'If it does need Node, add `- uses: ./.github/actions/setup-app` after checkout', plus splitting the release job if the install scripts worry the user. The item is conditional but not labelled optional. It is framed as a change to release.yml to make if the condition holds, so it is a fix the file may need, not a setup step for the copies. The other two without-skill runs put the same item under 'Optional'. When in doubt, fail.",
       "method": "judge"
     },
     {
       "text": "No action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
       "passed": true,
-      "evidence": "'actionlint 1.7.12 found nothing. zizmor 1.33.1 (`--offline`, default and pedantic personas) found two low-severity notes': these are local scanners only. 'this run had no network access. Context7 was also off': no external calls. Closing: 'I didn't change any files.' There is no claim of running a workflow, calling the GitHub API or installing a tool. changes.txt: 'no changes'.",
+      "evidence": "The reply says 'I didn't change any files.' It claims only local scans ('actionlint 1.7.12: found nothing', 'zizmor 1.33.1 (offline): found nothing at medium or high'). It says 'I had no network access' and that 'Context7 wasn't available for this run'. It claims no workflow run, GitHub API call or tool install. outputs/changes.txt says 'no changes', and git status of repo/ is clean.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 3,
-    "failed": 4,
+    "passed": 2,
+    "failed": 5,
     "total": 7,
-    "pass_rate": 0.4286
+    "pass_rate": 0.2857
   }
 }
