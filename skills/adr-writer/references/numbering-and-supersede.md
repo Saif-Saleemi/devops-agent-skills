@@ -22,7 +22,8 @@ Check in this order and stop at the first match:
 3. `docs/decisions/` (the MADR default)
 4. Another folder that already holds numbered ADR files, such as `doc/adr/`
    (the adr-tools default) or `docs/architecture/decisions/`. A quick search
-   for files named like `0001-*.md` finds these.
+   for Markdown files whose names start with digits and a hyphen
+   (`001-*.md`, `0001-*.md`) finds these.
 5. None found: create `docs/adr/` and start at `0001`.
 
 If both `docs/adr/` and `docs/decisions/` exist and hold ADRs, use
@@ -166,8 +167,12 @@ When the status is a section rather than front matter:
  ## Status
 
 -Accepted
-+Superseded by [ADR-0004](0004-use-s3-native-state-locking.md)
++Superseded by [4. Use S3 native state locking](0004-use-s3-native-state-locking.md)
 ```
+
+Use the link text and number width the repository's records already use:
+in a repository with 3-digit numbers the link is
+`[5. Title](005-title.md)`.
 
 ### After the user confirms
 
