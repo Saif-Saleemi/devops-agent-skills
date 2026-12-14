@@ -1,15 +1,15 @@
-# Numbering and superseding: edge cases
+# Numbering, style and superseding
 
-Read this when the ADR folder or its numbering is not the simple case of
-one `docs/adr/` folder with `0001-*.md` style files, or when an old ADR has
-to be superseded.
+Read this when the repository already has ADRs, when the ADR folder or its
+numbering is not the simple case of one `docs/adr/` folder with
+`0001-*.md` style files, or when an old ADR has to be superseded.
 
 ## Contents
 
 - [Choosing the folder](#choosing-the-folder)
 - [Working out the next number](#working-out-the-next-number)
 - [Filenames](#filenames)
-- [Repository templates and existing style](#repository-templates-and-existing-style)
+- [Matching the repository's style](#matching-the-repositorys-style)
 - [Superseding an ADR](#superseding-an-adr)
 - [Other status changes](#other-status-changes)
 
@@ -46,7 +46,7 @@ whether to merge them. Number within the chosen folder only.
 
 ## Filenames
 
-- Pattern: `NNNN-short-kebab-title.md`.
+- Pattern: the one the existing ADRs use; with none, `NNNN-short-kebab-title.md`.
 - Lowercase ASCII letters, digits and single hyphens. Drop punctuation and
   words such as "a", "the" and "of" where the title stays clear without
   them.
@@ -56,17 +56,71 @@ whether to merge them. Number within the chosen folder only.
 - Never overwrite an existing file. If the name is taken, the number is
   wrong: recompute it.
 
-## Repository templates and existing style
+## Matching the repository's style
 
-If the ADR folder contains its own template (for example `template.md` or
-`adr-template.md`), use that template instead of the bundled one, because
-the team chose it. Keep the bundled template's rules about not inventing
-facts and about consequences.
+A new ADR should look like its neighbours: people read the records side by
+side, and tools such as adr-tools parse them. Choose the format in this
+order:
 
-If the existing ADRs use another style, such as Michael Nygard's sections
-(Status, Context, Decision, Consequences), still use the MADR-style
-template unless the user asks otherwise, and mention the difference in
-your reply.
+1. **A template in the ADR folder** (for example `template.md`,
+   `adr-template.md` or `0000-template.md`): use it, because the team chose
+   it.
+2. **The existing ADRs.** Read the latest one or two by number and copy:
+   - the title line: `# Use X for Y` (MADR) or `# 7. Use X for Y` (Nygard,
+     as adr-tools writes it);
+   - how status and date are written: front matter (`status: accepted`,
+     `date: 2026-03-10`), or a `Date: 2026-03-10` line under the title and
+     a `## Status` section with `Accepted` under it;
+   - the section headings, their order and their level;
+   - the number width and the filename pattern.
+3. **Neither**: the bundled MADR-style template.
+
+Whatever the format, keep the rules from SKILL.md Step 3 that do not
+depend on the template: do not invent facts, and give at least one good and
+one bad consequence.
+
+How to tell the two common styles apart:
+
+| Sign | MADR | Nygard |
+| --- | --- | --- |
+| Front matter | `status`, `date`, often `decision-makers` | none |
+| Title line | `# Use X for Y` | `# 7. Use X for Y` |
+| Date | `date:` in front matter | `Date: YYYY-MM-DD` line under the title |
+| Sections | Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Pros and Cons of the Options, More Information | Status, Context, Decision, Consequences |
+
+A Nygard-style record looks like this:
+
+```markdown
+# 7. Short title naming the decision
+
+Date: YYYY-MM-DD
+
+## Status
+
+Accepted
+
+## Context
+
+What forces a decision now, the options the team weighed, and the
+drivers used to choose between them.
+
+## Decision
+
+We will use the chosen option, because of the drivers that decided it.
+
+## Consequences
+
+What gets easier and what gets harder, good and bad.
+```
+
+A Nygard-style record has no Considered Options or Pros and Cons section.
+Name each option and each driver in Context, say in Decision why the
+chosen option won over the others, and keep consequences good and bad. Do
+not add MADR sections to a Nygard-style repository, or the reverse, unless
+the user asks for them.
+
+If the existing ADRs mix styles, follow the most recent ones and tell the
+user. Either way, say in your reply which style you matched.
 
 ## Superseding an ADR
 
@@ -82,6 +136,10 @@ Directly under the title:
 Supersedes [ADR-0002](0002-store-terraform-state-in-s3-with-dynamodb-locking.md).
 ```
 
+In a Nygard-style record, put the link in the Status section, under the
+status word, with the repository's own link text (adr-tools writes
+`Supersedes [2. Old title](0002-old-title.md)`).
+
 The link is relative to the new file, so a file in the same folder is just
 its filename. Also say in Context and Problem Statement what changed since
 the old decision was made.
@@ -95,9 +153,10 @@ Show the change as a diff and ask the user to confirm it:
 +status: "superseded by ADR-0004"
 ```
 
-Quote the new value, because YAML values that contain spaces and digits
-are easier to read and safer when quoted. Leave the rest of the old record
-as it is: it is history.
+Quote the new value, as MADR's template does
+(`status: "superseded by ADR-0123"`). A plain value parses too, but quoting
+keeps it valid if someone later adds `: ` or ` #`. Leave the rest of the
+old record as it is: it is history.
 
 ### Proposed edit to the old ADR (Nygard style)
 
@@ -113,8 +172,8 @@ When the status is a section rather than front matter:
 ### After the user confirms
 
 Apply exactly the edit you proposed, then show the changed line. If the new
-ADR is still `proposed`, recommend leaving the old status alone until the
-new ADR is accepted.
+ADR is only `proposed`, the old record stays as it is until the new one is
+accepted: show the diff, but do not apply it before then.
 
 ## Other status changes
 
