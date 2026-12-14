@@ -47,7 +47,8 @@ whether to merge them. Number within the chosen folder only.
 
 ## Filenames
 
-- Pattern: the one the existing ADRs use; with none, `NNNN-short-kebab-title.md`.
+- Pattern: the one the existing ADRs use; with none,
+  `NNNN-short-kebab-title.md`.
 - Lowercase ASCII letters, digits and single hyphens. Drop punctuation and
   words such as "a", "the" and "of" where the title stays clear without
   them.
@@ -156,8 +157,9 @@ Show the change as a diff and ask the user to confirm it:
 
 Quote the new value, as MADR's template does
 (`status: "superseded by ADR-0123"`). A plain value parses too, but quoting
-keeps it valid if someone later adds `: ` or ` #`. Leave the rest of the
-old record as it is: it is history.
+keeps it valid if someone later adds a colon followed by a space, or a
+space followed by #. Leave the rest of the old record as it is: it is
+history.
 
 ### Proposed edit to the old ADR (Nygard style)
 

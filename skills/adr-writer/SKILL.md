@@ -78,8 +78,8 @@ user can correct it. Do not ask a question only to learn the status.
    decision (for example `0001-use-managed-prometheus-for-metrics.md`).
    Never overwrite an existing file.
 
-Edge cases such as both folders existing or duplicate numbers are covered
-in [references/numbering-and-supersede.md](references/numbering-and-supersede.md).
+Edge cases such as both folders existing or duplicate numbers are covered in
+[references/numbering-and-supersede.md](references/numbering-and-supersede.md).
 Read it when the folder or numbering is anything other than the simple
 case, and whenever the repository already has ADRs.
 
@@ -153,7 +153,8 @@ When the new decision replaces an existing ADR, or the user says it does:
 2. In the new ADR, link the old one with a relative link:
    `Supersedes [ADR-NNNN](NNNN-old-title.md).` under the title. In a
    Nygard-style record, put it in the Status section with the repository's
-   own link text and number width (`Supersedes [2. Old title](002-old-title.md)`).
+   own link text and number width
+   (`Supersedes [2. Old title](002-old-title.md)`).
    Mention the old ADR in the
    context as well.
 3. **Do not edit the old ADR yourself.** Changing the status of an accepted
