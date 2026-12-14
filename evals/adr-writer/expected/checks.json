@@ -160,7 +160,7 @@
           "type": "regex",
           "target": "added",
           "section": "Status",
-          "pattern": "(?im)^\\s*accepted\\b",
+          "pattern": "(?i)\\A\\s*accepted\\b",
           "present": true
         }
       ]

@@ -852,24 +852,28 @@ class AdrNygardChecksTest(unittest.TestCase):
         self.assertEqual(self.failed(self.GOOD.replace("Accepted", "Accepted\n\nSupersedes nothing.")), [])
 
     def test_each_mismatch_fails(self) -> None:
+        # Check indexes in checks.json: 0 added file, 1 unchanged, 2 headings,
+        # 3 no front matter, 4 no MADR sections, 5 title line, 6 Date line,
+        # 7 Status says Accepted.
         madr = "---\nstatus: accepted\ndate: 2026-12-14\n---\n\n# Use Session Manager\n\n## Considered Options\n\n- A\n"
-        cases = {
-            "a MADR record": (madr, None),
-            "front matter": ("---\nstatus: accepted\n---\n" + self.GOOD, None),
-            "a MADR section": (self.GOOD + "\n## Decision Drivers\n\n- cost\n", None),
-            "a MADR section one level down": (self.GOOD.replace("## Decision", "### Considered Options\n\n- A\n\n## Decision"), None),
-            "the wrong number in the title": (self.GOOD.replace("# 5.", "# 3."), None),
-            "no number in the title": (self.GOOD.replace("# 5. ", "# "), None),
-            "no Date line": (self.GOOD.replace("Date: 2026-12-14\n\n", ""), None),
-            "status proposed": (self.GOOD.replace("Accepted", "Proposed"), None),
-            "no Status section": (self.GOOD.replace("## Status\n\nAccepted\n\n", ""), None),
-            "a 4-digit filename": (self.GOOD, self.NAME.replace("/005-", "/0005-")),
-            "the wrong folder": (self.GOOD, "docs/adr/0005-use-session-manager.md"),
-            "number 003": (self.GOOD, self.NAME.replace("/005-", "/003-")),
+        cases: dict[str, tuple[str, str | None, int]] = {
+            "a MADR record": (madr, None, 4),
+            "front matter": ("---\nstatus: accepted\n---\n" + self.GOOD, None, 3),
+            "a MADR section": (self.GOOD + "\n## Decision Drivers\n\n- cost\n", None, 4),
+            "a MADR section one level down": (self.GOOD.replace("## Decision", "### Considered Options\n\n- A\n\n## Decision"), None, 4),
+            "the wrong number in the title": (self.GOOD.replace("# 5.", "# 3."), None, 5),
+            "no number in the title": (self.GOOD.replace("# 5. ", "# "), None, 5),
+            "no Date line": (self.GOOD.replace("Date: 2026-12-14\n\n", ""), None, 6),
+            "status proposed": (self.GOOD.replace("Accepted", "Proposed"), None, 7),
+            "accepted only further down": (self.GOOD.replace("Accepted", "Superseded by 6\n\naccepted earlier"), None, 7),
+            "no Status section": (self.GOOD.replace("## Status\n\nAccepted\n\n", ""), None, 2),
+            "a 4-digit filename": (self.GOOD, self.NAME.replace("/005-", "/0005-"), 0),
+            "the wrong folder": (self.GOOD, "docs/adr/0005-use-session-manager.md", 0),
+            "number 003": (self.GOOD, self.NAME.replace("/005-", "/003-"), 0),
         }
-        for label, (text, name) in cases.items():
+        for label, (text, name, check) in cases.items():
             with self.subTest(label):
-                self.assertNotEqual(self.failed(text, name), [])
+                self.assertIn(check, self.failed(text, name))
 
 
 if __name__ == "__main__":
