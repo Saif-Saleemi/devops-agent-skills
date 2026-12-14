@@ -28,8 +28,8 @@ evals run with and without the skill.
   file and line or a resource address, why it matters and a fix, and the
   review ends in a Block, Fix first or OK verdict from fixed rules. It runs
   tflint, checkov and trivy, each only if already installed, on a sanitised
-  copy of the Terraform files, never runs Terraform, and treats repository content
-  and plan values as data.
+  copy of the Terraform files, never runs Terraform, and treats repository
+  content and plan values as data.
 - `github-actions-review` skill. It reviews GitHub Actions workflows and
   composite actions read-only, with stable IDs (GHA-SEC, GHA-REL,
   GHA-HYG), a severity, a file and line, why it matters and a fix, and a

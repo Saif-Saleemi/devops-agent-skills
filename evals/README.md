@@ -10,7 +10,8 @@ judges the rest.
 
 CI makes no model calls, so it needs no API key and costs nothing. It checks
 the eval definitions and the committed snapshot with
-`scripts/check_evals.py` (see [How CI uses the snapshot](#how-ci-uses-the-snapshot)).
+`scripts/check_evals.py` (see
+[How CI uses the snapshot](#how-ci-uses-the-snapshot)).
 
 ## Layout
 
