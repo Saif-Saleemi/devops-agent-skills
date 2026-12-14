@@ -405,6 +405,34 @@ class HostileRepositoryTest(unittest.TestCase):
             self.assertIn(str((home / ".local/bin").resolve()), status["error"])
         self.assertFalse(self.marker.exists())
 
+    def test_a_tool_that_links_into_the_reviewed_tree_is_not_run(self) -> None:
+        planted = self.executable(self.repo / ".venv" / "bin" / "zizmor", f"touch {self.marker}")
+        (self.bin / "zizmor").symlink_to(planted)  # outside folder, inside target
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin)}):
+            self.assertIsNone(run_scanners.find_tool("zizmor", [self.repo.resolve()]))
+            status, _ = run_scanners.run_zizmor(["."], [], self.repo)
+        self.assert_skipped_inside(status)
+        self.assertFalse(self.marker.exists())
+
+    def test_a_symlink_loop_on_path_is_skipped(self) -> None:
+        loop = self.bin.parent / "loop"
+        loop.symlink_to(loop)
+        real = self.executable(self.bin / "zizmor", "exit 0")
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([str(loop), str(self.bin)])}):
+            self.assertEqual(run_scanners.find_tool("zizmor", [self.repo.resolve()]), str(real.resolve()))
+
+    def test_the_outside_copy_runs_when_the_tree_has_one_too(self) -> None:
+        self.executable(self.repo / "node_modules" / ".bin" / "zizmor", f"touch {self.marker}")
+        log = self.bin.parent / "ran.txt"
+        self.executable(self.bin / "zizmor", f'case "$1" in --version) echo "zizmor 9.9.9";; *) echo outside >> {log}; echo "[]";; esac')
+        support.write(self.repo / ".github/workflows/ci.yml", "name: ci\n")
+        path = os.pathsep.join([str(self.repo / "node_modules" / ".bin"), str(self.bin)])
+        with mock.patch.dict(os.environ, {"PATH": path}):
+            status, _ = run_scanners.run_zizmor(["."], [".github/workflows/ci.yml"], self.repo)
+        self.assertEqual(status["status"], "ran")
+        self.assertEqual(log.read_text(), "outside\n")
+        self.assertFalse(self.marker.exists())
+
     def test_a_tool_on_path_nowhere_is_not_installed(self) -> None:
         with mock.patch.dict(os.environ, {"PATH": str(self.bin)}):
             status, _ = run_scanners.run_zizmor(["."], [], self.repo)

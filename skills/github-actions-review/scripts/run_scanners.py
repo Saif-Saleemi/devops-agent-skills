@@ -40,6 +40,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -228,8 +229,9 @@ def ignore_comments(scope: list[str], cwd: Path) -> list[dict[str, Any]]:
 
 def _home_and_above() -> set[Path]:
     """The home folder and its ancestors, spelt with and without symlinks
-    resolved. They are never a project root: a dotfiles repository at home
-    must not hide every tool installed under it."""
+    resolved. They are passed over when looking for the outermost git
+    repository: a dotfiles repository at home must not hide every tool
+    installed under it (see _project_root for when home is still a root)."""
     found: set[Path] = set()
     for home in {Path.home(), Path.home().resolve()}:
         found |= {home, *home.parents}
@@ -240,10 +242,11 @@ def _project_root(folder: Path, outside: set[Path]) -> Path:
     """The root of the project that `folder` belongs to: the outermost git
     repository around it (so a submodule or a planted `.git` folder cannot
     shrink it), else the folder that holds the outermost `.github`, else
-    `folder` itself. Folders in `outside` are never chosen as a repository
-    or `.github` root, but the last fallback returns `folder` even when it
-    is in `outside`: run from the home folder with ".", the home folder is
-    the root, so tools under it are skipped (and reported as skipped)."""
+    `folder` itself. Folders in `outside` (home and above) are passed over
+    when looking for `.git` and `.github`. The home folder can still be the
+    root: it holds a `~/.github`, or it is `folder` itself (the script run
+    from home with "."). Then tools under it are not run, and are reported
+    as skipped."""
     candidates = [c for c in (folder, *folder.parents) if c not in outside]
     repos = [c for c in candidates if (c / ".git").exists()]
     if repos:
@@ -276,9 +279,10 @@ def review_roots(paths: list[str], cwd: Path) -> list[Path]:
     return sorted(roots)
 
 
-def _path_candidates(name: str):
-    """(PATH folder, executable) pairs for `name`, from absolute PATH entries
-    only, in PATH order. Entries we may not read are skipped."""
+def _path_candidates(name: str) -> Iterator[tuple[Path, Path, Path]]:
+    """(PATH folder, executable, its real path) for `name`, from absolute
+    PATH entries only, in PATH order. Entries we may not read, or that loop,
+    are skipped."""
     exts = [""]
     if sys.platform == "win32":
         pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD"
@@ -291,15 +295,16 @@ def _path_candidates(name: str):
             for ext in exts:
                 candidate = directory / f"{name}{ext}"
                 if candidate.is_file() and os.access(candidate, os.X_OK):
-                    yield directory, candidate
-        except OSError:
-            # An entry we may not read (for example a Windows folder on WSL)
-            # cannot hold the tool for us; shutil.which() skips it too.
+                    yield directory, candidate, candidate.resolve()
+        except (OSError, RuntimeError):
+            # An entry we may not read (for example a Windows folder on WSL),
+            # or a symlink loop (RuntimeError up to Python 3.12), cannot hold
+            # the tool for us; shutil.which() skips it too.
             continue
 
 
-def _inside(directory: Path, roots: list[Path]) -> bool:
-    return any(directory == root or root in directory.parents for root in roots)
+def _inside(path: Path, roots: list[Path]) -> bool:
+    return any(path.is_relative_to(root) for root in roots)
 
 
 def find_tool(name: str, roots: list[Path]) -> str | None:
@@ -308,10 +313,12 @@ def find_tool(name: str, roots: list[Path]) -> str | None:
 
     shutil.which() is not used because on Windows it looks in the current
     directory first, so a `zizmor.cmd` planted in the repository under review
-    would run. Relative PATH entries and entries inside a root are skipped.
+    would run. Relative PATH entries, entries inside a root, and executables
+    that link into a root (~/.local/bin/zizmor -> <repo>/.venv/bin/zizmor)
+    are skipped.
     """
-    for directory, candidate in _path_candidates(name):
-        if not _inside(directory, roots):
+    for directory, candidate, real in _path_candidates(name):
+        if not _inside(directory, roots) and not _inside(real, roots):
             return str(candidate)
     return None
 
@@ -320,12 +327,14 @@ def missing_tool_status(name: str, roots: list[Path]) -> dict[str, Any]:
     """Status for a tool that find_tool() did not return: "skipped" with the
     folder when it is on PATH only inside a tree under review (so it is not
     run), else "not installed"."""
-    for directory, _ in _path_candidates(name):
-        if _inside(directory, roots):
+    for directory, _, real in _path_candidates(name):
+        if _inside(directory, roots) or _inside(real, roots):
+            where = directory if _inside(directory, roots) else real
             return _status(
                 "skipped",
-                error=f"{name} is on PATH only inside the tree under review ({directory}), "
-                "so it was not run; run the script from the repository root",
+                error=f"{name} is on PATH only inside the tree under review ({where}), "
+                "so it was not run; install it outside the reviewed tree "
+                "(if the script ran from your home folder, run it from the repository root)",
             )
     return _status("not installed")
 
