@@ -73,8 +73,9 @@ Each eval runs 3 times with the skill and 3 times without it (the
 baseline), on invented fixtures, with the same model. Pass rate is the mean
 share of expectations met. Recall and control false positives count the
 planted issues and the correct lines planted next to them, which no finding
-may point at. Activation cost is from `claude plugin details`: what the
-skill adds to every session, and what it adds when it runs.
+may point at above the severity each one allows. Activation cost is from
+`claude plugin details`: what the skill adds to every session, and what it
+adds when it runs.
 
 | Skill | Evals | Pass rate with / without | Recall, scripted (ID and line) | Recall, judged, with / without | False positives on controls | Invented facts, with / without | Activation cost |
 | --- | --- | --- | --- | --- | --- | --- | --- |

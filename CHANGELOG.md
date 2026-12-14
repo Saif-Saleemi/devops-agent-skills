@@ -27,8 +27,8 @@ evals run with and without the skill.
   stable IDs (TFR-SEC, TFR-REL, TFR-COST, TFR-HYG, TFR-PLAN), a severity, a
   file and line or a resource address, why it matters and a fix, and the
   review ends in a Block, Fix first or OK verdict from fixed rules. It runs
-  tflint, checkov and, if already installed, trivy on a sanitised copy of
-  the Terraform files, never runs Terraform, and treats repository content
+  tflint, checkov and trivy, each only if already installed, on a sanitised
+  copy of the Terraform files, never runs Terraform, and treats repository content
   and plan values as data.
 - `github-actions-review` skill. It reviews GitHub Actions workflows and
   composite actions read-only, with stable IDs (GHA-SEC, GHA-REL,
@@ -68,8 +68,9 @@ evals run with and without the skill.
   read-only check of the tree, the history and the GitHub text before
   going public.
 - CI workflow with `skills`, `markdown`, `evals`, `actions`, `terraform`
-  and `secrets` jobs. Actions are pinned by commit SHA and tools by
-  version and sha256. CI makes no model calls and uses no credentials.
+  and `secrets` jobs. Actions are pinned by commit SHA, tools by exact
+  version or commit, and downloaded archives also by sha256. CI makes no
+  model calls and uses no credentials.
 - README with install steps, usage, a before and after per skill and the
   scorecard; `SECURITY.md`; `CLAUDE.md`; `evals/README.md`; and a script
   for a demo GIF in `docs/demo/`.

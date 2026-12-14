@@ -142,11 +142,11 @@ You need Claude Code with the skill-creator plugin, Python 3.12 and git.
 Commands run from the repository root. `SC` is the skill-creator folder,
 for example
 `~/.claude/plugins/cache/claude-plugins-official/skill-creator/<version>/skills/skill-creator`.
-Prepare workspaces outside the repository, for example in
-`../eval-workspaces/<skill>/iteration-N`, so that no run can reach the
-answer keys under `evals/`. (`skills/<skill>-workspace/`, which git
-ignores, is skill-creator's default; the examples below use it for
-brevity.)
+Prepare workspaces outside the repository, as in the examples below
+(`../eval-workspaces/<skill>/iteration-N`), so that no run can reach the
+answer keys under `evals/`. skill-creator's default,
+`skills/<skill>-workspace/`, is ignored by git but sits inside the
+repository.
 
 1. **Prepare** the run folders. Each run gets its own copy of the fixture
    repository as a separate git repository, so the agent cannot mistake this
@@ -155,7 +155,7 @@ brevity.)
 
    ```bash
    python3 scripts/grade_evals.py prepare --skill adr-writer --runs 3 \
-     skills/adr-writer-workspace/iteration-1
+     ../eval-workspaces/adr-writer/iteration-1
    ```
 
    Use `--runs 1` while iterating on a skill and `--runs 3` for the run you
@@ -215,12 +215,12 @@ brevity.)
 
    ```bash
    (cd "$SC" && python3 -m scripts.aggregate_benchmark \
-     "$OLDPWD/skills/adr-writer-workspace/iteration-1" \
+     "$OLDPWD/../eval-workspaces/adr-writer/iteration-1" \
      --skill-name adr-writer --skill-path skills/adr-writer)
    python3 "$SC/eval-viewer/generate_review.py" \
-     skills/adr-writer-workspace/iteration-1 --skill-name adr-writer \
-     --benchmark skills/adr-writer-workspace/iteration-1/benchmark.json \
-     --static skills/adr-writer-workspace/iteration-1/review.html
+     ../eval-workspaces/adr-writer/iteration-1 --skill-name adr-writer \
+     --benchmark ../eval-workspaces/adr-writer/iteration-1/benchmark.json \
+     --static ../eval-workspaces/adr-writer/iteration-1/review.html
    ```
 
 7. **Snapshot** the final iteration and commit `evals/results/<skill>/`.
@@ -232,7 +232,7 @@ brevity.)
 
    ```bash
    python3 scripts/grade_evals.py snapshot --skill adr-writer \
-     --model <model id> skills/adr-writer-workspace/iteration-1
+     --model <model id> ../eval-workspaces/adr-writer/iteration-1
    python3 scripts/check_evals.py
    ```
 
@@ -362,7 +362,7 @@ PYTHONPATH="$SC" python3 -m scripts.run_loop \
   --eval-set evals/adr-writer/trigger-queries.json \
   --skill-path skills/adr-writer --model <model id> \
   --max-iterations 3 --runs-per-query 3 --num-workers 3 --timeout 90 \
-  --report none --results-dir skills/adr-writer-workspace/trigger-runs
+  --report none --results-dir ../eval-workspaces/adr-writer/trigger-runs
 ```
 
 Keep `--num-workers` low. With the default of 10 parallel `claude -p`

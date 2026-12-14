@@ -55,10 +55,12 @@ sit in the instructions as well as in code. Examples:
   pushed to other branches are scanned once a pull request is open.
 - Eval fixtures and examples use invented data only, such as
   `example-app` and the AWS documentation account `123456789012`.
-  `scripts/check_public.sh` checks the tree, the whole history and the
-  repository's GitHub text for secrets, foreign identities, attribution
-  lines, e-mail addresses, account IDs, IP addresses, host names, binary
-  files and the words of a private denylist kept outside the repository.
+  `scripts/check_public.sh` checks the tree and the whole history for
+  secrets (gitleaks), foreign identities and binary files, and those plus
+  the repository's GitHub text for attribution lines, e-mail addresses,
+  account and AWS key IDs, non-private IP addresses, URL hosts and the
+  words of a private denylist kept outside the repository. It says what it
+  cannot check, such as Actions logs.
 
 ## What adr-writer changes
 
@@ -94,10 +96,12 @@ runs zizmor (offline, with GitHub tokens removed from its environment and
 the repository's own configuration and ignore comments not honoured) and
 actionlint (with an empty configuration), each only if already installed.
 It takes tools only from absolute `PATH` folders outside the repository
-under review; a tool found only inside it is not run and is reported as
-skipped. Every file list follows `--`, so a file name cannot become an
-option, and shellcheck and pyflakes are passed to actionlint by absolute
-path. `terraform-review` never runs Terraform,
+under review, and never one that links into it; zizmor or actionlint
+found only there is not run and is reported as skipped, and shellcheck or
+pyflakes found only there is turned off. Every file list follows `--`, so
+a file name cannot become an option, and shellcheck and pyflakes are
+passed to actionlint by absolute path. `terraform-review` never runs
+Terraform,
 not even `validate` or `fmt`, because Terraform loads providers and
 modules from the repository under review. Its scanner script runs tflint,
 checkov and trivy, each only if already installed, with fixed arguments on

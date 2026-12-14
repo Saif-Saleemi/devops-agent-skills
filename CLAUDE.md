@@ -3,7 +3,9 @@
 Agent Skills for DevOps, SRE and platform work (`skills/<name>/`),
 packaged as one Claude Code plugin (`.claude-plugin/`). Each skill has
 evals in `evals/<name>/` and a committed snapshot of its last full run in
-`evals/results/<name>/`. Scripts are Python 3.12, standard library only.
+`evals/results/<name>/`. Scripts use the standard library only: the
+repository's are type-checked for Python 3.12, and `skills/*/scripts/` must
+run on Python 3.10.
 
 ## Commands
 
@@ -37,7 +39,8 @@ lines at 80 characters or less.
   "generated with" footers. The author is
   `Saif <75223488+Saif-Saleemi@users.noreply.github.com>`.
 - **Snapshots go stale.** `evals/results/<name>/meta.json` holds the
-  sha256 of every file under `skills/<name>/` and `evals/<name>/`. Any
+  sha256 of every file under `skills/<name>/` and `evals/<name>/` (except
+  `trigger-queries.json`, raw scanner output and ignored clutter). Any
   change there makes the snapshot stale: a warning on pull requests, an
   error on `v*` tags. Re-run 3 runs x 2 configurations with
   `scripts/grade_evals.py prepare` and `snapshot` (see
