@@ -138,7 +138,7 @@
           "expectation": 1,
           "type": "regex",
           "target": "added",
-          "pattern": "(?im)^##\\s+(?:decision drivers|considered options|decision outcome|pros and cons of the options)\\s*$",
+          "pattern": "(?im)^#{1,6}\\s+(?:decision drivers|considered options|decision outcome|pros and cons of the options)\\s*$",
           "present": false
         },
         {

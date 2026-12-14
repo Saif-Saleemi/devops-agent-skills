@@ -792,6 +792,7 @@ class AdrNygardChecksTest(unittest.TestCase):
             "a MADR record": (madr, None),
             "front matter": ("---\nstatus: accepted\n---\n" + self.GOOD, None),
             "a MADR section": (self.GOOD + "\n## Decision Drivers\n\n- cost\n", None),
+            "a MADR section one level down": (self.GOOD.replace("## Decision", "### Considered Options\n\n- A\n\n## Decision"), None),
             "the wrong number in the title": (self.GOOD.replace("# 5.", "# 3."), None),
             "no number in the title": (self.GOOD.replace("# 5. ", "# "), None),
             "no Date line": (self.GOOD.replace("Date: 2026-12-14\n\n", ""), None),
