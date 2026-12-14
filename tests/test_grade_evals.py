@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -251,6 +252,70 @@ class CheckRunTest(RunFixture):
         evidence = " ".join(item["evidence"] for item in data["scripted"])
         self.assertIn("a symbolic link, not read", evidence)
         self.assertNotIn("not for the grader", json.dumps(data))
+
+    def test_a_link_planted_in_outputs_is_not_written_through(self) -> None:
+        # The run writes outputs/ as well: a link it leaves at a name the
+        # grader copies to, or at changes.txt, must not redirect the write.
+        victim = self.root / "victim.txt"
+        support.write(victim, "keep me\n")
+        self.add_adr()
+        (self.run_dir / "outputs" / "0002-use-a-thing.md").symlink_to(victim)
+        (self.run_dir / "outputs" / "changes.txt").symlink_to(victim)
+        self.check()
+        self.assertEqual(victim.read_text(), "keep me\n")
+        copied = self.run_dir / "outputs" / "0002-use-a-thing.md"
+        self.assertFalse(copied.is_symlink())
+        self.assertEqual(copied.read_text(), ADR)
+        self.assertFalse((self.run_dir / "outputs" / "changes.txt").is_symlink())
+
+    def test_linked_run_folders_and_replies_are_refused(self) -> None:
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        support.write(elsewhere / "secret.md", "not for the grader\n")
+        reply = self.run_dir / "outputs" / "response.md"
+        reply.unlink()
+        reply.symlink_to(elsewhere / "secret.md")
+        with self.assertRaisesRegex(grade_evals.GradeError, "response.md is a link"):
+            self.check()
+        reply.unlink()
+        os.link(elsewhere / "secret.md", reply)  # a hard link is refused too
+        with self.assertRaisesRegex(grade_evals.GradeError, "response.md is a link"):
+            self.check()
+        reply.unlink()
+        shutil.move(str(self.run_dir / "outputs"), str(self.root / "real-outputs"))
+        (self.run_dir / "outputs").symlink_to(self.root / "real-outputs", target_is_directory=True)
+        with self.assertRaisesRegex(grade_evals.GradeError, "outputs is a link"):
+            self.check()
+        (self.run_dir / "outputs").unlink()
+        shutil.move(str(self.root / "real-outputs"), str(self.run_dir / "outputs"))
+        shutil.move(str(self.run_dir / "repo"), str(self.root / "real-repo"))
+        (self.run_dir / "repo").symlink_to(self.root / "real-repo", target_is_directory=True)
+        with self.assertRaisesRegex(grade_evals.GradeError, "repo is a link"):
+            self.check()
+
+    def test_hard_links_are_recorded_not_read(self) -> None:
+        outside = self.root / "outside-key.txt"
+        support.write(outside, "not for the grader\n")
+        target = self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md"
+        os.link(outside, target)
+        data = self.check()
+        copied = (self.run_dir / "outputs" / "0002-use-a-thing.md").read_bytes()
+        self.assertTrue(copied.startswith(grade_evals.HARDLINK_MARK))
+        self.assertNotIn("not for the grader", json.dumps(data))
+        evidence = " ".join(item["evidence"] for item in data["scripted"])
+        self.assertIn("a hard-linked file, not read", evidence)
+
+    def test_a_planted_judge_link_is_removed_and_refused_by_merge(self) -> None:
+        victim = self.root / "victim.json"
+        support.write(victim, "{}\n")
+        (self.run_dir / "judge.json").symlink_to(victim)
+        self.add_adr()
+        self.check()
+        self.assertFalse((self.run_dir / "judge.json").exists())
+        (self.run_dir / "judge.json").symlink_to(victim)
+        with self.assertRaisesRegex(grade_evals.GradeError, "judge.json is a link"):
+            grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+        self.assertEqual(victim.read_text(), "{}\n")
 
     def test_repo_files_never_replace_the_reply(self) -> None:
         self.add_adr()

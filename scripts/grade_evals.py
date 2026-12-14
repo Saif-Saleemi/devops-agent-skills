@@ -34,6 +34,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -58,8 +59,10 @@ from common import (
 )
 
 RESERVED_OUTPUTS = frozenset({"response.md", "changes.txt"})
-# How a symbolic link in a run folder is recorded: never followed or read.
+# How a link in a run folder is recorded: never followed or read. A run
+# writes its own folder, so it could leave a link to a file elsewhere.
 SYMLINK_MARK = b"symbolic link -> "
+HARDLINK_MARK = b"hard-linked file, not read; links: "
 FRONT_KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$")
 BULLET_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+\S")
 GIT_IDENTITY = ["-c", "user.name=eval", "-c", "user.email=eval@example.invalid"]
@@ -194,19 +197,28 @@ def prepare(root: Path, skill: str, iteration: Path, runs: int, configs: list[st
 # ---------------------------------------------------------------- check
 
 
+def _link_mark(path: Path) -> bytes | None:
+    """A marker instead of the content of a file the grader must not read: a
+    symbolic link (recorded by its target text), or a regular file with more
+    than one hard link, which may be a file outside the run. None for an
+    ordinary file."""
+    if path.is_symlink():
+        return SYMLINK_MARK + os.fsencode(os.readlink(path))
+    info = path.stat()
+    if stat.S_ISREG(info.st_mode) and info.st_nlink > 1:
+        return HARDLINK_MARK + str(info.st_nlink).encode()
+    return None
+
+
 def _tree(path: Path) -> dict[str, bytes]:
-    """Every file under `path` (without .git) by relative path. A symbolic
-    link is recorded by its target text and never followed, so a run cannot
-    make the grader read or copy a file outside its own folder."""
+    """Every file under `path` (without .git) by relative path. Links are
+    recorded by a marker and never followed or read (see _link_mark)."""
     tree: dict[str, bytes] = {}
     for p in sorted(path.rglob("*")):
         rel = p.relative_to(path)
-        if ".git" in rel.parts:
+        if ".git" in rel.parts or not (p.is_symlink() or p.is_file()):
             continue
-        if p.is_symlink():
-            tree[rel.as_posix()] = SYMLINK_MARK + os.fsencode(os.readlink(p))
-        elif p.is_file():
-            tree[rel.as_posix()] = p.read_bytes()
+        tree[rel.as_posix()] = _link_mark(p) or p.read_bytes()
     return tree
 
 
@@ -259,8 +271,10 @@ def _target_file(ctx: RunContext, check: dict[str, Any]) -> tuple[str | None, st
     if len(candidates) != 1:
         return None, f"expected exactly one added file to check, found {len(candidates)}: {candidates}"
     path = candidates[0]
-    if (ctx.run_dir / "repo" / path).is_symlink():
-        return None, f"{path}: a symbolic link, not read"
+    mark = _link_mark(ctx.run_dir / "repo" / path)
+    if mark is not None:
+        kind = "a symbolic link" if mark.startswith(SYMLINK_MARK) else "a hard-linked file"
+        return None, f"{path}: {kind}, not read"
     try:
         return (ctx.run_dir / "repo" / path).read_text(encoding="utf-8"), path
     except UnicodeDecodeError:
@@ -275,7 +289,7 @@ def _reply(ctx: RunContext, target: str) -> tuple[str | None, str]:
         return ctx.response, "outputs/response.md"
     parts, names = [ctx.response], ["outputs/response.md"]
     for path in ctx.changes.added:
-        if path.endswith(".md") and not (ctx.run_dir / "repo" / path).is_symlink():
+        if path.endswith(".md") and _link_mark(ctx.run_dir / "repo" / path) is None:
             parts.append((ctx.run_dir / "repo" / path).read_text(encoding="utf-8", errors="replace"))
             names.append(path)
     return "\n\n".join(parts), " + ".join(names)
@@ -392,25 +406,37 @@ def _output_name(rel: str, used: set[str]) -> str:
     return name
 
 
+def _write_output(target: Path, data: bytes) -> None:
+    """Write a new file in outputs/. The run wrote into outputs/ too, so an
+    existing entry is removed first (a link is removed, never followed), and
+    the file is created exclusively, without following links."""
+    try:
+        if target.is_symlink() or target.exists():
+            target.unlink()
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        with os.fdopen(os.open(target, flags, 0o644), "wb") as handle:
+            handle.write(data)
+    except OSError as exc:
+        raise GradeError(f"{target}: cannot write ({exc.strerror})") from exc
+
+
 def _copy_outputs(run_dir: Path, changes: Changes) -> None:
     outputs = run_dir / "outputs"
+    if outputs.is_symlink():
+        raise GradeError(f"{outputs} is a symbolic link; the grader does not write through links")
     outputs.mkdir(exist_ok=True)
     used = set(RESERVED_OUTPUTS)
     for rel in changes.added + changes.modified:
         source, target = run_dir / "repo" / rel, outputs / _output_name(rel, used)
-        if source.is_symlink():
-            # Never copy what a link points at; record the link itself.
-            target.write_bytes(SYMLINK_MARK + os.fsencode(os.readlink(source)) + b"\n")
-        else:
-            shutil.copyfile(source, target)
+        mark = _link_mark(source)
+        # Never copy what a link points at; record the link itself.
+        _write_output(target, mark + b"\n" if mark is not None else source.read_bytes())
     lines = (
         [f"A {p}" for p in changes.added]
         + [f"M {p}" for p in changes.modified]
         + [f"D {p}" for p in changes.deleted]
     )
-    (outputs / "changes.txt").write_text(
-        ("\n".join(lines) if lines else "no changes") + "\n", encoding="utf-8"
-    )
+    _write_output(outputs / "changes.txt", (("\n".join(lines) if lines else "no changes") + "\n").encode())
 
 
 def run_inputs_digest(run_dir: Path) -> str:
@@ -419,21 +445,37 @@ def run_inputs_digest(run_dir: Path) -> str:
     for rel, content in sorted(_tree(run_dir / "repo").items()):
         digest.update(rel.encode() + b"\0" + hashlib.sha256(content).digest())
     response = run_dir / "outputs" / "response.md"
-    digest.update(b"response\0" + (response.read_bytes() if response.is_file() else b"<missing>"))
+    if response.is_symlink() or response.is_file():
+        content = _link_mark(response) or response.read_bytes()
+    else:
+        content = b"<missing>"
+    digest.update(b"response\0" + content)
     return digest.hexdigest()
+
+
+def _refuse_links(*paths: Path) -> None:
+    """Refuse a run folder whose repository, outputs folder or reply is a
+    link: the grader would read or write outside the run."""
+    for path in paths:
+        if path.is_symlink() or (path.is_file() and _link_mark(path) is not None):
+            raise GradeError(f"{path} is a link; the grader does not follow links in a run folder")
 
 
 def check_run(root: Path, skill: str, eval_id: int, run_dir: Path) -> dict[str, Any]:
     item, entry = load_eval(root, skill, eval_id)
     _check_run_dir(run_dir, eval_id)
     repo = run_dir / "repo"
+    response_path = run_dir / "outputs" / "response.md"
+    _refuse_links(repo, run_dir / "outputs", response_path)
     if not repo.is_dir():
         raise GradeError(f"{repo} does not exist")
-    # Results from an earlier check must not survive a failed one.
+    # Results from an earlier check must not survive a failed one. A link
+    # left where the grader agent will write judge.json is removed too.
     for stale in ("scripted.json", "grading.json"):
         (run_dir / stale).unlink(missing_ok=True)
+    if (run_dir / "judge.json").is_symlink():
+        (run_dir / "judge.json").unlink()
     changes = diff_trees(fixture_for(root, item, entry), repo)
-    response_path = run_dir / "outputs" / "response.md"
     # Read the reply before copying anything into outputs/.
     try:
         response = response_path.read_text(encoding="utf-8") if response_path.is_file() else None
@@ -489,6 +531,7 @@ def merge_run(root: Path, skill: str, eval_id: int, run_dir: Path) -> dict[str, 
     item, _ = load_eval(root, skill, eval_id)
     _check_run_dir(run_dir, eval_id)
     scripted_path = run_dir / "scripted.json"
+    _refuse_links(scripted_path, run_dir / "judge.json", run_dir / "grading.json")
     if not scripted_path.is_file():
         raise GradeError(f"{scripted_path} is missing; run `check` first")
     scripted = _load_object(scripted_path)
