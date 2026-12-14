@@ -308,14 +308,41 @@ class CheckRunTest(RunFixture):
     def test_a_planted_judge_link_is_removed_and_refused_by_merge(self) -> None:
         victim = self.root / "victim.json"
         support.write(victim, "{}\n")
-        (self.run_dir / "judge.json").symlink_to(victim)
         self.add_adr()
-        self.check()
-        self.assertFalse((self.run_dir / "judge.json").exists())
-        (self.run_dir / "judge.json").symlink_to(victim)
-        with self.assertRaisesRegex(grade_evals.GradeError, "judge.json is a link"):
-            grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+        for plant in (lambda: (self.run_dir / "judge.json").symlink_to(victim),
+                      lambda: os.link(victim, self.run_dir / "judge.json")):
+            plant()
+            self.check()
+            self.assertFalse((self.run_dir / "judge.json").exists())
+            plant()
+            with self.assertRaisesRegex(grade_evals.GradeError, "judge.json is a link"):
+                grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+            (self.run_dir / "judge.json").unlink()
         self.assertEqual(victim.read_text(), "{}\n")
+
+    def test_merge_refuses_links_at_its_own_files(self) -> None:
+        victim = self.root / "victim.json"
+        support.write(victim, "{}\n")
+        self.add_adr()
+        for name in ("scripted.json", "grading.json"):
+            with self.subTest(name):
+                self.check()
+                target = self.run_dir / name
+                saved = target.read_bytes() if target.exists() else None
+                target.unlink(missing_ok=True)
+                target.symlink_to(victim)
+                with self.assertRaisesRegex(grade_evals.GradeError, f"{name} is a link"):
+                    grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+                target.unlink()
+                if saved is not None:
+                    target.write_bytes(saved)
+        self.assertEqual(victim.read_text(), "{}\n")
+
+    def test_a_hard_link_in_the_trusted_fixture_is_read_as_it_is(self) -> None:
+        fixture = self.root / "evals" / "demo" / "fixtures" / "repo"
+        os.link(fixture / "docs" / "adr" / "0001-old.md", self.root / "second-name.md")
+        self.add_adr()
+        self.assertTrue(self.results()["Nothing else changes"])
 
     def test_repo_files_never_replace_the_reply(self) -> None:
         self.add_adr()
@@ -421,7 +448,8 @@ class ReplySectionTest(unittest.TestCase):
             support.write(run_dir / "repo" / "data.json", '{"Trigger": 1}')
             support.write(run_dir / "elsewhere.md", "## Secret\n")
             (run_dir / "repo" / "link.md").symlink_to(run_dir / "elsewhere.md")
-            changes = grade_evals.Changes(["data.json", "docs/pm.md", "link.md"], [], [])
+            os.link(run_dir / "elsewhere.md", run_dir / "repo" / "hard.md")
+            changes = grade_evals.Changes(["data.json", "docs/pm.md", "hard.md", "link.md"], [], [])
             ctx = grade_evals.RunContext(run_dir, changes, "I wrote docs/pm.md.", Path("."), "x")
             check = {"type": "headings", "required": ["Trigger"]}
             self.assertEqual(grade_evals.run_check(ctx, {**check, "target": "deliverable"}), (True, "outputs/response.md + docs/pm.md: all 1 required headings present"))
@@ -429,6 +457,8 @@ class ReplySectionTest(unittest.TestCase):
             regex = {"type": "regex", "section": "Trigger", "pattern": "release", "present": True}
             self.assertTrue(grade_evals.run_check(ctx, {**regex, "target": "deliverable"})[0])
             self.assertFalse(grade_evals.run_check(ctx, {**regex, "target": "response"})[0])
+            secret = {"type": "regex", "pattern": "Secret", "present": True, "target": "deliverable"}
+            self.assertFalse(grade_evals.run_check(ctx, secret)[0])  # neither link is read
         self.assertFalse(self.run_check(None, type="headings", target="deliverable", required=["Causes"])[0])
 
     def test_facts_without_a_reply(self) -> None:

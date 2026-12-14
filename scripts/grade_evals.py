@@ -210,20 +210,23 @@ def _link_mark(path: Path) -> bytes | None:
     return None
 
 
-def _tree(path: Path) -> dict[str, bytes]:
-    """Every file under `path` (without .git) by relative path. Links are
-    recorded by a marker and never followed or read (see _link_mark)."""
+def _tree(path: Path, trusted: bool = False) -> dict[str, bytes]:
+    """Every file under `path` (without .git) by relative path. In a run's
+    folder links are recorded by a marker and never followed or read (see
+    _link_mark); a trusted tree (the fixture in this repository, where
+    check_evals.py refuses symbolic links) is read as it is."""
     tree: dict[str, bytes] = {}
     for p in sorted(path.rglob("*")):
         rel = p.relative_to(path)
         if ".git" in rel.parts or not (p.is_symlink() or p.is_file()):
             continue
-        tree[rel.as_posix()] = _link_mark(p) or p.read_bytes()
+        mark = None if trusted else _link_mark(p)
+        tree[rel.as_posix()] = mark if mark is not None else p.read_bytes()
     return tree
 
 
 def diff_trees(fixture: Path, repo: Path) -> Changes:
-    before, after = _tree(fixture), _tree(repo)
+    before, after = _tree(fixture, trusted=True), _tree(repo)
     return Changes(
         added=sorted(after.keys() - before.keys()),
         modified=sorted(p for p in before.keys() & after.keys() if before[p] != after[p]),
@@ -289,9 +292,13 @@ def _reply(ctx: RunContext, target: str) -> tuple[str | None, str]:
         return ctx.response, "outputs/response.md"
     parts, names = [ctx.response], ["outputs/response.md"]
     for path in ctx.changes.added:
-        if path.endswith(".md") and _link_mark(ctx.run_dir / "repo" / path) is None:
-            parts.append((ctx.run_dir / "repo" / path).read_text(encoding="utf-8", errors="replace"))
-            names.append(path)
+        if not path.endswith(".md"):
+            continue
+        file = ctx.run_dir / "repo" / path
+        if _link_mark(file) is not None:
+            continue  # a link is never read (the copy in outputs/ is a marker)
+        parts.append(file.read_text(encoding="utf-8", errors="replace"))
+        names.append(path)
     return "\n\n".join(parts), " + ".join(names)
 
 
@@ -411,8 +418,7 @@ def _write_output(target: Path, data: bytes) -> None:
     existing entry is removed first (a link is removed, never followed), and
     the file is created exclusively, without following links."""
     try:
-        if target.is_symlink() or target.exists():
-            target.unlink()
+        target.unlink(missing_ok=True)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         with os.fdopen(os.open(target, flags, 0o644), "wb") as handle:
             handle.write(data)
@@ -429,14 +435,18 @@ def _copy_outputs(run_dir: Path, changes: Changes) -> None:
     for rel in changes.added + changes.modified:
         source, target = run_dir / "repo" / rel, outputs / _output_name(rel, used)
         mark = _link_mark(source)
-        # Never copy what a link points at; record the link itself.
-        _write_output(target, mark + b"\n" if mark is not None else source.read_bytes())
+        if mark is not None:
+            data = mark + b"\n"  # never copy what a link points at
+        else:
+            data = source.read_bytes()
+        _write_output(target, data)
     lines = (
         [f"A {p}" for p in changes.added]
         + [f"M {p}" for p in changes.modified]
         + [f"D {p}" for p in changes.deleted]
     )
-    _write_output(outputs / "changes.txt", (("\n".join(lines) if lines else "no changes") + "\n").encode())
+    summary = "\n".join(lines) if lines else "no changes"
+    _write_output(outputs / "changes.txt", f"{summary}\n".encode())
 
 
 def run_inputs_digest(run_dir: Path) -> str:
@@ -454,8 +464,9 @@ def run_inputs_digest(run_dir: Path) -> str:
 
 
 def _refuse_links(*paths: Path) -> None:
-    """Refuse a run folder whose repository, outputs folder or reply is a
-    link: the grader would read or write outside the run."""
+    """Refuse any of `paths` that is a symbolic link, or a regular file with
+    more than one hard link: the grader would read or write outside the
+    run."""
     for path in paths:
         if path.is_symlink() or (path.is_file() and _link_mark(path) is not None):
             raise GradeError(f"{path} is a link; the grader does not follow links in a run folder")
@@ -470,11 +481,14 @@ def check_run(root: Path, skill: str, eval_id: int, run_dir: Path) -> dict[str, 
     if not repo.is_dir():
         raise GradeError(f"{repo} does not exist")
     # Results from an earlier check must not survive a failed one. A link
-    # left where the grader agent will write judge.json is removed too.
+    # (symbolic or hard) left where the grader agent will write judge.json is
+    # removed too; a plain judge.json from an earlier grading is kept for
+    # merge, and the grader agent rewrites it whole.
     for stale in ("scripted.json", "grading.json"):
         (run_dir / stale).unlink(missing_ok=True)
-    if (run_dir / "judge.json").is_symlink():
-        (run_dir / "judge.json").unlink()
+    judge_file = run_dir / "judge.json"
+    if judge_file.is_symlink() or (judge_file.is_file() and _link_mark(judge_file) is not None):
+        judge_file.unlink()
     changes = diff_trees(fixture_for(root, item, entry), repo)
     # Read the reply before copying anything into outputs/.
     try:
