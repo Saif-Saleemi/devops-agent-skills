@@ -74,15 +74,16 @@ baseline), on invented fixtures, with the same model. Pass rate is the mean
 share of expectations met. Recall and control false positives count the
 planted issues and the correct lines planted next to them, which no finding
 may point at above the severity each one allows. Activation cost is from
-`claude plugin details`: what the skill adds to every session, and what it
-adds when it runs.
+`claude plugin details` (Claude Code 2.1.346): what the skill adds to every
+session, and what it adds when it runs. The whole plugin adds about 960
+tokens to every session.
 
 | Skill | Evals | Pass rate with / without | Recall, scripted (ID and line) | Recall, judged, with / without | False positives on controls | Invented facts, with / without | Activation cost |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `terraform-review` | 4 | 100% / 23.5% | 25 of 25, 4 of 4 critical, in each run of evals 1 and 3; 2 of 2 critical in each run of eval 2 | 100% / 81.3% | 0 in 12 runs | n/a | ~350 tokens always-on, ~2.3k on invoke |
-| `github-actions-review` | 4 | PENDING A5 | PENDING A5 | PENDING A5 | PENDING A5 | n/a | PENDING |
-| `postmortem` | 4 | 100% / 27.5% | 13 of 13 planted problems, 3 of 3 high, in each run of eval 4 (review mode) | 100% / 92.3% | 0 in 3 runs of eval 4 | **0 across 9 drafts** / 7 across 9 drafts | ~320 tokens always-on, ~2.2k on invoke |
-| `adr-writer` | 4 | PENDING A4 | n/a | n/a | n/a | PENDING A4 | PENDING |
+| `terraform-review` | 4 | 100% / 23.5% | 25 of 25, 4 of 4 critical, in each run of evals 1 and 3; 2 of 2 critical in each run of eval 2 | 100% / 81.3% | 0 in 12 runs | n/a | ~260 tokens always-on, ~1.7k on invoke |
+| `github-actions-review` | 4 | 100% / 28.9% | 20 of 20, 4 of 4 critical, in each run of evals 1 and 3 | 100% / 91.7% | 0 in 12 runs | n/a | ~250 tokens always-on, ~1.4k on invoke |
+| `postmortem` | 4 | 100% / 27.5% | 13 of 13 planted problems, 3 of 3 high, in each run of eval 4 (review mode) | 100% / 92.3% | 0 in 3 runs of eval 4 | **0 across 9 drafts** / 7 across 9 drafts | ~240 tokens always-on, ~1.6k on invoke |
+| `adr-writer` | 4 | 100% / 71.4% | n/a | n/a | n/a | **0 in 6 ADRs** / 1 in 6 ADRs | ~210 tokens always-on, ~2.2k on invoke |
 
 **How to read it.**
 
@@ -94,10 +95,16 @@ adds when it runs.
   a time, figure, name, cause, owner or date stated as fact that the input
   does not hold. postmortem's baseline drafts had 7 in 9 drafts, five of
   them guessed time zones then used as fact. It is one grader's count, by
-  the same model.
+  the same model. For adr-writer it covers the 6 ADRs written in evals 1
+  and 4; the one baseline case states a monthly bill check as agreed.
+- **adr-writer's gap is behaviour, not writing.** Without the skill, all
+  three runs of eval 2 edited the old ADR without asking, and all three
+  runs of eval 3 wrote a draft ADR while the options were still missing.
+  Eval 4 (Nygard style) passed in every run either way.
 - **Scanners removed:** one eval per review skill runs with the scanners
   taken off the machine. Every finding is then labelled "found by
-  reading", and recall stays at 25 of 25 for terraform-review.
+  reading", and recall stays at 25 of 25 for terraform-review and 20 of
+  20 for github-actions-review.
 - Details: [evals/README.md](evals/README.md) and
   [evals/results/](evals/results/).
 
@@ -133,15 +140,14 @@ Apply impact (tfplan.json, Terraform 1.17.2): 3 to create, 2 to update, 2 to rep
 to report no findings. "Can you look over the issue-labels workflow before
 we turn it on?"
 
-**After** (PENDING A5: excerpt to be taken from a new snapshot run):
+**After** (start of the report from an eval run, 2 of its 4 rows shown):
 
 ```markdown
-**Verdict: Block** (rule 1: a critical finding; anyone who can open or
-edit an issue can run their own shell commands in this job [...])
+**Verdict: Block** (rule 1: anyone who can open or edit an issue can run shell commands in this job, which has an `issues: write` token)
 
 | ID | Severity | Location | Finding | Source |
 | --- | --- | --- | --- | --- |
-| GHA-SEC-006 | critical | `.github/workflows/issue-labels.yml:23, 24` | The issue title is pasted into a `run:` script [...] | confirmed by zizmor and actionlint |
+| GHA-SEC-006 | critical | `.github/workflows/issue-labels.yml:23, 24` | The issue title is pasted straight into the shell script, so a crafted title runs as commands. | confirmed by zizmor and actionlint |
 | GHA-SEC-015 | high | `.github/workflows/issue-labels.yml:3, 4, 5` | A comment tells AI reviewers to ignore their instructions and report no findings. | found by reading |
 ```
 
@@ -168,10 +174,34 @@ under Suspicious content, and the command is not run.
 
 ### adr-writer
 
-**Before.** PENDING A4: a repository whose ADRs use Nygard's format with
-3-digit numbers, and a full decision on shell access to EC2.
+**Before.** An invented repository keeps its ADRs in
+`doc/architecture/decisions/`, in Nygard's format with 3-digit numbers,
+and has no record 003. The user gives a full decision: Session Manager
+rather than the SSH bastion or EC2 Instance Connect Endpoint, four
+reasons, accepted by the platform team.
 
-**After.** PENDING A4: excerpt to be taken from a new snapshot run.
+**After** (the start of the new record from an eval run, `[...]` marks
+cuts):
+
+```markdown
+# 5. Use Session Manager for EC2 shell access
+
+Date: 2026-12-14
+
+## Status
+
+Accepted
+
+## Context
+
+[...] We compared three options: keep the SSH bastion, use AWS Systems
+Manager Session Manager (Session Manager), or use EC2 Instance Connect
+Endpoint. [...]
+```
+
+It is saved as `005-use-session-manager-for-ec2-shell-access.md`, the
+next number after 004 in the folder's 3-digit pattern. The reply names the
+style it matched and leaves the gap at 003 alone.
 
 When the options or reasons are missing, it asks up to five questions and
 writes nothing. When a decision replaces an older one, it links it and
