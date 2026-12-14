@@ -22,12 +22,15 @@
 #      host name outside short allowlists of invented and documentation
 #      values;
 #   6. no binary file in HEAD or in history except docs/demo/demo.gif;
-#   7. every ref the GitHub remote lists is present locally (otherwise the
-#      checks above cannot see it);
+#   7. every ref the GitHub remote lists is a local ref at the same commit
+#      (otherwise the checks above cannot see it); GitHub's own
+#      refs/pull/*/merge test merges are skipped;
 #   8. pull requests, reviews, issues, comments, commit comments, releases
 #      and the edit history of PR and issue text, through `gh` (read only),
 #      with checks 3 to 5.
-# It never prints the denylist, only the lines that match an entry.
+# It never prints the denylist, only the lines that match an entry, with
+# control characters removed. Merge commits are read as their diff against
+# the first parent.
 # --skip-github skips checks 7 and 8 and says so; it is meant for tests and
 # offline runs, not for the check before going public.
 
@@ -81,7 +84,7 @@ awk 'length($0) > 0 && substr($0, 1, 1) != "#"' "$TMP/deny.raw" >"$TMP/deny"
 # files and never stops a pipe early.
 git grep -I -n -e '' "$HEAD_SHA" -- . | sed "s/^$HEAD_SHA:/HEAD:/" >"$TMP/head.txt" || true
 [[ -s "$TMP/head.txt" ]] || fail_setup "could not read the HEAD tree"
-git log --all -p --format=fuller --no-decorate --no-color --no-ext-diff --no-textconv \
+git log --all -p --diff-merges=first-parent --format=fuller --no-decorate --no-color --no-ext-diff --no-textconv \
     | awk '$1 == "commit" && length($2) == 40 { c = $2 } { print c ": " $0 }' >"$TMP/history.txt"
 git for-each-ref --format='ref: %(refname)' >"$TMP/refs.txt"
 git for-each-ref refs/tags --format='%(objecttype) %(refname:short)%0a%(contents)' \
@@ -95,7 +98,10 @@ pass() { CHECKS=$((CHECKS + 1)); echo "PASS $1"; }
 fail() {
     CHECKS=$((CHECKS + 1)); FAILED=$((FAILED + 1))
     echo "FAIL $1: $(wc -l <"$2" | tr -d ' ') hit(s)"
-    cut -c1-220 "$2" | sed 's/^/  /' | head -n 50
+    # Control characters (terminal escapes in strangers' PR text) are
+    # dropped; sed -n reads to the end, so no writer dies of SIGPIPE.
+    tr -d '\000-\010\013-\037\177' <"$2" | cut -c1-220 | sed -n 's/^/  /; 1,50p'
+    if (($(wc -l <"$2") > 50)); then echo "  ... (first 50 shown)"; fi
 }
 # grep that tells "no match" (1) from an error (2+).
 search() {
@@ -177,17 +183,20 @@ patterns "ipv4" '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' \
     '^(0\.0\.0\.0|10\..*|127\..*|169\.254\..*|192\.168\..*|172\.(1[6-9]|2[0-9]|3[01])\..*|192\.0\.2\..*|198\.51\.100\..*|203\.0\.113\..*)$'
 patterns "internal host" '\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(internal|corp|intranet|lan|localdomain|home\.arpa)\b' ''
 # URL hosts outside the public hosts this repository links to.
-search -i -o -n -H -E -e '[a-z][a-z0-9+.-]*://[^/[:space:]"'"'"'<>)`]+' "${SOURCES[@]}" >"$TMP/cand"
-awk 'BEGIN {
-        allow = "^(github\\.com|[a-z0-9-]+\\.github\\.com|[a-z0-9-]+\\.github\\.io|githubusercontent\\.com|[a-z0-9.-]+\\.githubusercontent\\.com|" \
-                "code\\.claude\\.com|anthropic\\.com|agentskills\\.io|keepachangelog\\.com|semver\\.org|docs\\.zizmor\\.sh|" \
-                "www\\.checkov\\.io|trivy\\.dev|releases\\.hashicorp\\.com|registry\\.terraform\\.io|" \
-                "([a-z0-9-]+\\.)*example\\.(com|org|net)|[a-z0-9.-]+\\.(example|invalid|test)|localhost|127\\.0\\.0\\.1|" \
-                "example-[a-z0-9-]+|\\.\\.\\.)$" }
-    { value = $0; sub(/^[^:]*:[0-9]+:/, "", value); host = tolower(value)
-      sub(/^[a-z][a-z0-9+.-]*:\/\//, "", host); sub(/^.*@/, "", host); sub(/:[0-9]*$/, "", host)
-      if (host ~ allow) next
-      split($0, at, ":"); print "url host\t" host "\t" at[1] "\t" at[2] }' "$TMP/cand" >>"$TMP/found"
+url_hosts() {
+    search -i -o -n -H -E -e '[a-z][a-z0-9+.-]*://[^/[:space:]"'"'"'<>)`]+' "${SOURCES[@]}" >"$TMP/cand"
+    awk 'BEGIN {
+            allow = "^(github\\.com|[a-z0-9-]+\\.github\\.com|[a-z0-9-]+\\.github\\.io|githubusercontent\\.com|[a-z0-9.-]+\\.githubusercontent\\.com|" \
+                    "code\\.claude\\.com|anthropic\\.com|agentskills\\.io|keepachangelog\\.com|semver\\.org|docs\\.zizmor\\.sh|" \
+                    "www\\.checkov\\.io|trivy\\.dev|releases\\.hashicorp\\.com|registry\\.terraform\\.io|" \
+                    "([a-z0-9-]+\\.)*example\\.(com|org|net)|[a-z0-9.-]+\\.(example|invalid|test)|localhost|127\\.0\\.0\\.1|" \
+                    "example-[a-z0-9-]+|\\.\\.\\.)$" }
+        { value = $0; sub(/^[^:]*:[0-9]+:/, "", value); host = tolower(value)
+          sub(/^[a-z][a-z0-9+.-]*:\/\//, "", host); sub(/^.*@/, "", host); sub(/:[0-9]*$/, "", host)
+          if (host ~ allow) next
+          split($0, at, ":"); print "url host\t" host "\t" at[1] "\t" at[2] }' "$TMP/cand" >>"$TMP/found"
+}
+url_hosts
 show_found
 if [[ -s "$TMP/hits" ]]; then fail "patterns" "$TMP/hits"; else pass "patterns (e-mail, account ID, AWS key, IPv4, hosts)"; fi
 
@@ -200,8 +209,8 @@ BINARY_EXT='\.(png|jpe?g|gif|webp|bmp|ico|svg|pdf|zip|gz|tgz|bz2|xz|7z|tar|jar|w
     comm -23 "$TMP/nonempty" "$TMP/textfiles" | sed 's/^/HEAD binary: /'
     # ... and files with a binary-looking name, in HEAD and in history.
     git ls-tree -r --name-only "$HEAD_SHA" | grep -i -E "$BINARY_EXT" | sed 's/^/HEAD name: /' || true
-    git log --all --numstat --format= | awk -F'\t' '$1 == "-" && $2 == "-" { print "history binary: " $3 }'
-    git log --all --name-only --format= | grep -i -E "$BINARY_EXT" | sed 's/^/history name: /' || true
+    git log --all --diff-merges=first-parent --numstat --format= | awk -F'\t' '$1 == "-" && $2 == "-" { print "history binary: " $3 }'
+    git log --all --diff-merges=first-parent --name-only --format= | grep -i -E "$BINARY_EXT" | sed 's/^/history name: /' || true
 } | sort -u | search -v -E -e ": ${ALLOWED_BINARY//./\\.}\$" >"$TMP/hits"
 if [[ -s "$TMP/hits" ]]; then fail "binaries" "$TMP/hits"; else pass "binaries (only $ALLOWED_BINARY allowed)"; fi
 
@@ -213,17 +222,29 @@ else
     gh auth status >/dev/null 2>&1 || fail_setup "gh is not logged in (run: gh auth login)"
     git remote get-url origin >/dev/null 2>&1 || fail_setup "no origin remote"
 
-    # 7. every ref on GitHub, including refs/pull/*/head, must be here.
+    # 7. every ref on GitHub must be a local ref at the same commit, so that
+    # the history checks above reach it. refs/pull/*/head keep the commits
+    # of every pull request public, even after a squash merge. GitHub's
+    # refs/pull/*/merge are its own test merges of head and base, which are
+    # both checked: they are skipped.
     git ls-remote origin >"$TMP/remote" || fail_setup "git ls-remote origin failed"
     : >"$TMP/hits"
+    skipped_merge=0
     while read -r sha ref; do
-        git cat-file -e "$sha" 2>/dev/null || echo "missing locally: $ref $sha" >>"$TMP/hits"
+        case "$ref" in
+            HEAD) continue ;;
+            refs/pull/*/merge) skipped_merge=$((skipped_merge + 1)); continue ;;
+            refs/heads/*) local_ref="refs/remotes/origin/${ref#refs/heads/}" ;;
+            *) local_ref="$ref" ;;
+        esac
+        here="$(git rev-parse --verify -q "$local_ref" 2>/dev/null || true)"
+        [[ "$here" == "$sha" ]] || echo "not a local ref at the same commit: $ref $sha (local $local_ref: ${here:-none})" >>"$TMP/hits"
     done <"$TMP/remote"
     if [[ -s "$TMP/hits" ]]; then
         cat "$TMP/hits" >&2
         fail_setup "fetch them first: git fetch origin '+refs/pull/*/head:refs/pull/*/head' '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'"
     fi
-    pass "remote refs ($(wc -l <"$TMP/remote" | tr -d ' ') present locally)"
+    pass "remote refs ($(wc -l <"$TMP/remote" | tr -d ' ') listed, all local; $skipped_merge GitHub test merge(s) skipped)"
 
     # 8. GitHub text, one "kind#number field: line" per line.
     REPO="$(gh repo view --json nameWithOwner --jq .nameWithOwner)" || fail_setup "gh repo view failed"
@@ -284,6 +305,7 @@ else
     patterns "ipv4" '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' \
         '^(0\.0\.0\.0|10\..*|127\..*|169\.254\..*|192\.168\..*|172\.(1[6-9]|2[0-9]|3[01])\..*|192\.0\.2\..*|198\.51\.100\..*|203\.0\.113\..*)$'
     patterns "internal host" '\b[a-z0-9-]+(\.[a-z0-9-]+)*\.(internal|corp|intranet|lan|localdomain|home\.arpa)\b' ''
+    url_hosts
     show_found
     if [[ -s "$TMP/hits" ]]; then fail "GitHub text" "$TMP/hits"; else pass "GitHub text"; fi
 fi

@@ -198,6 +198,37 @@ class CheckPublicTest(unittest.TestCase):
         self.assertGreater(len(self.git("log", "-p")), 2_000_000)
         self.assert_fails("denylist", WORD)
 
+    def test_many_hits_still_fail_and_are_cut_at_50(self) -> None:
+        # A long hit list must not end the run as an error (exit 2).
+        self.commit({"docs/many.md": "".join(f"{WORD} line {i}\n" for i in range(3000))}, "docs: many")
+        out = self.assert_fails("denylist", "(first 50 shown)")
+        self.assertIn("PASS binaries", out)  # the later checks still ran
+
+    def test_content_added_only_by_a_merge_commit_is_checked(self) -> None:
+        # One merge resolution adds the word and a later one removes it, so
+        # only the merges' own diffs ever show it.
+        for topic, change in (("topic1", {"resolution.md": f"resolved by {WORD}\n"}), ("topic2", {"resolution.md": None})):
+            self.git("checkout", "-q", "-b", topic)
+            self.commit({f"{topic}.md": f"{topic}\n"}, f"feat: {topic}")
+            self.git("checkout", "-q", "main")
+            self.git("merge", "-q", "--no-ff", "--no-commit", topic)
+            for rel, content in change.items():
+                if content is None:
+                    (self.repo / rel).unlink()
+                else:
+                    (self.repo / rel).write_text(content, encoding="utf-8")
+            self.git("add", "-A")
+            self.git("commit", "-q", "-m", f"Merge branch '{topic}'")
+            self.git("branch", "-q", "-D", topic)
+        self.assertNotIn(WORD, self.git("log", "--all", "-p"))  # plain log -p shows no merge diff
+        self.assert_fails("denylist", f"resolved by {WORD}")
+
+    def test_control_characters_are_not_printed(self) -> None:
+        self.commit({"docs/esc.md": f"{WORD} \x1b[2J\x1b]0;title\x07 end\n"}, "docs: esc")
+        out = self.assert_fails("denylist", WORD)
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("\x07", out)
+
     # -------------------------------------------------------- identities
     def test_a_foreign_author_fails(self) -> None:
         self.commit({"a.txt": "x\n"}, "feat: a", env={"GIT_AUTHOR_NAME": "Bo", "GIT_AUTHOR_EMAIL": "bo@example.com"})
@@ -301,6 +332,9 @@ class CheckPublicTest(unittest.TestCase):
         (self.gh_dir / "pr.txt").write_text("", encoding="utf-8")
         (self.gh_dir / "graphql.txt").write_text("issues#3 edit: mail " + "jo.doe@" + "blorbmail" + ".io\n", encoding="utf-8")
         self.assert_fails("GitHub text", "email: ", skip_github=False)
+        (self.gh_dir / "graphql.txt").write_text("", encoding="utf-8")
+        (self.gh_dir / "api.txt").write_text("review comment: see https://" + "ci.blorb" + "corp.io/job/1\n", encoding="utf-8")
+        self.assert_fails("GitHub text", "url host: ", skip_github=False)
 
     def test_github_needs_gh_login_and_all_remote_refs(self) -> None:
         self.assert_setup_error("no origin remote", skip_github=False)
@@ -315,8 +349,16 @@ class CheckPublicTest(unittest.TestCase):
         for args in (["add", "-A"], ["commit", "-q", "-m", "feat: b"], ["push", "-q", "origin", "HEAD:refs/pull/1/head"]):
             subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=other, check=True, env=identity)
         self.assert_setup_error("fetch them first", skip_github=False)
+        # Present in the object store but reached by no local ref (only
+        # FETCH_HEAD): the history checks would not see it, so it still fails.
+        self.git("fetch", "-q", "origin", "refs/pull/1/head")
+        self.git("cat-file", "-e", self.git("rev-parse", "FETCH_HEAD").strip())
+        self.assert_setup_error("not a local ref at the same commit: refs/pull/1/head", skip_github=False)
         self.git("fetch", "-q", "origin", "+refs/pull/*/head:refs/pull/*/head")
-        self.assert_clean(skip_github=False)
+        # GitHub's own test merges (refs/pull/N/merge) are not required.
+        subprocess.run(["git", "push", "-q", "origin", "HEAD:refs/pull/1/merge"], cwd=other, check=True, env=identity)
+        out = self.assert_clean(skip_github=False)
+        self.assertIn("1 GitHub test merge(s) skipped", out)
 
 
 if __name__ == "__main__":
