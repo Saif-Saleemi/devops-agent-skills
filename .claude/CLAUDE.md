@@ -44,7 +44,7 @@ lines at 80 characters or less.
   change there makes the snapshot stale: a warning on pull requests, an
   error on `v*` tags. Re-run 3 runs x 2 configurations with
   `scripts/grade_evals.py prepare` and `snapshot` (see
-  [evals/README.md](evals/README.md)) before a release. Change skill and
+  [evals/README.md](../evals/README.md)) before a release. Change skill and
   eval files first, docs last.
 - **Invented data only.** Fixtures, examples and docs use invented data:
   `example-app`, `10.0.0.0/16`, the AWS documentation account

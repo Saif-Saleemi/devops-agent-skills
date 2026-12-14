@@ -72,7 +72,7 @@ evals run with and without the skill.
   version or commit, and downloaded archives also by sha256. CI makes no
   model calls and uses no credentials.
 - README with install steps, usage, a before and after per skill and the
-  scorecard; `SECURITY.md`; `CLAUDE.md`; `evals/README.md`; and a script
+  scorecard; `SECURITY.md`; `.claude/CLAUDE.md`; `evals/README.md`; and a script
   for a demo GIF in `docs/demo/`.
 
 [Unreleased]: https://github.com/Saif-Saleemi/devops-agent-skills/compare/v0.1.0...HEAD
