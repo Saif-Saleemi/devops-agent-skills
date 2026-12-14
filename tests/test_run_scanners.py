@@ -222,6 +222,13 @@ class HostileRepositoryTest(unittest.TestCase):
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
         return path
 
+    def assert_skipped_inside(self, status: dict[str, Any]) -> None:
+        """A tool found on PATH only inside the reviewed tree is not run, and
+        the status says so instead of "not installed"."""
+        self.assertEqual(status["status"], "skipped")
+        self.assertIn("only inside the tree under review", status["error"])
+        self.assertIsNone(status["command"])
+
     def test_option_like_folder_names_stay_paths(self) -> None:
         # Not a git root, so nested workflows are in scope and sort first.
         support.write(self.repo / "-shellcheck=evil/.github/workflows/a.yml", "name: a\n")
@@ -238,7 +245,7 @@ class HostileRepositoryTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([str(self.repo), ".", ""])}):
             self.assertIsNone(run_scanners.find_tool("zizmor", [self.repo.resolve()]))
             status, _ = run_scanners.run_zizmor(["."], [], self.repo)
-        self.assertEqual(status["status"], "not installed")
+        self.assert_skipped_inside(status)
         self.assertFalse(self.marker.exists())
         self.assertTrue(planted.exists())
         real = self.executable(self.bin / "zizmor", "exit 0")
@@ -298,7 +305,7 @@ class HostileRepositoryTest(unittest.TestCase):
                 self.executable(self.repo / "node_modules/.bin/zizmor", f"touch {self.marker}")
                 with mock.patch.dict(os.environ, {"PATH": str(self.repo / "node_modules/.bin")}):
                     status, _ = run_scanners.run_zizmor([".github/workflows/ci.yml"], [".github/workflows/ci.yml"], self.repo)
-                self.assertEqual(status["status"], "not installed")
+                self.assert_skipped_inside(status)
                 self.assertFalse(self.marker.exists())
 
     def test_a_symlink_chosen_by_the_repository_does_not_move_the_root(self) -> None:
@@ -315,7 +322,7 @@ class HostileRepositoryTest(unittest.TestCase):
                 mock.patch.dict(os.environ, {"PATH": str(self.repo / "node_modules/.bin")}):
             self.assertIn(self.repo.resolve(), run_scanners.review_roots(["repo/.github/workflows/ci.yml"], base))
             status, _ = run_scanners.run_zizmor(["repo/.github/workflows/ci.yml"], [], base)
-        self.assertEqual(status["status"], "not installed")
+        self.assert_skipped_inside(status)
         self.assertFalse(self.marker.exists())
 
     def test_a_reviewed_symlink_into_another_repository_protects_that_repository(self) -> None:
@@ -331,7 +338,7 @@ class HostileRepositoryTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PATH": str(hostile / "node_modules/.bin")}):
             self.assertIn(hostile.resolve(), run_scanners.review_roots(["review-me"], trusted))
             status, _ = run_scanners.run_zizmor(["review-me"], [], trusted)
-        self.assertEqual(status["status"], "not installed")
+        self.assert_skipped_inside(status)
         self.assertFalse(self.marker.exists())
 
     def test_the_outermost_repository_is_the_root(self) -> None:
@@ -353,7 +360,7 @@ class HostileRepositoryTest(unittest.TestCase):
             for path in ("actions/setup", "does/not/exist", "actions/setup/action.yml"):
                 with self.subTest(path=path):
                     status, _ = run_scanners.run_zizmor([path], [], self.repo)
-                    self.assertEqual(status["status"], "not installed")
+                    self.assert_skipped_inside(status)
         self.assertFalse(self.marker.exists())
 
     def test_a_dotfiles_repository_in_the_home_folder_does_not_hide_tools(self) -> None:
@@ -378,6 +385,30 @@ class HostileRepositoryTest(unittest.TestCase):
         self.executable(self.repo / "tools" / "actionlint", f"touch {self.marker}")
         with mock.patch.dict(os.environ, {"PATH": str(self.repo / "tools")}):
             self.assertIsNone(run_scanners.find_tool("actionlint", [self.repo.resolve()]))
+
+    def test_run_from_the_home_folder_with_dot_skips_with_a_reason(self) -> None:
+        # The documented use is the repository root. Run from the home folder
+        # with ".", the home folder is the tree under review, so tools in
+        # ~/.local/bin are not run, and the status says why.
+        home = self.bin.parent / "home"
+        self.executable(home / ".local/bin/zizmor", f"touch {self.marker}")
+        self.executable(home / ".local/bin/actionlint", f"touch {self.marker}")
+        support.write(home / ".github/workflows/ci.yml", "name: ci\n")
+        with mock.patch.object(Path, "home", return_value=home), \
+                mock.patch.dict(os.environ, {"PATH": str(home / ".local/bin")}):
+            roots = run_scanners.review_roots(["."], home)
+            self.assertEqual(roots, [home.resolve()])
+            zizmor, _ = run_scanners.run_zizmor(["."], [".github/workflows/ci.yml"], home)
+            actionlint, _ = run_scanners.run_actionlint([".github/workflows/ci.yml"], home, external=False, roots=roots)
+        for status in (zizmor, actionlint):
+            self.assert_skipped_inside(status)
+            self.assertIn(str((home / ".local/bin").resolve()), status["error"])
+        self.assertFalse(self.marker.exists())
+
+    def test_a_tool_on_path_nowhere_is_not_installed(self) -> None:
+        with mock.patch.dict(os.environ, {"PATH": str(self.bin)}):
+            status, _ = run_scanners.run_zizmor(["."], [], self.repo)
+        self.assertEqual((status["status"], status["error"]), ("not installed", None))
 
 
 class PathHandlingTest(unittest.TestCase):
