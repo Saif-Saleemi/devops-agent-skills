@@ -157,9 +157,10 @@ Show the change as a diff and ask the user to confirm it:
 
 Quote the new value, as MADR's template does
 (`status: "superseded by ADR-0123"`). A plain value parses too, but quoting
-keeps it valid if someone later adds a colon followed by a space, or a
-space followed by #. Leave the rest of the old record as it is: it is
-history.
+keeps the whole value if someone later adds a colon followed by a space (a
+plain value then fails to parse) or a space followed by `#` (the rest is
+then read as a comment and dropped). Leave the rest of the old record as it
+is: it is history.
 
 ### Proposed edit to the old ADR (Nygard style)
 
