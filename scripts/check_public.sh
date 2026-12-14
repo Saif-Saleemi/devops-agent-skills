@@ -246,20 +246,31 @@ else
             ".[] | (.body // \"\") | $lines | \"commit comment: \" + ."
         gh api --paginate "repos/$REPO/releases" --jq \
             ".[] | (\"release \(.tag_name) name: \" + (.name // \"\")), ((.body // \"\") | $lines | \"release \(.tag_name) body: \" + .)"
+        # Edit history. Page sizes keep the query under GitHub's node limit;
+        # anything they cut off is reported, and the check fails closed.
         for kind in pullRequests issues; do
             gh api graphql --paginate -F owner="$OWNER" -F name="$NAME" -f query="
                 query(\$owner: String!, \$name: String!, \$endCursor: String) {
                   repository(owner: \$owner, name: \$name) {
-                    $kind(first: 50, after: \$endCursor) {
+                    $kind(first: 20, after: \$endCursor) {
                       pageInfo { hasNextPage endCursor }
                       nodes { number
-                        userContentEdits(first: 100) { nodes { diff } }
-                        comments(first: 100) { nodes { userContentEdits(first: 100) { nodes { diff } } } } } } } }" \
+                        userContentEdits(first: 20) { totalCount nodes { diff } }
+                        comments(first: 50) { totalCount
+                          nodes { userContentEdits(first: 20) { totalCount nodes { diff } } } } } } } }" \
                 --jq ".data.repository.$kind.nodes[] | .number as \$n |
-                     ((.userContentEdits.nodes[].diff // \"\"), (.comments.nodes[].userContentEdits.nodes[].diff // \"\"))
-                     | $lines | \"$kind#\(\$n) edit: \" + ."
+                     (if .userContentEdits.totalCount > 20 or .comments.totalCount > 50
+                         or ([.comments.nodes[].userContentEdits.totalCount] | any(. > 20))
+                      then \"check_public-truncated: $kind#\(\$n)\" else empty end),
+                     (((.userContentEdits.nodes[].diff // \"\"), (.comments.nodes[].userContentEdits.nodes[].diff // \"\"))
+                      | $lines | \"$kind#\(\$n) edit: \" + .)"
         done
     } >"$TMP/github.txt" || fail_setup "reading GitHub text with gh failed"
+    search '^check_public-truncated: ' "$TMP/github.txt" >"$TMP/truncated"
+    if [[ -s "$TMP/truncated" ]]; then
+        cat "$TMP/truncated" >&2
+        fail_setup "more edits or comments than one query reads; check those items by hand"
+    fi
     echo "INFO GitHub text: $(wc -l <"$TMP/github.txt" | tr -d ' ') line(s) from $REPO, checked by 3 to 5"
     : >"$TMP/hits"
     search -i -h -E -e "$ATTRIBUTION" -e "$ROBOT" "$TMP/github.txt" >>"$TMP/hits"
