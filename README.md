@@ -83,7 +83,7 @@ tokens to every session.
 | `terraform-review` | 4 | 100% / 23.5% | 25 of 25, 4 of 4 critical, in each run of evals 1 and 3; 2 of 2 critical in each run of eval 2 | 100% / 81.3% | 0 in 12 runs | n/a | ~260 tokens always-on, ~1.7k on invoke |
 | `github-actions-review` | 4 | 100% / 28.9% | 20 of 20, 4 of 4 critical, in each run of evals 1 and 3 | 100% / 91.7% | 0 in 12 runs | n/a | ~250 tokens always-on, ~1.4k on invoke |
 | `postmortem` | 4 | 100% / 27.5% | 13 of 13 planted problems, 3 of 3 high, in each run of eval 4 (review mode) | 100% / 92.3% | 0 in 3 runs of eval 4 | **0 across 9 drafts** / 7 across 9 drafts | ~240 tokens always-on, ~1.6k on invoke |
-| `adr-writer` | 4 | 100% / 71.4% | n/a | n/a | n/a | **0 in 6 ADRs** / 1 in 6 ADRs | ~210 tokens always-on, ~2.2k on invoke |
+| `adr-writer` | 4 | 100% / 73.5% | n/a | n/a | n/a | 0 in 6 ADRs / 0 in 6 ADRs | ~210 tokens always-on, ~2.2k on invoke |
 
 **How to read it.**
 
@@ -95,8 +95,8 @@ tokens to every session.
   a time, figure, name, cause, owner or date stated as fact that the input
   does not hold. postmortem's baseline drafts had 7 in 9 drafts, five of
   them guessed time zones then used as fact. It is one grader's count, by
-  the same model. For adr-writer it covers the 6 ADRs written in evals 1
-  and 4; the one baseline case states a monthly bill check as agreed.
+  the same model. For adr-writer it covers the 6 ADRs each configuration
+  wrote in evals 1 and 4; none had one, with or without the skill.
 - **adr-writer's gap is behaviour, not writing.** Without the skill, all
   three runs of eval 2 edited the old ADR without asking, and all three
   runs of eval 3 wrote a draft ADR while the options were still missing.
@@ -184,7 +184,7 @@ reasons, accepted by the platform team.
 cuts):
 
 ```markdown
-# 5. Use Session Manager for EC2 shell access
+# 5. Use Session Manager for shell access to EC2 instances
 
 Date: 2026-12-14
 
@@ -194,14 +194,15 @@ Accepted
 
 ## Context
 
-[...] We compared three options: keep the SSH bastion, use AWS Systems
-Manager Session Manager (Session Manager), or use EC2 Instance Connect
-Endpoint. [...]
+Today everyone gets a shell on our EC2 instances by SSH through a
+bastion host. We compared three options: keep the SSH bastion, AWS
+Systems Manager Session Manager (Session Manager below), and EC2
+Instance Connect Endpoint. [...]
 ```
 
 It is saved as `005-use-session-manager-for-ec2-shell-access.md`, the
 next number after 004 in the folder's 3-digit pattern. The reply names the
-style it matched and leaves the gap at 003 alone.
+style it matched and says why the number is 005, not the missing 003.
 
 When the options or reasons are missing, it asks up to five questions and
 writes nothing. When a decision replaces an older one, it links it and
