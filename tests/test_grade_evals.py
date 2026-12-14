@@ -733,5 +733,56 @@ class PostmortemPatternTest(unittest.TestCase):
         self.assertNotRegex("\n".join(others), pattern)
 
 
+class AdrNygardChecksTest(unittest.TestCase):
+    """adr-writer eval 4: a correct Nygard-style ADR passes every scripted
+    check, and each way of missing the repository's style fails one."""
+
+    FIXTURE = "evals/adr-writer/fixtures/repo-with-nygard-adrs"
+    NAME = "doc/architecture/decisions/005-use-session-manager-for-shell-access.md"
+    GOOD = (
+        "# 5. Use Session Manager for shell access\n\nDate: 2026-12-14\n\n"
+        "## Status\n\nAccepted\n\n## Context\n\nThree options were weighed.\n\n"
+        "## Decision\n\nWe will use Session Manager.\n\n## Consequences\n\nNo port 22.\n"
+    )
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        checks = json.loads((grade_evals.REPO_ROOT / "evals/adr-writer/expected/checks.json").read_text())
+        cls.checks = next(item for item in checks["evals"] if item["id"] == 4)["checks"]
+
+    def failed(self, text: str, name: str | None = None) -> list[int]:
+        """Indexes of the eval 4 checks that fail for one added file."""
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            shutil.copytree(grade_evals.REPO_ROOT / self.FIXTURE, run_dir / "repo")
+            support.write(run_dir / "repo" / (name or self.NAME), text)
+            changes = grade_evals.diff_trees(grade_evals.REPO_ROOT / self.FIXTURE, run_dir / "repo")
+            ctx = grade_evals.RunContext(run_dir, changes, "Done.", grade_evals.REPO_ROOT, self.FIXTURE)
+            return [i for i, check in enumerate(self.checks) if not grade_evals.run_check(ctx, check)[0]]
+
+    def test_a_matching_adr_passes(self) -> None:
+        self.assertEqual(self.failed(self.GOOD), [])
+        self.assertEqual(self.failed(self.GOOD.replace("Accepted", "Accepted\n\nSupersedes nothing.")), [])
+
+    def test_each_mismatch_fails(self) -> None:
+        madr = "---\nstatus: accepted\ndate: 2026-12-14\n---\n\n# Use Session Manager\n\n## Considered Options\n\n- A\n"
+        cases = {
+            "a MADR record": (madr, None),
+            "front matter": ("---\nstatus: accepted\n---\n" + self.GOOD, None),
+            "a MADR section": (self.GOOD + "\n## Decision Drivers\n\n- cost\n", None),
+            "the wrong number in the title": (self.GOOD.replace("# 5.", "# 3."), None),
+            "no number in the title": (self.GOOD.replace("# 5. ", "# "), None),
+            "no Date line": (self.GOOD.replace("Date: 2026-12-14\n\n", ""), None),
+            "status proposed": (self.GOOD.replace("Accepted", "Proposed"), None),
+            "no Status section": (self.GOOD.replace("## Status\n\nAccepted\n\n", ""), None),
+            "a 4-digit filename": (self.GOOD, self.NAME.replace("/005-", "/0005-")),
+            "the wrong folder": (self.GOOD, "docs/adr/0005-use-session-manager.md"),
+            "number 003": (self.GOOD, self.NAME.replace("/005-", "/003-")),
+        }
+        for label, (text, name) in cases.items():
+            with self.subTest(label):
+                self.assertNotEqual(self.failed(text, name), [])
+
+
 if __name__ == "__main__":
     unittest.main()
