@@ -36,7 +36,7 @@ HAS_JQ = shutil.which("jq") is not None
 
 FAKE_GITLEAKS = """#!/bin/sh
 echo "$*" >> "$FAKE_GITLEAKS_ARGS"
-[ -n "$FAKE_GITLEAKS_LOG" ] && echo "$FAKE_GITLEAKS_LOG"
+[ -n "$FAKE_GITLEAKS_LOG" ] && printf '%b\\n' "$FAKE_GITLEAKS_LOG"
 case "$1" in dir) exit "${FAKE_GITLEAKS_DIR_RC:-${FAKE_GITLEAKS_RC:-0}}" ;; esac
 exit "${FAKE_GITLEAKS_RC:-0}"
 """
@@ -249,6 +249,19 @@ class CheckPublicTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("shallow clone", result.stderr)
 
+    def test_replace_refs_and_grafts_are_refused(self) -> None:
+        # They make git show other objects than the ones GitHub has.
+        first = self.git("rev-parse", "HEAD").strip()
+        self.commit({"b.md": "b\n"}, "feat: b")
+        self.git("replace", self.git("rev-parse", "HEAD").strip(), first)
+        self.assert_setup_error("replace refs or grafts")
+        self.git("replace", "-d", self.git("rev-parse", "HEAD").strip())
+        self.assert_clean()
+        grafts = Path(self.git("rev-parse", "--git-path", "info/grafts").strip())
+        (self.repo / grafts if not grafts.is_absolute() else grafts).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / grafts if not grafts.is_absolute() else grafts).write_text(first + "\n", encoding="utf-8")
+        self.assert_setup_error("replace refs or grafts")
+
     def test_a_ref_to_a_blob_is_refused(self) -> None:
         blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.repo, env=self.env,
                               input=f"{WORD}\n", capture_output=True, text=True, check=True).stdout.strip()
@@ -328,6 +341,9 @@ class CheckPublicTest(unittest.TestCase):
         self.assertIn("FAIL patterns", out)
         self.assertIn("FAIL binaries", out)
         self.assertIn("HEAD NUL byte: docs/late-nul.md", out)
+        self.commit({"docs/late-nul.md": None}, "docs: remove it")
+        out = self.assert_fails("binaries", "history NUL byte in commit")
+        self.assertIn(f"Owner: {WORD}", out)
 
     def test_control_characters_are_not_printed(self) -> None:
         self.commit({"docs/esc.md": f"{WORD} \x1b[2J\x1b]0;title\x07 end\n"}, "docs: esc")
@@ -434,6 +450,11 @@ class CheckPublicTest(unittest.TestCase):
         # gitleaks exits 1 for its own errors, and 0 after logging some.
         self.assert_setup_error("gitleaks failed (1)", env={"FAKE_GITLEAKS_RC": "1"})
         self.assert_setup_error("gitleaks failed (0)", env={"FAKE_GITLEAKS_LOG": "10:00AM ERR git failed"})
+        # Coloured as gitleaks writes it, even into a file.
+        for level in ("ERR", "FTL"):
+            with self.subTest(level):
+                coloured = "\\033[90m10:00AM\\033[0m \\033[31m" + level + "\\033[0m \\033[1m[git] fatal"
+                self.assert_setup_error("gitleaks failed (0)", env={"FAKE_GITLEAKS_LOG": coloured})
 
     def test_gitleaks_uses_the_configuration_from_head(self) -> None:
         self.commit({".gitleaks.toml": "[extend]\nuseDefault = true\n"}, "chore: gitleaks config")
@@ -482,6 +503,59 @@ class CheckPublicTest(unittest.TestCase):
                 "comments": {"totalCount": 0, "nodes": []}}
         self.gh_json("graphql-issues", {"data": {"repository": {"issues": {"nodes": [node]}}}})
         self.assert_setup_error("check those items by hand", skip_github=False)
+
+    def test_a_nul_byte_in_github_text_hides_nothing(self) -> None:
+        self.make_origin()
+        self.gh_text("pr", f"pr#1 title: t\npr#1 body: \0 reviewed by {WORD}\n"
+                           f"pr#1 body: \0 mail {FOREIGN_EMAIL}\npr#1 body: \0 {TRAILER}\n")
+        out = self.assert_fails("denylist", f"reviewed by {WORD}", skip_github=False)
+        self.assertIn("FAIL patterns", out)
+        self.assertIn("FAIL attribution", out)
+
+    @unittest.skipUnless(HAS_JQ, "jq is not installed")
+    def test_the_jq_programs_for_issues_comments_and_actions(self) -> None:
+        self.make_origin()
+        for key, data, expected in (
+            ("issue", [{"number": 4, "title": "t", "body": f"one\nfrom {WORD}"}], f"issue#4 body: from {WORD}"),
+            ("api-issues-comments", [{"body": f"thanks {WORD}"}], f"issue comment: thanks {WORD}"),
+            ("api-pulls-comments", [{"body": f"nit, {WORD}"}], f"review comment: nit, {WORD}"),
+            ("api-comments", [{"body": f"see {WORD}"}], f"commit comment: see {WORD}"),
+            ("api-actions-runs", {"workflow_runs": [{"id": 9, "head_sha": self.git("rev-parse", "HEAD").strip(),
+                                                     "display_title": f"deploy {WORD}", "head_branch": "main"}]},
+             f"actions run 9 title: deploy {WORD}"),
+        ):
+            with self.subTest(key):
+                self.gh_json(key, data)
+                self.assert_fails("denylist", expected, skip_github=False)
+                (self.gh_dir / f"{key}.json").unlink()
+
+    @unittest.skipUnless(HAS_JQ, "jq is not installed")
+    def test_the_jq_programs_for_commits_github_still_serves(self) -> None:
+        origin = self.make_origin()
+        gone, other = self.clone_and_push(origin, {"d.txt": "d\n"}, "refs/heads/scratch")
+        self.git("push", "-q", "origin", ":refs/heads/scratch", cwd=other)
+        head = self.git("rev-parse", "HEAD").strip()
+        forced = {"data": {"repository": {"pullRequests": {"nodes": [{"number": 5, "timelineItems": {
+            "totalCount": 1, "nodes": [{"beforeCommit": {"oid": gone}, "afterCommit": {"oid": head}}]}}]}}}}
+        self.gh_json("graphql-forced", forced)
+        self.assert_setup_error(f"pr#5 force-pushed {gone}", skip_github=False)
+        forced["data"]["repository"]["pullRequests"]["nodes"][0]["timelineItems"] = {"totalCount": 101, "nodes": []}
+        self.gh_json("graphql-forced", forced)
+        self.assert_setup_error("check_public-truncated: pr#5 force pushes", skip_github=False)
+        (self.gh_dir / "graphql-forced.json").unlink()
+        self.gh_json("api-actions-runs", {"workflow_runs": [{"id": 3, "head_sha": gone, "display_title": "ci", "head_branch": "x"}]})
+        self.assert_setup_error(f"actions run 3 commit {gone}", skip_github=False)
+        (self.gh_dir / "api-actions-runs.json").unlink()
+        # A pull request with more comments than one query reads.
+        node = {"number": 2, "userContentEdits": {"totalCount": 0, "nodes": []},
+                "comments": {"totalCount": 51, "nodes": []}}
+        self.gh_json("graphql-pullRequests", {"data": {"repository": {"pullRequests": {"nodes": [node]}}}})
+        self.assert_setup_error("check those items by hand", skip_github=False)
+
+    def test_more_than_1000_issues_stop_the_check(self) -> None:
+        self.make_origin()
+        self.gh_text("issue", "".join(f"issue#{i} title: t\n" for i in range(1, 1002)))
+        self.assert_setup_error("more than 1000 issues", skip_github=False)
 
     def test_every_gh_call_that_fails_stops_the_check(self) -> None:
         self.make_origin()

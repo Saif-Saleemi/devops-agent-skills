@@ -6,10 +6,10 @@
 #
 # Exit codes: 0 when every check passes; 1 when a check has a hit; 2 when
 # the check cannot run or cannot see everything it should: a missing tool,
-# a missing or empty denylist, a shallow clone, a ref that is not a commit,
-# a git, grep, gitleaks or gh failure, a GitHub ref or commit that no local
-# ref reaches, or more GitHub items than one query reads. An error is never
-# a pass.
+# a missing or empty denylist, a shallow clone, replace refs or grafts, a
+# ref that is not a commit, a git, grep, gitleaks or gh failure, a GitHub
+# ref or commit that no local ref reaches, or more GitHub items than one
+# query reads. An error is never a pass.
 #
 # It reads the HEAD tree; the history of every local ref (merge commits as
 # their diff against the first parent, root commits included); ref names
@@ -50,6 +50,8 @@
 
 set -Eeuo pipefail
 export LC_ALL=C
+# Read the objects GitHub has: a local `git replace` must not swap them.
+export GIT_NO_REPLACE_OBJECTS=1
 
 fail_setup() {
     echo "check_public: ERROR: $*" >&2
@@ -82,6 +84,9 @@ cd "$ROOT"
 HEAD_SHA="$(git rev-parse --verify -q HEAD)" || fail_setup "the repository has no commits"
 [[ "$(git rev-parse --is-shallow-repository)" == false ]] \
     || fail_setup "a shallow clone hides history: run git fetch --unshallow first"
+if [[ -n "$(git for-each-ref refs/replace)" || -e "$(git rev-parse --git-path info/grafts)" ]]; then
+    fail_setup "replace refs or grafts change what git shows: remove them (git replace -d, info/grafts) first"
+fi
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -294,12 +299,14 @@ if [[ ! -f "$leaks_config" ]]; then
 fi
 gitleaks_run() {  # returns 0 when clean, 1 for leaks; any other result stops the check
     local rc=0
-    env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML gitleaks "$@" --config "$leaks_config" \
+    env -u GITLEAKS_CONFIG -u GITLEAKS_CONFIG_TOML NO_COLOR=1 gitleaks "$@" --config "$leaks_config" \
         --gitleaks-ignore-path "$TMP/tree" --redact --no-banner --log-level warn --exit-code 99 \
         >"$TMP/leaks.out" 2>&1 || rc=$?
-    # gitleaks exits 1 for its own errors, and 0 after logging some.
+    # gitleaks exits 1 for its own errors, and 0 after logging some. Its
+    # log may be coloured even in a file, so escapes are removed first.
     if ((rc == 99)); then return 1; fi
-    if ((rc != 0)) || has_match -E '(^| )(ERR|FTL) ' "$TMP/leaks.out"; then
+    sed 's/\x1b\[[0-9;]*m//g' "$TMP/leaks.out" >"$TMP/leaks.plain"
+    if ((rc != 0)) || has_match -E '(^|[[:space:]])(ERR|FTL)([[:space:]]|$)' "$TMP/leaks.plain"; then
         cat "$TMP/leaks.out" >&2
         fail_setup "gitleaks failed ($rc)"
     fi
