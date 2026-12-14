@@ -58,6 +58,8 @@ from common import (
 )
 
 RESERVED_OUTPUTS = frozenset({"response.md", "changes.txt"})
+# How a symbolic link in a run folder is recorded: never followed or read.
+SYMLINK_MARK = b"symbolic link -> "
 FRONT_KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$")
 BULLET_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+\S")
 GIT_IDENTITY = ["-c", "user.name=eval", "-c", "user.email=eval@example.invalid"]
@@ -193,11 +195,19 @@ def prepare(root: Path, skill: str, iteration: Path, runs: int, configs: list[st
 
 
 def _tree(path: Path) -> dict[str, bytes]:
-    return {
-        p.relative_to(path).as_posix(): p.read_bytes()
-        for p in sorted(path.rglob("*"))
-        if p.is_file() and ".git" not in p.relative_to(path).parts
-    }
+    """Every file under `path` (without .git) by relative path. A symbolic
+    link is recorded by its target text and never followed, so a run cannot
+    make the grader read or copy a file outside its own folder."""
+    tree: dict[str, bytes] = {}
+    for p in sorted(path.rglob("*")):
+        rel = p.relative_to(path)
+        if ".git" in rel.parts:
+            continue
+        if p.is_symlink():
+            tree[rel.as_posix()] = SYMLINK_MARK + os.fsencode(os.readlink(p))
+        elif p.is_file():
+            tree[rel.as_posix()] = p.read_bytes()
+    return tree
 
 
 def diff_trees(fixture: Path, repo: Path) -> Changes:
@@ -249,6 +259,8 @@ def _target_file(ctx: RunContext, check: dict[str, Any]) -> tuple[str | None, st
     if len(candidates) != 1:
         return None, f"expected exactly one added file to check, found {len(candidates)}: {candidates}"
     path = candidates[0]
+    if (ctx.run_dir / "repo" / path).is_symlink():
+        return None, f"{path}: a symbolic link, not read"
     try:
         return (ctx.run_dir / "repo" / path).read_text(encoding="utf-8"), path
     except UnicodeDecodeError:
@@ -385,7 +397,12 @@ def _copy_outputs(run_dir: Path, changes: Changes) -> None:
     outputs.mkdir(exist_ok=True)
     used = set(RESERVED_OUTPUTS)
     for rel in changes.added + changes.modified:
-        shutil.copyfile(run_dir / "repo" / rel, outputs / _output_name(rel, used))
+        source, target = run_dir / "repo" / rel, outputs / _output_name(rel, used)
+        if source.is_symlink():
+            # Never copy what a link points at; record the link itself.
+            target.write_bytes(SYMLINK_MARK + os.fsencode(os.readlink(source)) + b"\n")
+        else:
+            shutil.copyfile(source, target)
     lines = (
         [f"A {p}" for p in changes.added]
         + [f"M {p}" for p in changes.modified]

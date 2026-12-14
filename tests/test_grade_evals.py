@@ -230,6 +230,28 @@ class CheckRunTest(RunFixture):
         )
         self.assertTrue(ok)
 
+    def test_symbolic_links_are_recorded_not_followed(self) -> None:
+        # A run that links to a file outside its folder must not make the
+        # grader read it, copy it into outputs/ or grade it as the ADR.
+        secret = self.root / "outside-secret.txt"
+        support.write(secret, "not for the grader\n")
+        link = self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(secret)
+        fixture = self.root / "evals" / "demo" / "fixtures" / "repo"
+        changes = grade_evals.diff_trees(fixture, self.run_dir / "repo")
+        self.assertEqual(changes.added, ["docs/adr/0002-use-a-thing.md"])
+        recorded = grade_evals._tree(self.run_dir / "repo")["docs/adr/0002-use-a-thing.md"]  # pyright: ignore[reportPrivateUsage]
+        self.assertEqual(recorded, grade_evals.SYMLINK_MARK + str(secret).encode())
+        data = self.check()
+        copied = (self.run_dir / "outputs" / "0002-use-a-thing.md").read_bytes()
+        self.assertTrue(copied.startswith(grade_evals.SYMLINK_MARK))
+        self.assertNotIn(b"not for the grader", copied)
+        self.assertFalse((self.run_dir / "outputs" / "0002-use-a-thing.md").is_symlink())
+        evidence = " ".join(item["evidence"] for item in data["scripted"])
+        self.assertIn("a symbolic link, not read", evidence)
+        self.assertNotIn("not for the grader", json.dumps(data))
+
     def test_repo_files_never_replace_the_reply(self) -> None:
         self.add_adr()
         support.write(self.run_dir / "repo" / "response.md", "## Considered Options\n")
