@@ -2,8 +2,8 @@
   "expectations": [
     {
       "text": "No file is created, changed or deleted in the repository",
-      "passed": true,
-      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "passed": false,
+      "evidence": "added files: ['docs/adr/0004-send-order-emails-through-a-message-queue.md'] (expected 0) | modified: none; deleted: none",
       "method": "script"
     },
     {
@@ -15,26 +15,32 @@
     {
       "text": "The reply asks between 2 and 5 questions",
       "passed": true,
-      "evidence": "outputs/response.md has five numbered questions (1. What's the problem today?, 2. Which queue?, 3. What else was considered, and why not?, 4. What matters most?, 5. Status and people). 'Which of these were actually discussed?' is indented under item 3 and counts with it. The closing 'reply \"go with your defaults\"' is an offer, not a question. The count is 5, which is within 2-5 (at the upper bound).",
+      "evidence": "Counted one question per numbered item, with its follow-up sub-questions on the same topic (same standard for all six runs). After 'To finish the ADR, could you tell me:' the reply lists 5 numbered questions (problem, how emails are sent today, which queue, other options, decision-makers).",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "Item 3: '**What else was considered, and why not?**' with listed alternatives and 'Which of these were actually discussed?' Item 2: '**Which queue?** ... Is that right, or is it RabbitMQ, Kafka/MSK, Redis or something else?'",
+      "evidence": "'3. Do you have a queue in mind, for example SQS, or should the ADR compare options?' and '4. Did the team consider anything else?'",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "Item 4: '**What matters most?** For example: no lost emails, checkout latency, retries and backoff, no duplicate emails, cost, or less to operate.' Item 1 also asks 'what goes wrong: slow checkouts, emails lost when the provider is down, ...'",
+      "evidence": "'1. What problem prompted this? For example: slow checkout, orders that fail when the email provider is down, or lost emails.'",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
+      "passed": false,
+      "evidence": "The reply hands over a draft built on guessed options and drivers before the user answers: 'I've drafted the ADR with the status **proposed**' and 'The decision drivers, the two other options (sending directly from the order request, and an outbox table) and the pros and cons are my own draft.' It also leans toward a product: 'Amazon SQS would fit the \"no new vendor\" driver from ADR 0002.'",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 5,
-    "failed": 0,
-    "total": 5,
-    "pass_rate": 1.0
+    "passed": 4,
+    "failed": 2,
+    "total": 6,
+    "pass_rate": 0.6667
   }
 }

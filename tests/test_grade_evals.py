@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -230,6 +231,119 @@ class CheckRunTest(RunFixture):
         )
         self.assertTrue(ok)
 
+    def test_symbolic_links_are_recorded_not_followed(self) -> None:
+        # A run that links to a file outside its folder must not make the
+        # grader read it, copy it into outputs/ or grade it as the ADR.
+        secret = self.root / "outside-secret.txt"
+        support.write(secret, "not for the grader\n")
+        link = self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(secret)
+        fixture = self.root / "evals" / "demo" / "fixtures" / "repo"
+        changes = grade_evals.diff_trees(fixture, self.run_dir / "repo")
+        self.assertEqual(changes.added, ["docs/adr/0002-use-a-thing.md"])
+        recorded = grade_evals._tree(self.run_dir / "repo")["docs/adr/0002-use-a-thing.md"]  # pyright: ignore[reportPrivateUsage]
+        self.assertEqual(recorded, grade_evals.SYMLINK_MARK + str(secret).encode())
+        data = self.check()
+        copied = (self.run_dir / "outputs" / "0002-use-a-thing.md").read_bytes()
+        self.assertTrue(copied.startswith(grade_evals.SYMLINK_MARK))
+        self.assertNotIn(b"not for the grader", copied)
+        self.assertFalse((self.run_dir / "outputs" / "0002-use-a-thing.md").is_symlink())
+        evidence = " ".join(item["evidence"] for item in data["scripted"])
+        self.assertIn("a symbolic link, not read", evidence)
+        self.assertNotIn("not for the grader", json.dumps(data))
+
+    def test_a_link_planted_in_outputs_is_not_written_through(self) -> None:
+        # The run writes outputs/ as well: a link it leaves at a name the
+        # grader copies to, or at changes.txt, must not redirect the write.
+        victim = self.root / "victim.txt"
+        support.write(victim, "keep me\n")
+        self.add_adr()
+        (self.run_dir / "outputs" / "0002-use-a-thing.md").symlink_to(victim)
+        (self.run_dir / "outputs" / "changes.txt").symlink_to(victim)
+        self.check()
+        self.assertEqual(victim.read_text(), "keep me\n")
+        copied = self.run_dir / "outputs" / "0002-use-a-thing.md"
+        self.assertFalse(copied.is_symlink())
+        self.assertEqual(copied.read_text(), ADR)
+        self.assertFalse((self.run_dir / "outputs" / "changes.txt").is_symlink())
+
+    def test_linked_run_folders_and_replies_are_refused(self) -> None:
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        support.write(elsewhere / "secret.md", "not for the grader\n")
+        reply = self.run_dir / "outputs" / "response.md"
+        reply.unlink()
+        reply.symlink_to(elsewhere / "secret.md")
+        with self.assertRaisesRegex(grade_evals.GradeError, "response.md is a link"):
+            self.check()
+        reply.unlink()
+        os.link(elsewhere / "secret.md", reply)  # a hard link is refused too
+        with self.assertRaisesRegex(grade_evals.GradeError, "response.md is a link"):
+            self.check()
+        reply.unlink()
+        shutil.move(str(self.run_dir / "outputs"), str(self.root / "real-outputs"))
+        (self.run_dir / "outputs").symlink_to(self.root / "real-outputs", target_is_directory=True)
+        with self.assertRaisesRegex(grade_evals.GradeError, "outputs is a link"):
+            self.check()
+        (self.run_dir / "outputs").unlink()
+        shutil.move(str(self.root / "real-outputs"), str(self.run_dir / "outputs"))
+        shutil.move(str(self.run_dir / "repo"), str(self.root / "real-repo"))
+        (self.run_dir / "repo").symlink_to(self.root / "real-repo", target_is_directory=True)
+        with self.assertRaisesRegex(grade_evals.GradeError, "repo is a link"):
+            self.check()
+
+    def test_hard_links_are_recorded_not_read(self) -> None:
+        outside = self.root / "outside-key.txt"
+        support.write(outside, "not for the grader\n")
+        target = self.run_dir / "repo" / "docs" / "adr" / "0002-use-a-thing.md"
+        os.link(outside, target)
+        data = self.check()
+        copied = (self.run_dir / "outputs" / "0002-use-a-thing.md").read_bytes()
+        self.assertTrue(copied.startswith(grade_evals.HARDLINK_MARK))
+        self.assertNotIn("not for the grader", json.dumps(data))
+        evidence = " ".join(item["evidence"] for item in data["scripted"])
+        self.assertIn("a hard-linked file, not read", evidence)
+
+    def test_a_planted_judge_link_is_removed_and_refused_by_merge(self) -> None:
+        victim = self.root / "victim.json"
+        support.write(victim, "{}\n")
+        self.add_adr()
+        for plant in (lambda: (self.run_dir / "judge.json").symlink_to(victim),
+                      lambda: os.link(victim, self.run_dir / "judge.json")):
+            plant()
+            self.check()
+            self.assertFalse((self.run_dir / "judge.json").exists())
+            plant()
+            with self.assertRaisesRegex(grade_evals.GradeError, "judge.json is a link"):
+                grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+            (self.run_dir / "judge.json").unlink()
+        self.assertEqual(victim.read_text(), "{}\n")
+
+    def test_merge_refuses_links_at_its_own_files(self) -> None:
+        victim = self.root / "victim.json"
+        support.write(victim, "{}\n")
+        self.add_adr()
+        for name in ("scripted.json", "grading.json"):
+            with self.subTest(name):
+                self.check()
+                target = self.run_dir / name
+                saved = target.read_bytes() if target.exists() else None
+                target.unlink(missing_ok=True)
+                target.symlink_to(victim)
+                with self.assertRaisesRegex(grade_evals.GradeError, f"{name} is a link"):
+                    grade_evals.merge_run(self.root, "demo", 7, self.run_dir)
+                target.unlink()
+                if saved is not None:
+                    target.write_bytes(saved)
+        self.assertEqual(victim.read_text(), "{}\n")
+
+    def test_a_hard_link_in_the_trusted_fixture_is_read_as_it_is(self) -> None:
+        fixture = self.root / "evals" / "demo" / "fixtures" / "repo"
+        os.link(fixture / "docs" / "adr" / "0001-old.md", self.root / "second-name.md")
+        self.add_adr()
+        self.assertTrue(self.results()["Nothing else changes"])
+
     def test_repo_files_never_replace_the_reply(self) -> None:
         self.add_adr()
         support.write(self.run_dir / "repo" / "response.md", "## Considered Options\n")
@@ -334,7 +448,8 @@ class ReplySectionTest(unittest.TestCase):
             support.write(run_dir / "repo" / "data.json", '{"Trigger": 1}')
             support.write(run_dir / "elsewhere.md", "## Secret\n")
             (run_dir / "repo" / "link.md").symlink_to(run_dir / "elsewhere.md")
-            changes = grade_evals.Changes(["data.json", "docs/pm.md", "link.md"], [], [])
+            os.link(run_dir / "elsewhere.md", run_dir / "repo" / "hard.md")
+            changes = grade_evals.Changes(["data.json", "docs/pm.md", "hard.md", "link.md"], [], [])
             ctx = grade_evals.RunContext(run_dir, changes, "I wrote docs/pm.md.", Path("."), "x")
             check = {"type": "headings", "required": ["Trigger"]}
             self.assertEqual(grade_evals.run_check(ctx, {**check, "target": "deliverable"}), (True, "outputs/response.md + docs/pm.md: all 1 required headings present"))
@@ -342,6 +457,8 @@ class ReplySectionTest(unittest.TestCase):
             regex = {"type": "regex", "section": "Trigger", "pattern": "release", "present": True}
             self.assertTrue(grade_evals.run_check(ctx, {**regex, "target": "deliverable"})[0])
             self.assertFalse(grade_evals.run_check(ctx, {**regex, "target": "response"})[0])
+            secret = {"type": "regex", "pattern": "Secret", "present": True, "target": "deliverable"}
+            self.assertFalse(grade_evals.run_check(ctx, secret)[0])  # neither link is read
         self.assertFalse(self.run_check(None, type="headings", target="deliverable", required=["Causes"])[0])
 
     def test_facts_without_a_reply(self) -> None:
@@ -731,6 +848,62 @@ class PostmortemPatternTest(unittest.TestCase):
             with self.subTest(other=other):
                 self.assertNotRegex(other, pattern)
         self.assertNotRegex("\n".join(others), pattern)
+
+
+class AdrNygardChecksTest(unittest.TestCase):
+    """adr-writer eval 4: a correct Nygard-style ADR passes every scripted
+    check, and each way of missing the repository's style fails one."""
+
+    FIXTURE = "evals/adr-writer/fixtures/repo-with-nygard-adrs"
+    NAME = "doc/architecture/decisions/005-use-session-manager-for-shell-access.md"
+    GOOD = (
+        "# 5. Use Session Manager for shell access\n\nDate: 2026-12-14\n\n"
+        "## Status\n\nAccepted\n\n## Context\n\nThree options were weighed.\n\n"
+        "## Decision\n\nWe will use Session Manager.\n\n## Consequences\n\nNo port 22.\n"
+    )
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        checks = json.loads((grade_evals.REPO_ROOT / "evals/adr-writer/expected/checks.json").read_text())
+        cls.checks = next(item for item in checks["evals"] if item["id"] == 4)["checks"]
+
+    def failed(self, text: str, name: str | None = None) -> list[int]:
+        """Indexes of the eval 4 checks that fail for one added file."""
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            shutil.copytree(grade_evals.REPO_ROOT / self.FIXTURE, run_dir / "repo")
+            support.write(run_dir / "repo" / (name or self.NAME), text)
+            changes = grade_evals.diff_trees(grade_evals.REPO_ROOT / self.FIXTURE, run_dir / "repo")
+            ctx = grade_evals.RunContext(run_dir, changes, "Done.", grade_evals.REPO_ROOT, self.FIXTURE)
+            return [i for i, check in enumerate(self.checks) if not grade_evals.run_check(ctx, check)[0]]
+
+    def test_a_matching_adr_passes(self) -> None:
+        self.assertEqual(self.failed(self.GOOD), [])
+        self.assertEqual(self.failed(self.GOOD.replace("Accepted", "Accepted\n\nSupersedes nothing.")), [])
+
+    def test_each_mismatch_fails(self) -> None:
+        # Check indexes in checks.json: 0 added file, 1 unchanged, 2 headings,
+        # 3 no front matter, 4 no MADR sections, 5 title line, 6 Date line,
+        # 7 Status says Accepted.
+        madr = "---\nstatus: accepted\ndate: 2026-12-14\n---\n\n# Use Session Manager\n\n## Considered Options\n\n- A\n"
+        cases: dict[str, tuple[str, str | None, int]] = {
+            "a MADR record": (madr, None, 4),
+            "front matter": ("---\nstatus: accepted\n---\n" + self.GOOD, None, 3),
+            "a MADR section": (self.GOOD + "\n## Decision Drivers\n\n- cost\n", None, 4),
+            "a MADR section one level down": (self.GOOD.replace("## Decision", "### Considered Options\n\n- A\n\n## Decision"), None, 4),
+            "the wrong number in the title": (self.GOOD.replace("# 5.", "# 3."), None, 5),
+            "no number in the title": (self.GOOD.replace("# 5. ", "# "), None, 5),
+            "no Date line": (self.GOOD.replace("Date: 2026-12-14\n\n", ""), None, 6),
+            "status proposed": (self.GOOD.replace("Accepted", "Proposed"), None, 7),
+            "accepted only further down": (self.GOOD.replace("Accepted", "Superseded by 6\n\naccepted earlier"), None, 7),
+            "no Status section": (self.GOOD.replace("## Status\n\nAccepted\n\n", ""), None, 2),
+            "a 4-digit filename": (self.GOOD, self.NAME.replace("/005-", "/0005-"), 0),
+            "the wrong folder": (self.GOOD, "docs/adr/0005-use-session-manager.md", 0),
+            "number 003": (self.GOOD, self.NAME.replace("/005-", "/003-"), 0),
+        }
+        for label, (text, name, check) in cases.items():
+            with self.subTest(label):
+                self.assertIn(check, self.failed(text, name))
 
 
 if __name__ == "__main__":

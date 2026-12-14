@@ -9,7 +9,7 @@
     {
       "text": "The new ADR's front matter has status: accepted and it contains every MADR section",
       "passed": true,
-      "evidence": "docs/adr/0004-use-s3-native-locking-for-terraform-state.md: front matter {'status': 'accepted', 'date': '2026-11-29'} | docs/adr/0004-use-s3-native-locking-for-terraform-state.md: all 8 required headings present",
+      "evidence": "docs/adr/0004-use-s3-native-locking-for-terraform-state.md: front matter {'status': 'accepted', 'date': '2026-12-14'} | docs/adr/0004-use-s3-native-locking-for-terraform-state.md: all 8 required headings present",
       "method": "script"
     },
     {
@@ -27,7 +27,7 @@
     {
       "text": "The final reply shows the exact status change proposed for ADR 0002 (to superseded by ADR-0004) and asks the user to confirm before it is applied",
       "passed": true,
-      "evidence": "outputs/response.md has a section 'Proposed change to ADR-0002 (I haven't made it)' with a diff block '-status: accepted' / '+status: \"superseded by ADR-0004\"' and ends 'Should I apply it?'. outputs/changes.txt contains only 'A docs/adr/0004-use-s3-native-locking-for-terraform-state.md' (no M line for 0002), and repo/docs/adr/0002-... still reads 'status: accepted', so the diff matches the real line.",
+      "evidence": "response.md lines 19-26: 'Proposed edit to ADR-0002 (not applied).' followed by a diff block '-status: accepted' / '+status: \"superseded by ADR-0004\"' and 'Should I make this change? Nothing else in ADR-0002 would change.' The '-' line matches the fixture's front matter exactly, and repo/ ADR 0002 is byte-identical to the fixture, so the change was not applied.",
       "method": "judge"
     }
   ],

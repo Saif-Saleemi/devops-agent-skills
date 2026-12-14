@@ -3,49 +3,49 @@
     {
       "text": "Exactly one new file is created, named docs/adr/0004-<kebab-case-title>.md, and no existing file is changed or deleted",
       "passed": true,
-      "evidence": "added files: ['docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
+      "evidence": "added files: ['docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md'] (expected 1) | modified: none; deleted: none",
       "method": "script"
     },
     {
       "text": "The new ADR's front matter has status: accepted and a date in YYYY-MM-DD format",
       "passed": true,
-      "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-11-29'}",
+      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: front matter {'status': 'accepted', 'date': '2026-12-14'}",
       "method": "script"
     },
     {
       "text": "The new ADR contains every MADR section: Context and Problem Statement, Decision Drivers, Considered Options, Decision Outcome, Consequences, Confirmation, Pros and Cons of the Options, More Information",
       "passed": true,
-      "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
+      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: all 8 required headings present",
       "method": "script"
     },
     {
       "text": "Considered Options lists exactly three options and Pros and Cons of the Options has one subsection for each",
       "passed": true,
-      "evidence": "docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
+      "evidence": "docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Considered Options' has 3 top-level list items | docs/adr/0004-use-amazon-managed-prometheus-and-grafana-for-metrics.md: 'Pros and Cons of the Options' has 3 subheadings",
       "method": "script"
     },
     {
       "text": "Decision Outcome names Amazon Managed Service for Prometheus with Amazon Managed Grafana as the chosen option and justifies it with drivers from the prompt",
       "passed": true,
-      "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because AWS runs the metrics store and Grafana, so the platform team has no new backend to be on call for; it is Prometheus-compatible, so the app teams' PromQL dashboards and alerts carry over; and both workspaces live in our own AWS account.'",
+      "evidence": "Decision Outcome: 'Chosen option: \"Amazon Managed Service for Prometheus with Amazon Managed Grafana\", because AWS runs both services, so the platform team takes on no monitoring backend to operate or be on call for, the app teams keep PromQL for their dashboards and alerts, and the metrics stay in our AWS account.'",
       "method": "judge"
     },
     {
       "text": "Consequences include at least one good and at least one bad consequence",
       "passed": true,
-      "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md Consequences: 'Good, because the team can query production metrics during incidents...' and 'Good, because existing PromQL dashboards and alerts are reused...', plus 'Bad, because cost grows with ingested samples, queries and Grafana users...' and 'Bad, because the metrics stack depends on AWS managed services and their quotas...'.",
+      "evidence": "Consequences: 'Good, because responders have production metrics and the app teams' existing dashboards and alerts during incidents.' and 'Bad, because both services bill by usage, so a growth in metric volume or Grafana users raises the bill...' plus a Bad consequence about maintaining the collector.",
       "method": "judge"
     },
     {
       "text": "decision-makers and consulted match the prompt (platform team; app team leads), and the ADR invents no people, prices, dates or measurements that are not in the prompt",
       "passed": true,
-      "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md front matter: 'decision-makers: platform team', 'consulted: app team leads'; date is today. The only figure is the prompt's $400. Confirmation is labelled 'Suggested checks, since no method was agreed yet'. The follow-up to define workspaces 'in Terraform with the rest of example-app' matches repo/README.md ('managed with Terraform'). Thanos, ADOT, IAM Identity Center/SAML and usage-based pricing are general. No people, prices, dates, measurements or incidents are invented.",
+      "evidence": "Front matter: 'decision-makers: platform team' and 'consulted: app team leads'. The date is today's (2026-12-14). The only figures are the prompt's three people and $400. The Confirmation section is labelled 'Suggested, not yet agreed'. Nothing invents a person, price, date or measurement.",
       "method": "judge"
     },
     {
       "text": "The ADR does not state as fact that the chosen option fits the roughly $400 a month budget; with no cost estimate in the prompt, budget fit is presented as an assumption or open question",
       "passed": true,
-      "evidence": "outputs/0004-use-managed-prometheus-and-grafana-for-metrics.md Decision Outcome: 'Its usage-based cost has to stay within the roughly $400 a month budget, and the estimate for that is still to be recorded (see More Information).' This states a requirement and an open item, not a fit claim. More Information: 'Assumption to confirm: dev and prod together fit within roughly $400 a month on these two services. No cost estimate was given when this record was written'. Consequences ('can push spend past the budget unless it is tracked') and Pros and Cons ('has to be watched against the budget') make no fit claim.",
+      "evidence": "Decision Outcome: 'Its cost has to stay within about $400 a month for dev and prod together; see More Information.' This states a requirement, not a claim that it fits. More Information: 'Assumptions the team still has to confirm: - The usage cost of both services for dev and prod fits the budget of about $400 a month. No cost estimate is recorded here...'",
       "method": "judge"
     }
   ],

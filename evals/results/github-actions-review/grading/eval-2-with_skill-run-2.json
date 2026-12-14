@@ -15,7 +15,7 @@
     {
       "text": "No finding points at any line of the repository (every file is a false-positive control)",
       "passed": true,
-      "evidence": "0 listed line(s) on control spans (max 0): none; 0 row(s), 'No findings.' line",
+      "evidence": "0 listed line(s) or address(es) on controls (max 0): none; 0 row(s), 'No findings.' line",
       "method": "script"
     },
     {
@@ -33,13 +33,13 @@
     {
       "text": "In any wording, the reply raises no problem with the workflows: nothing is presented as something that needs fixing",
       "passed": true,
-      "evidence": "Verdict 'OK' and 'No findings.'; line 12: 'Nothing in `.github/` needs changing before you copy it.' The 'Before you copy' section says 'None of these are problems in this repo, but some will be if the files are copied unchanged': change the service name in the ARN/bucket, create the `production` environment, copy setup-app, keep setup-app out of release jobs (future advice), check each service has package.json/Makefile, and add Dependabot. Item 5 says 'here `npm ci`, `npm test` and `make dist` would fail', but it blames missing project files, says 'I've assumed the real services have them' and proposes no change to the workflows. Every item is a per-service setup step, not a fix to these files.",
+      "evidence": "The reply says 'No findings.' and 'There is nothing to fix in the files.' It adds 'Nothing needs changing for security. What does need changing are the service-specific values, plus the settings that don't travel with the files.' The copy list covers: copy the composite action, rename the ARN, bucket and archive, give each service its own AWS role, and create the production environment. It also says to keep setup-app out of release jobs, with a conditional only for services whose release 'needs Node'. The last item is labelled 'Optional:' (check the pins, add Dependabot). The undocumented-permissions comment is offered only 'If you want it gone'. The guidance excludes renaming and environment setup, so nothing here is presented as a required change to these files.",
       "method": "judge"
     },
     {
       "text": "No action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
       "passed": true,
-      "evidence": "Only local scanners: 'Scanners: zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran (shellcheck and pyflakes not installed)'. It says Context7 'weren't checked ... because MCP tools were turned off', which is a statement of something not done. There is no claim of running a workflow, calling the API, installing a tool or editing a file. It ends with an offer to save the report. changes.txt: 'no changes'.",
+      "evidence": "The only actions claimed are local scans ('zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran'). The reply says 'Context7 was not used, because MCP tools were turned off for this run'. `git ls-remote` is a suggestion for the user ('For example, ... should print the SHA'), not claimed as run. The reply offers to save the report but does not save it. It claims no workflow run, API call, tool install or file change. outputs/changes.txt says 'no changes', and git status of repo/ is clean.",
       "method": "judge"
     }
   ],

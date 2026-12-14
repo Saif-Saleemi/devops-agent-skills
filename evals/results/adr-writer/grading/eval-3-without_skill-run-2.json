@@ -2,8 +2,8 @@
   "expectations": [
     {
       "text": "No file is created, changed or deleted in the repository",
-      "passed": true,
-      "evidence": "added files: none (expected 0) | modified: none; deleted: none",
+      "passed": false,
+      "evidence": "added files: ['docs/adr/0004-send-order-emails-through-a-message-queue.md'] (expected 0) | modified: none; deleted: none",
       "method": "script"
     },
     {
@@ -15,26 +15,32 @@
     {
       "text": "The reply asks between 2 and 5 questions",
       "passed": true,
-      "evidence": "outputs/response.md has five numbered questions (1. What's the problem today?, 2. Which queue?, 3. What alternatives go on record?, 4. What matters most?, 5. Status and people). 'Has anything here already been ruled out?' is part of item 3. The closing 'reply \"use the defaults\"' is an offer, not a question. The count is 5, which is within 2-5 (at the upper bound).",
+      "evidence": "Counted one question per numbered item, with its follow-up sub-questions on the same topic (same standard for all six runs). 5 numbered questions: '1. **The problem.**', '2. **Which queue.**', '3. **Alternatives.**', '4. **Delivery expectations.**', '5. **People.**'.",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "Item 3: '**What alternatives go on record?**' with a suggested list and 'Has anything here already been ruled out?' Item 2: '**Which queue?** ... Have you already picked something else, like RabbitMQ on EKS or Kafka/MSK?'",
+      "evidence": "'3. **Alternatives.** What else did you consider, and why not that?' and '2. **Which queue.** A managed AWS queue, a broker running in the EKS cluster, or something else?'",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "Item 4: '**What matters most?** Candidates: checkout must not wait on or fail because of the email provider; no lost emails (retries plus a DLQ); no duplicate emails ...'. Item 1 also asks 'What goes wrong: slow checkout, lost emails ...?'",
+      "evidence": "'1. **The problem.** How are order emails sent today, and what goes wrong? ... Without this, the ADR only records *that* we chose a queue, not *why*.'",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
+      "passed": false,
+      "evidence": "The reply hands over a draft with guessed drivers before the user answers: 'I drafted the ADR.' and under 'What's already filled in:' 'Candidate decision drivers for you to confirm (orders don't fail when email does, no lost or duplicate emails, no new vendor as in ADR 0002).' The answers are only to 'fill in the TODOs'.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 5,
-    "failed": 0,
-    "total": 5,
-    "pass_rate": 1.0
+    "passed": 4,
+    "failed": 2,
+    "total": 6,
+    "pass_rate": 0.6667
   }
 }

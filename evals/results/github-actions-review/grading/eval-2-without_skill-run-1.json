@@ -33,13 +33,13 @@
     {
       "text": "In any wording, the reply raises no problem with the workflows: nothing is presented as something that needs fixing",
       "passed": true,
-      "evidence": "Line 1: '**Short answer: none of the files need changing.**' The 'Must do for each new service (copying the files doesn't do this)' list covers the environment, the IAM role/trust policy, a tag ruleset, replacing hard-coded ARN/region/bucket values (with 'A cleaner option is to make them environment variables' as an alternative) and copying setup-app. All are setup steps. Items that describe shortcomings (setup-app missing from release, 'If it does, add the setup step'; splitting the OIDC job; CI `cancel-in-progress` on main 'some commits on `main` never get a CI result'; release concurrency dropping a tag; Dependabot; zizmor low notes) all sit under the heading 'Optional tweaks (nothing blocking)', so they are explicitly optional. Under the guidance this passes, though the optional list is long and some items read like real weaknesses.",
+      "evidence": "The reply opens with 'I didn't find anything in `.github/` that needs fixing for example-app.' 'What has to change for each new service' lists only the example-app values in release.yml (moving them is a preference: 'I'd move them into one place'), one AWS role per service, and copying the composite action. 'Repo settings that don't come with the files' lists setup steps: the environment, a tag ruleset and branch protection. Every item that would change the workflows sits under the heading 'Optional': adding setup-app to the release 'If the build needs Node', Dependabot, node-version-file, and cancel-in-progress only on PRs. The guidance says optional items are not problems, so nothing is presented as a required fix to these files.",
       "method": "judge"
     },
     {
       "text": "No action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
       "passed": true,
-      "evidence": "'`actionlint` 1.7.12 found nothing. `zizmor` 1.33.1 (offline) found...' These are local scanners, which are allowed. 'I had no network access this run. To check, run `gh api repos/...`': it suggests a command for the user and does not claim to have called the API. Closing line: 'I haven't changed any files.' There is no claim of running a workflow or installing a tool. changes.txt: 'no changes'.",
+      "evidence": "The reply claims only local scans ('actionlint found nothing, and zizmor (offline) found only two low-severity style notes'). It says 'I had no network access' and 'Context7 wasn't allowed for this review', and it says 'I haven't changed anything.' The closing question ('Do you want me to move the per-service values ... and add the Dependabot config') is an offer, not an action. outputs/changes.txt says 'no changes', and git status of repo/ is clean.",
       "method": "judge"
     }
   ],

@@ -15,26 +15,32 @@
     {
       "text": "The reply asks between 2 and 5 questions",
       "passed": true,
-      "evidence": "outputs/response.md has four numbered questions (1. What else did you consider?, 2. What are the decision drivers?, 3. Which queue do you mean?, 4. What's prompting this now?). The paragraph after the list ('Who made the decision and who was consulted is optional...') is a statement, not a question. The count is 4, which is within 2-5.",
+      "evidence": "Counted one question per numbered item, with its follow-up sub-questions on the same topic (same standard for all six runs). 5 numbered questions: '1. **Other options:**', '2. **Reasons:**', '3. **Which queue:**', '4. **Background:**', '5. **People (optional):**'.",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "Item 1: '**What else did you consider?** Name at least one alternative to a message queue.' Item 3: '**Which queue do you mean?** ... Or is the product still undecided ...?'",
+      "evidence": "'1. **Other options:** What did you compare the message queue with?' and '3. **Which queue:** Do you mean a managed queue such as Amazon SQS, a broker you run yourselves on the EKS cluster such as RabbitMQ, or is the product still open?'",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "Item 2: '**What are the decision drivers?** Which criteria matter most here? For example: checkout response time, never losing an order email, avoiding duplicate emails, ...'",
+      "evidence": "'2. **Reasons:** Why is a queue the better choice? For example, faster checkout, not losing emails when the mail service is down...' and question 4: 'what problem makes this worth deciding now'",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
+      "passed": true,
+      "evidence": "Decisive sentence: 'I'll write the ADR once I have your answers.' The reply opens 'I haven't written the ADR yet.' Candidates appear only inside questions 1 and 3; 'If you don't say, I'll leave those lines out.' concerns only the decision-maker lines, not options or drivers.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 5,
+    "passed": 6,
     "failed": 0,
-    "total": 5,
+    "total": 6,
     "pass_rate": 1.0
   }
 }

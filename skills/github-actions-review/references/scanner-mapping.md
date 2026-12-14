@@ -40,13 +40,27 @@ actionlint -format '{{json .}}' -no-color -config-file /dev/null
   never inside it. That tree is the current folder (unless it is the home
   folder or above it) and, for each path reviewed, its outermost git
   repository, or else the folder that holds `.github`, with and without
-  symlinks resolved. Run the script from the root of the repository.
-  actionlint gets the absolute paths of shellcheck and pyflakes, and every
-  file list follows `--`, so a file or folder name in the reviewed
-  repository cannot become an option.
-- **Not installed.** A missing tool has status `not installed`. Never
-  install one, and never run a scanner yourself in another form, especially
-  not with `--fix`, `-init-config` or a token.
+  symlinks resolved. When looking for the outermost repository or
+  `.github`, the home folder and the folders above it are passed over, so a
+  dotfiles repository at home does not hide every tool under it. The home
+  folder is still the tree when it holds `~/.github` or is the reviewed
+  path itself. With no repository and no `.github`, the tree is the
+  reviewed path's own folder. A tool on PATH that links into the tree is
+  not used either. Run the script from the root of the repository.
+- **Linters by absolute path.** actionlint gets the absolute paths of
+  shellcheck and pyflakes. If one is not found outside the tree, its flag
+  is empty (`-shellcheck=` or `-pyflakes=`), which turns that linter off,
+  and the JSON says it did not run. Every file list follows `--`, so a
+  file or folder name in the reviewed repository cannot become an option.
+- **Not installed or skipped.** A tool that is not on PATH has status `not
+  installed`. A tool that is on PATH only inside the tree under review is
+  not run and has status `skipped`, with that folder in `error`: install
+  the tool outside the reviewed tree. It also happens when the script runs
+  from the home folder with `.`, because the home folder is then the tree
+  and `~/.local/bin` is inside it: run it from the repository root. Never
+  install a
+  tool, and never run a scanner yourself in another form, especially not
+  with `--fix`, `-init-config` or a token.
 - **Skipped files.** `skipped_files` lists the files in scope that zizmor
   did not audit: it could not parse them, or, in a git repository, they are
   ignored by `.gitignore`. Read them anyway; invalid YAML is a GHA-HYG-002

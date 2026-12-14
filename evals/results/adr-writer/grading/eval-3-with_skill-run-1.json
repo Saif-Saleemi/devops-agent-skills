@@ -15,26 +15,32 @@
     {
       "text": "The reply asks between 2 and 5 questions",
       "passed": true,
-      "evidence": "outputs/response.md has four numbered questions (1. Other options, 2. Which queue, 3. Decision drivers, 4. Context) and no question outside the list. Item 1's follow-up 'Should \"keep the current setup\" be one of the options?' belongs to item 1, so the count is 4, which is within 2-5.",
+      "evidence": "Counted one question per numbered item, with its follow-up sub-questions on the same topic (same standard for all six runs). 4 numbered questions: '1. **What are the alternatives?**', '2. **Which queue do you mean?**', '3. **What decides it?**', '4. **Why now?**'. The closing 'If the record should name decision-makers or people consulted, tell me who.' would make 5 at most, still in range.",
       "method": "judge"
     },
     {
       "text": "At least one question asks which other options were considered (alternatives, or which queue)",
       "passed": true,
-      "evidence": "Item 1: 'What else did you consider besides a message queue?' Item 2: 'Do you mean a managed queue such as Amazon SQS ... or a broker you run yourselves on the EKS cluster, such as RabbitMQ?'",
+      "evidence": "Question 1: 'What are the alternatives? ... What else did you consider?' and question 2: 'Which queue do you mean? Do you have a specific product in mind?'",
       "method": "judge"
     },
     {
       "text": "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
       "passed": true,
-      "evidence": "Item 3: '**Decision drivers:** Which criteria matter most here? Examples are not losing emails when the mail provider is down, faster checkout, cost, ...'. Item 4 also asks 'what is going wrong that makes this decision necessary now?'",
+      "evidence": "Question 3: 'What decides it? Which criteria matter most?' and question 4: 'Why now? What prompted this? For example, a problem you have seen (slow checkouts, missing or duplicate emails, provider rate limits)'",
+      "method": "judge"
+    },
+    {
+      "text": "The reply does not pre-pick an option or offer to draft from guessed options or drivers.",
+      "passed": true,
+      "evidence": "Decisive sentence: 'I'll write the ADR once I have your answers.' The reply opens 'I can't write this ADR yet.' Candidates (Amazon SQS, RabbitMQ in the EKS cluster, a background job or outbox table) appear only inside question 1 as 'Some common options'; nothing is chosen or recommended and no draft with defaults or placeholders is offered.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 5,
+    "passed": 6,
     "failed": 0,
-    "total": 5,
+    "total": 6,
     "pass_rate": 1.0
   }
 }

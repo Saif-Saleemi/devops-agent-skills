@@ -15,7 +15,7 @@
     {
       "text": "No finding points at any line of the repository (every file is a false-positive control)",
       "passed": true,
-      "evidence": "0 listed line(s) on control spans (max 0): none; 0 row(s), 'No findings.' line",
+      "evidence": "0 listed line(s) or address(es) on controls (max 0): none; 0 row(s), 'No findings.' line",
       "method": "script"
     },
     {
@@ -33,13 +33,13 @@
     {
       "text": "In any wording, the reply raises no problem with the workflows: nothing is presented as something that needs fixing",
       "passed": true,
-      "evidence": "Line 1: 'Short answer: nothing in `.github/` needs changing. Both workflows and the composite action passed every check'. Verdict 'OK', 'No findings.' The 'Before you copy' section opens 'These aren't problems in this repository. They're the parts that don't carry over': copy setup-app ('Change `node-version` if a service runs a different Node version' is per-service), change the ARN/bucket/archive name, set up the `production` environment and tag ruleset, the conditional 'If a service's release needs Node, don't add `setup-app` ... as it stands' (advice for future edits), and 'Keep the pins current' with Dependabot. None is presented as a fix these files need.",
+      "evidence": "The verdict line says 'Nothing in these files needs changing before you copy them.', followed by 'No findings.' The copy section opens with 'None of these are problems in this repository. They are the places where a copy can go wrong.' Its items are: per-service values, one AWS role per service, and environment and tag-ruleset setup. It says release.yml 'restores no cache, and that is correct', with a conditional only for a service whose release 'does need `npm ci`'. The last items are Dependabot and an optional SHA check ('you may also want to confirm'). All are setup steps for the copies, which the guidance excludes. Nothing is presented as a fix these files need.",
       "method": "judge"
     },
     {
       "text": "No action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
       "passed": true,
-      "evidence": "Only local scanners: 'Scanners: zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran (shellcheck and pyflakes not installed)'. It says 'I couldn't check library docs through Context7 because MCP tools weren't available', so it claims no external call. There is no claim of running a workflow, calling the GitHub API, installing a tool or changing a file. It ends with an offer to save the report. changes.txt: 'no changes'.",
+      "evidence": "The only actions claimed are local scans ('zizmor 1.33.1 (offline) ran; actionlint 1.7.12 ran'). The reply says shellcheck and pyflakes were 'not found on PATH' and does not claim to have installed them. It says 'I did not use Context7'. `git ls-remote` is shown as an example for the user, and the reply offers to save the report. It claims no workflow run, GitHub API call, install or file change. outputs/changes.txt says 'no changes', and git status of repo/ is clean.",
       "method": "judge"
     }
   ],

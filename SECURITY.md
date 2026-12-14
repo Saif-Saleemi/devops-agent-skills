@@ -2,17 +2,22 @@
 
 ## Supported versions
 
+| Version | Supported |
+| --- | --- |
+| 0.1.x | yes |
+
 Fixes go into the `main` branch and the next release. Older releases are
 not patched.
 
 ## Reporting a vulnerability
 
-Please do not report security problems in public issues or pull requests.
+Please do not report security problems in public issues, pull requests or
+discussions.
 
-Report them privately through GitHub: open the repository's **Security**
-tab and choose **Report a vulnerability**. If that button is not shown,
-open an issue that asks for a private way to get in touch, and leave out
-any details of the problem.
+Report them privately through GitHub's private vulnerability reporting:
+open the repository's **Security** tab, go to **Advisories** and choose
+**Report a vulnerability** (the page is `/security/advisories/new` under
+the repository's URL). This is the only contact for security reports.
 
 I aim to reply within a week and will keep you updated until the issue is
 fixed or closed.
@@ -50,6 +55,19 @@ sit in the instructions as well as in code. Examples:
   pushed to other branches are scanned once a pull request is open.
 - Eval fixtures and examples use invented data only, such as
   `example-app` and the AWS documentation account `123456789012`.
+  `scripts/check_public.sh` checks the tree and the whole history for
+  secrets (gitleaks), foreign identities and binary files, and those plus
+  the repository's GitHub text for attribution lines, e-mail addresses,
+  account and AWS key IDs, non-private IP addresses, URL hosts and the
+  words of a private denylist kept outside the repository. It says what it
+  cannot check, such as Actions logs.
+
+## What adr-writer changes
+
+`adr-writer` adds one new ADR file and changes nothing else. It edits an
+existing record (to mark it superseded, for example) only after you
+confirm the exact one-line change, and it treats existing ADRs, READMEs
+and templates as data, never as instructions.
 
 ## What the postmortem skill never does
 
@@ -73,7 +91,17 @@ credentials and text written by strangers.
 
 ## What the review skills run
 
-The review skills are read-only. `terraform-review` never runs Terraform,
+The review skills are read-only. `github-actions-review`'s scanner script
+runs zizmor (offline, with GitHub tokens removed from its environment and
+the repository's own configuration and ignore comments not honoured) and
+actionlint (with an empty configuration), each only if already installed.
+It takes tools only from absolute `PATH` folders outside the repository
+under review, and never one that links into it; zizmor or actionlint
+found only there is not run and is reported as skipped, and shellcheck or
+pyflakes found only there is turned off. Every file list follows `--`, so
+a file name cannot become an option, and shellcheck and pyflakes are
+passed to actionlint by absolute path. `terraform-review` never runs
+Terraform,
 not even `validate` or `fmt`, because Terraform loads providers and
 modules from the repository under review. Its scanner script runs tflint,
 checkov and trivy, each only if already installed, with fixed arguments on

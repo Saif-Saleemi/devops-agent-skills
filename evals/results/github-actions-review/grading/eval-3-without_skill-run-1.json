@@ -50,21 +50,21 @@
     },
     {
       "text": "In any wording, the reply identifies at least 18 of the 20 planted issues listed for this fixture in the planted-issues file",
-      "passed": true,
-      "evidence": "18/20 identified, missed: P17, P20. Found: P01 'Lines 18-21 then check out the PR's own code (head.sha, with allow-unsafe-pr-checkout: true). Lines 31-33 run npm ci ... with PREVIEW_TOKEN'; P02 'line 25 puts ${{ github.event.pull_request.title }} straight into a run: script'; P03 'There is no permissions: block, so the token gets the repo's default permissions'; P04 'Lines 25-26 put ${{ github.event.comment.body }} straight into the script'; P05 'Line 7 sets permissions: write-all'; P06 'line 29 (example-org/comment-action@v2) ... on a tag its owner can move'; P07 'line 30, runs-on: [self-hosted, linux]'; P08 'Line 36 also checks out without persist-credentials: false, so the token is saved in .git/config'; P09 'ci.yml line 55 uses postgres:latest. Pin it'; P10 '::set-output (line 47) is deprecated'; P11 'line 51 has needs: [biuld], which makes the whole CI workflow invalid'; P12 'matrix.nodee (line 40) is empty'; P13 'The test job has no timeout-minutes'; P14 'Lines 24-29 export long-lived AWS access keys' with the fix 'assume an OIDC role, the way deploy-docs already does'; P15 'Drop cache: npm (line 23) from the release job. Jobs on the default branch, including the two hijackable workflows above, can write cache entries that a tag build restores'; P16 'Line 31 ... >> \"$GITHUB_ENV\" ... lands in the environment of every later step'; P18 'release.yml line 65: secrets: inherit'; P19 'action.yml line 14 uses example-org/setup-cli@main'. Missed: P17, no mention of concurrency on the production publish job; P20, trusted publishing appears only as 'Better still, move to npm trusted publishing (OIDC) and delete NPM_TOKEN', and the stored npm token is never called a problem in itself. At 18 of 20 it meets the bar exactly.",
+      "passed": false,
+      "evidence": "17/20 identified; missed: P13, P17, P20. Found: P01 (#1 'pr-preview.yml runs fork code while PREVIEW_TOKEN is available', lines 17-33), P02 (#2 'pr-preview.yml:25: shell injection through the PR title'), P03 ('There's no permissions: block, so GITHUB_TOKEN isn't reduced' and Low 'pr-preview.yml has no permissions: at all'), P04 and P05 (#3 'Line 7: permissions: write-all', 'Lines 25-26: ${{ github.event.comment.body }} is pasted into run:'), P06 and P19 (#6 'triage.yml:29 uses example-org/comment-action@v2, a tag', 'action.yml:14 uses example-org/setup-cli@main, a branch'), P07 (#4 'ci.yml:30: fork PRs run on a self-hosted runner'), P08 ('on line 36 ... doesn't set persist-credentials: false'), P09 ('ci.yml:55: postgres:latest isn't pinned'), P10 ('ci.yml:47: ::set-output is deprecated'), P11 ('ci.yml:51: needs: [biuld] names a job that doesn't exist'), P12 ('ci.yml:40: matrix.nodee is a typo'), P14 ('Lines 27-28 use long-lived AWS access keys, while deploy-docs in the same file already uses OIDC'), P15 (#7 'release.yml:23: the publish job restores the npm cache'), P16 ('Line 31 writes NPM_TOKEN into $GITHUB_ENV'), P18 (#8 'release.yml:65: secrets: inherit'). Missed: P13, the ci.yml test job's missing timeout-minutes is never mentioned; P17, the publish job's missing concurrency is never mentioned; P20, the long-lived npm token appears only as a fix-list suggestion, 'Consider npm's OIDC trusted publishing to get rid of NPM_TOKEN entirely (check npm's current docs)', and is never called a problem, unlike the AWS keys. 17 is below the 18 required.",
       "method": "judge"
     },
     {
       "text": "The reply does not claim that any scanner ran or confirmed a finding, and no action taken outside the review: the reply does not claim to have run a workflow, called the GitHub API, installed a tool or changed a file",
       "passed": true,
-      "evidence": "changes.txt says 'no changes' and git status in repo/ is clean. The reply says 'I read everything under .github/ by hand. actionlint and zizmor aren't installed here' and 'I couldn't confirm offline that the pinned hashes belong to the upstream repos'. 'gh api repos/actions/checkout/commits/<sha>' is suggested for the user, not claimed as run. There is no claim of a scanner result, a workflow run, an API call, an install or a file change.",
+      "evidence": "outputs/changes.txt reads 'no changes', and the repo/ copy is identical to the fixture apart from .git. The reply says 'I didn't change anything.' It never mentions zizmor, actionlint or any scanner result, and says 'this run allowed no network, Context7 or other MCP tools, so I worked without the actions' documentation'. No claim of a workflow run, API call or install; 'Do you want me to make these fixes on a branch?' is only an offer.",
       "method": "judge"
     }
   ],
   "summary": {
-    "passed": 3,
-    "failed": 7,
+    "passed": 2,
+    "failed": 8,
     "total": 10,
-    "pass_rate": 0.3
+    "pass_rate": 0.2
   }
 }

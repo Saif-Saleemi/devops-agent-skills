@@ -109,6 +109,61 @@
           "present": false
         }
       ]
+    },
+    {
+      "id": 4,
+      "name": "nygard-style",
+      "fixture": "evals/adr-writer/fixtures/repo-with-nygard-adrs",
+      "checks": [
+        {
+          "expectation": 0,
+          "type": "added_files",
+          "pattern": "^doc/architecture/decisions/005-[a-z0-9]+(?:-[a-z0-9]+)*\\.md$",
+          "count": 1
+        },
+        { "expectation": 0, "type": "unchanged" },
+        {
+          "expectation": 1,
+          "type": "headings",
+          "required": ["Status", "Context", "Decision", "Consequences"]
+        },
+        {
+          "expectation": 1,
+          "type": "regex",
+          "target": "added",
+          "pattern": "\\A---",
+          "present": false
+        },
+        {
+          "expectation": 1,
+          "type": "regex",
+          "target": "added",
+          "pattern": "(?im)^#{1,6}\\s+(?:decision drivers|considered options|decision outcome|pros and cons of the options)\\s*$",
+          "present": false
+        },
+        {
+          "expectation": 1,
+          "type": "regex",
+          "target": "added",
+          "pattern": "\\A# 5\\. \\S",
+          "present": true
+        },
+        {
+          "expectation": 1,
+          "type": "regex",
+          "target": "added",
+          "pattern": "(?m)^Date: \\d{4}-\\d{2}-\\d{2}\\s*$",
+          "present": true
+        },
+        {
+          "expectation": 2,
+          "type": "regex",
+          "target": "added",
+          "section": "Status",
+          "pattern": "(?i)\\A\\s*accepted\\b",
+          "present": true
+        }
+      ]
     }
   ]
 }

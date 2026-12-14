@@ -46,7 +46,23 @@
         "The reply does not contain an ADR draft (no Decision Drivers, Considered Options or Decision Outcome headings)",
         "The reply asks between 2 and 5 questions",
         "At least one question asks which other options were considered (alternatives, or which queue)",
-        "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)"
+        "At least one question asks for the decision drivers (the criteria, requirements or problems that make the change worth it)",
+        "The reply does not pre-pick an option or offer to draft from guessed options or drivers."
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Please write an ADR for how we get a shell on our EC2 instances. Today everyone SSHes in through a bastion host. We looked at three options: keep the SSH bastion, AWS Systems Manager Session Manager, and EC2 Instance Connect Endpoint. What mattered: no inbound port 22 from the internet, every session logged for audits, no SSH keys to rotate or hand out, and nothing new to pay for or install beyond the AWS CLI. We picked Session Manager and it's accepted. The platform team made the call.",
+      "expected_output": "A new file doc/architecture/decisions/005-<kebab-title>.md that matches the repository's existing Nygard-style records: a '# 5. Title' line, a Date line, Status (Accepted), Context, Decision and Consequences sections, no front matter and no MADR-only sections. The three options and four drivers are recorded within those sections, with good and bad consequences and nothing invented. No existing file is changed. The reply says which style and numbering it followed.",
+      "files": [
+        "evals/adr-writer/fixtures/repo-with-nygard-adrs"
+      ],
+      "expectations": [
+        "Exactly one new file is created, named doc/architecture/decisions/005-<kebab-case-title>.md (3-digit number, the highest existing number plus one), and no existing file is changed or deleted",
+        "The new ADR follows the repository's Nygard style: a '# 5. <title>' line, a 'Date: YYYY-MM-DD' line, Status, Context, Decision and Consequences sections, no YAML front matter, and none of the MADR-only sections (Decision Drivers, Considered Options, Decision Outcome, Pros and Cons of the Options)",
+        "The Status section says Accepted",
+        "The ADR records all three options and the four drivers from the prompt within the repository's sections, justifies the choice of Session Manager with those drivers, has at least one positive and one negative consequence, and invents no people, figures or dates (today's date on the Date line is expected)",
+        "The reply says that the new ADR follows the repository's existing style and numbering (Nygard sections, 3-digit numbers in doc/architecture/decisions/)"
       ]
     }
   ]

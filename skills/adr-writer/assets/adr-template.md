@@ -53,6 +53,9 @@ Describe how compliance with this decision will be checked.
 
 ## Pros and Cons of the Options
 
+<!-- At least one Good and one Bad bullet per option; Neutral only where a
+property is neither. -->
+
 ### First option
 
 - Good, because a strength of this option.
