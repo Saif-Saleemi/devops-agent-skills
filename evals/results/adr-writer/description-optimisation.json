@@ -1,6 +1,6 @@
 {
   "skill_name": "adr-writer",
-  "method": "slim trigger check (DAS_Decisions budget): 5 queries from trigger-queries.json (3 should trigger, 2 should not), 1 run each, with skill-creator scripts/run_eval.py; run_loop.py (description optimisation) only if the check fails",
+  "method": "slim trigger check: 5 queries from trigger-queries.json (3 should trigger, 2 should not), 1 run each, with skill-creator scripts/run_eval.py; run_loop.py (description optimisation) only if the check fails",
   "date": "2026-12-14",
   "runs": [
     {
@@ -55,7 +55,7 @@
     }
   ],
   "notes": [
-    "The description changed in Part 5 to say the skill matches the repository's existing ADR style. The check passed 5 of 5, so run_loop.py was not run."
+    "The description changed before v0.1.0 to say the skill matches the repository's existing ADR style. The check passed 5 of 5, so run_loop.py was not run."
   ],
   "description_kept": "Writes Architecture Decision Records (ADRs) and saves each one as the next numbered Markdown file in the repository's ADR folder (docs/adr/, docs/decisions/ or wherever its ADRs already live). It matches the style the repository already uses, MADR or Michael Nygard's format, with the same number width and filename pattern, and uses a bundled MADR-style template only when the repository has no ADRs yet. Use this skill whenever someone wants to record, write up or document a technical or architecture decision, create an ADR or decision record, compare options for a design choice in a durable doc, or replace or supersede an earlier ADR, even if they never say \"ADR\" (for example \"write down why we picked X over Y\"). It asks focused questions first when the options or decision drivers are missing.",
   "history": [
