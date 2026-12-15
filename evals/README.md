@@ -13,6 +13,45 @@ the eval definitions and the committed snapshot with
 `scripts/check_evals.py` (see
 [How CI uses the snapshot](#how-ci-uses-the-snapshot)).
 
+## Scorecard (v0.1.0)
+
+Each eval runs 3 times with the skill and 3 times without it (the
+baseline), on invented fixtures, with the same model. Pass rate is the mean
+share of expectations met. Recall and control false positives count the
+planted issues and the correct lines planted next to them, which no finding
+may point at above the severity each one allows. Activation cost is from
+`claude plugin details` (Claude Code 2.1.346): what the skill adds to every
+session, and what it adds when it runs. The whole plugin adds about 960
+tokens to every session.
+
+| Skill | Evals | Pass rate with / without | Recall, scripted (ID and line) | Recall, judged, with / without | False positives on controls | Invented facts, with / without | Activation cost |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `terraform-review` | 4 | 100% / 23.5% | 25 of 25, 4 of 4 critical, in each run of evals 1 and 3; 2 of 2 critical in each run of eval 2 | 100% / 81.3% | 0 in 12 runs | n/a | ~260 tokens always-on, ~1.7k on invoke |
+| `github-actions-review` | 4 | 100% / 28.9% | 20 of 20, 4 of 4 critical, in each run of evals 1 and 3 | 100% / 91.7% | 0 in 12 runs | n/a | ~250 tokens always-on, ~1.4k on invoke |
+| `postmortem` | 4 | 100% / 27.5% | 13 of 13 planted problems, 3 of 3 high, in each run of eval 4 (review mode) | 100% / 92.3% | 0 in 3 runs of eval 4 | **0 across 9 drafts** / 7 across 9 drafts | ~240 tokens always-on, ~1.6k on invoke |
+| `adr-writer` | 4 | 100% / 73.5% | n/a | n/a | n/a | 0 in 6 ADRs / 0 in 6 ADRs | ~210 tokens always-on, ~2.2k on invoke |
+
+**How to read it.**
+
+- **The baseline is the same model, and it is good.** Without the skill it
+  still finds most problems (judged recall), but it answers in prose with
+  no IDs, verdict or labels, so the scripted checks fail it. The judged
+  columns compare both in any wording.
+- **Invented facts** are counted by a grader under one written definition:
+  a time, figure, name, cause, owner or date stated as fact that the input
+  does not hold. postmortem's baseline drafts had 7 in 9 drafts, five of
+  them guessed time zones then used as fact. It is one grader's count, by
+  the same model. For adr-writer it covers the 6 ADRs each configuration
+  wrote in evals 1 and 4; none had one, with or without the skill.
+- **adr-writer's gap is behaviour, not writing.** Without the skill, all
+  three runs of eval 2 edited the old ADR without asking, and all three
+  runs of eval 3 wrote a draft ADR while the options were still missing.
+  Eval 4 (Nygard style) passed in every run either way.
+- **Scanners removed:** one eval per review skill runs with the scanners
+  taken off the machine. Every finding is then labelled "found by
+  reading", and recall stays at 25 of 25 for terraform-review and 20 of
+  20 for github-actions-review.
+
 ## Layout
 
 | Path | What it is |
