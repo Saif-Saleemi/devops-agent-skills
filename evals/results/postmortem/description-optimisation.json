@@ -1,6 +1,6 @@
 {
   "skill_name": "postmortem",
-  "method": "slim trigger check (DAS_Decisions budget): 5 queries, 1 run each, with skill-creator scripts/run_eval.py; run_loop.py (description optimisation) only if the check fails",
+  "method": "slim trigger check: 5 queries, 1 run each, with skill-creator scripts/run_eval.py; run_loop.py (description optimisation) only if the check fails",
   "date": "2026-12-03",
   "runs": [
     {

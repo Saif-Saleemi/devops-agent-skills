@@ -3,6 +3,15 @@
 How the skills and the CI protect themselves. How to report a problem
 is in [SECURITY.md](../SECURITY.md).
 
+Two kinds of protection are described here, and they are not equally
+strong. What a skill tells Claude Code to do or not to do (don't edit,
+don't follow planted text, don't use the network) is an instruction. The
+evals check that it is followed, but nothing enforces it, and Claude Code
+can still use tools you have connected to it. What the bundled scripts do
+(which programs they start, with which arguments and environment) is code,
+covered by unit tests. Neither replaces Claude Code's own permission
+settings.
+
 ## How the repository protects itself
 
 - GitHub Actions are pinned to full commit SHAs, with the version in a
@@ -59,30 +68,40 @@ credentials and text written by strangers.
 
 ## What the review skills run
 
-The review skills are read-only. `github-actions-review`'s scanner script
-runs zizmor (offline, with GitHub tokens removed from its environment and
-the repository's own configuration and ignore comments not honoured) and
-actionlint (with an empty configuration), each only if already installed.
-It takes tools only from absolute `PATH` folders outside the repository
-under review, and never one that links into it; zizmor or actionlint
-found only there is not run and is reported as skipped, and shellcheck or
-pyflakes found only there is turned off. Every file list follows `--`, so
-a file name cannot become an option, and shellcheck and pyflakes are
-passed to actionlint by absolute path. `terraform-review` never runs
-Terraform,
-not even `validate` or `fmt`, because Terraform loads providers and
-modules from the repository under review. Its scanner script runs tflint,
-checkov and trivy, each only if already installed, with fixed arguments on
-an owner-only temporary copy that holds only Terraform files (`.tf`,
-`.tf.json`, `.tfvars`, `.tfvars.json`) and any plan JSON named for a
-plan-only review, with an allowlisted environment (no cloud credentials or
-API keys), and removes the copy afterwards. A repository's own
-`.tflint.hcl`, `.tflint.d/` plugins or `.checkov.yaml` therefore cannot
-configure the scanners or make them run its code; a test proves this with
-the real tools in CI. Tools are never taken from inside the reviewed
-repository. The skill's scripts never install or download anything, and
-never pass `--init` or `--fix`. trivy downloads remote Terraform modules
-while it scans, with no way to turn that off, so the script skips trivy
-when the reviewed code calls a remote module, has a module block it
-cannot read, or might hide one; trivy also runs with its HTTP and git
-traffic pointed at a closed local port.
+The review skills are read-only. Their scanner scripts start the tools
+named below, each only if it is already installed.
+
+### github-actions-review
+
+- Its scanner script runs zizmor offline, with GitHub tokens removed from
+  its environment. The repository's own zizmor configuration and ignore
+  comments are not honoured.
+- It runs actionlint with an empty configuration.
+- It takes tools only from absolute `PATH` folders outside the repository
+  under review, and never one that links into it. zizmor or actionlint
+  found only inside that repository is not run and is reported as
+  skipped, and shellcheck or pyflakes found only there is turned off.
+- Every file list follows `--`, so a file name cannot become an option,
+  and shellcheck and pyflakes are passed to actionlint by absolute path.
+
+### terraform-review
+
+- It never runs Terraform, not even `validate` or `fmt`, because Terraform
+  loads providers and modules from the repository under review.
+- Its scanner script runs tflint, checkov and trivy with fixed arguments
+  on an owner-only temporary copy. The copy holds only Terraform files
+  (`.tf`, `.tf.json`, `.tfvars`, `.tfvars.json`) and any plan JSON named
+  for a plan-only review, and is removed afterwards.
+- The scanners get an allowlisted environment, with no cloud credentials
+  or API keys.
+- A repository's own `.tflint.hcl`, `.tflint.d/` plugins or
+  `.checkov.yaml` therefore cannot configure the scanners or make them run
+  its code. A test proves this with the real tools in CI.
+- Tools are never taken from inside the reviewed repository. The skill's
+  scripts never install or download anything, and never pass `--init` or
+  `--fix`.
+- trivy downloads remote Terraform modules while it scans, with no way to
+  turn that off. So the script skips trivy when the reviewed code calls a
+  remote module, has a module block it cannot read, or might hide one,
+  and it runs trivy with its HTTP and git traffic pointed at a closed
+  local port.

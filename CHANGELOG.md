@@ -8,9 +8,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- A shorter README with a side-by-side comparison. The per-skill
-  examples, the security details and the full scorecard moved to
-  `docs/examples.md`, `docs/security-model.md` and `evals/README.md`.
+- The README now starts with what the plugin is and a real answer. It
+  adds how to check, update and remove the install, what each skill
+  needs, an example to try, and a comparison with Claude Code alone that
+  leads with the like-for-like numbers.
+- The per-skill examples, the security details and the full results are
+  in `docs/examples.md`, `docs/security-model.md` and `evals/README.md`.
+  `docs/examples.md` also explains how to read a review, and the steps
+  for running the evals moved to `evals/RUNNING.md`.
 
 ## [0.1.0] - 2026-12-14
 
