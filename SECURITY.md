@@ -2,12 +2,14 @@
 
 ## Reporting a vulnerability
 
-Please don't report security problems in public issues or pull requests.
-Use GitHub's private vulnerability reporting instead: open the
-repository's **Security** tab and choose **Report a vulnerability**. I aim
-to reply within a week.
+Please don't report security problems in public issues, pull requests or
+discussions. Use GitHub's private vulnerability reporting instead: open
+the repository's **Security** tab and choose **Report a vulnerability**,
+or go straight to
+[the report form](https://github.com/Saif-Saleemi/devops-agent-skills/security/advisories/new).
+I aim to reply within a week.
 
-Only the latest release (0.1.x) gets fixes.
+Only the latest release gets fixes.
 
 ## What counts
 

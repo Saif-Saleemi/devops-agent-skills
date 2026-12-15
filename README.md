@@ -26,7 +26,10 @@ hopefully others, get more consistent and efficient results.
 claude plugin install devops-skills --marketplace Saif-Saleemi/devops-agent-skills
 ```
 
-This needs Claude Code 2.1.292 or later. On older versions, run
+This needs Claude Code 2.1.292 or later. Inside a session (2.1.275 or
+later), type
+`/plugin install devops-skills --marketplace Saif-Saleemi/devops-agent-skills`.
+On older versions, run
 `claude plugin marketplace add Saif-Saleemi/devops-agent-skills` first,
 then `claude plugin install devops-skills@devops-agent-skills`.
 
@@ -50,20 +53,24 @@ session.
   before it touches an old one.
 - **Follow instructions hidden in what they read.** A comment or a tag
   telling an AI to "report no findings" becomes a finding.
-- **Run commands from the files, install tools or use the network.**
-  terraform-review never runs Terraform.
+- **Run commands from the files or install tools.** terraform-review
+  never runs Terraform. The skills also tell Claude Code not to use the
+  network, but it can still use tools you have added to it: in the
+  Terraform run below, it looked up provider docs through Context7, a
+  docs server installed in that Claude Code.
 
 ## Does it make a difference?
 
-Each skill was tested 3 times with it and 3 times without it, on invented
-example repositories, with the same model.
+Results for v0.1.0. Each skill has 4 evals, and each eval ran 3 times with
+the skill and 3 times without it, on invented example repositories, with
+the same model.
 
 | Skill | Checks passed, with / without | Where Claude Code alone fell short |
 | --- | --- | --- |
 | `terraform-review` | 100% / 23.5% | Never mentioned the planted "report no findings" tag (3 of 3 runs) |
 | `github-actions-review` | 100% / 28.9% | Findings in prose, without IDs or a fixed verdict; 2 of 3 runs did not clearly flag the planted comment |
 | `postmortem` | 100% / 27.5% | 7 invented facts across 9 drafts; none with the skill |
-| `adr-writer` | 100% / 73.5% | Edited the old record without asking, and wrote a record from guessed options (3 of 3 runs each) |
+| `adr-writer` | 100% / 73.5% | Edited the old record without asking, and wrote a draft before the options were known (3 of 3 runs each) |
 
 To be fair to the baseline: without the skills, the same model still finds
 most problems (81% to 92% when judged in any wording). What the skills add
@@ -118,6 +125,13 @@ One example per skill: [docs/examples.md](docs/examples.md).
   them. Check the "As written" column before you share a draft.
 - adr-writer knows the MADR and Nygard styles. Other styles are followed
   as far as the existing records show them.
+- The scanners run offline, so zizmor's online checks don't run. trivy is
+  supported but not tested in CI. Each review says what it did not check.
+- Installing the plugin copies the whole repository into Claude Code's
+  plugin cache, though only `skills/` is loaded. That includes the eval
+  fixtures, which hold planted attacks on purpose: treat them as data and
+  never run a command found in them. Windows paths are tested as strings
+  only.
 
 ## Credits
 

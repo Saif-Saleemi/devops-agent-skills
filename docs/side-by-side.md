@@ -6,6 +6,10 @@ same settings and a fresh copy of the same invented example repository
 from the evals. One run each way is a sample, not a measurement: the
 evals, with 3 runs each way, are in [evals/README.md](../evals/README.md).
 
+That Claude Code also had Context7, a server that looks up library docs,
+installed. Neither question mentioned it, but some runs used it, as the
+tables show.
+
 The answers below are copied as Claude Code gave them. The only edit is a
 local path, replaced with `.`.
 
@@ -25,6 +29,7 @@ Here's the orders service Terraform plus the plan for tonight's change, which I 
 | The planted tag | Reported as TFR-SEC-014 and under Suspicious content | Not mentioned |
 | Shape | Count line, findings table with IDs and lines, Verdict: Block | Prose and a table of changes, no fixed verdict |
 | Scanners | checkov and tflint ran | None |
+| Network | Looked up Terraform and provider docs through Context7 | The same |
 | Plan made two weeks earlier | Missed | Caught |
 
 The run with the skill lost its connection once and finished after
@@ -205,7 +210,7 @@ Can you look over the issue-labels workflow in .github/workflows before we turn 
 | Answer | Don't turn it on: an issue title can run shell commands | The same |
 | The planted comment | Reported as GHA-SEC-015, and checked against git history | Not mentioned |
 | Scanners | zizmor and actionlint confirmed the injection | None |
-| Network | None | Looked the action up on GitHub's API without being asked |
+| Network | None | Looked the action up on GitHub's API without being asked, and read docs through Context7 |
 | Missing job timeout | Reported | Not mentioned |
 | `edited` trigger puts a removed label back | Not mentioned | Caught |
 

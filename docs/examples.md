@@ -1,7 +1,6 @@
 # Examples
 
-One example per skill, each the start of a report from an eval run on
-invented fixtures.
+One example per skill, each taken from an eval run on invented fixtures.
 
 ## terraform-review
 
